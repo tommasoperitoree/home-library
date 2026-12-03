@@ -7,6 +7,13 @@
     "dateLent": "01/09/2026"
   },
   {
+    "id": "L006",
+    "book": "Il treno delle spighe dorate. Cronaca di una missione in Siberia",
+    "lentBy": "Tommi",
+    "borrowedBy": "Guti",
+    "dateLent": "13/11/2026"
+  },
+  {
     "id": "L007",
     "book": "Castità : la riconciliazione dei sensi",
     "lentBy": "Tommi",
