@@ -19,5 +19,12 @@
     "lentBy": "Tommi",
     "borrowedBy": "Anna Torl",
     "dateLent": "13/10/2026"
+  },
+  {
+    "id": "L008",
+    "book": "Come orizzonte l'universo. Intervista di Mattia Ferraresi a mons. Massimo Camisasca e suor Rachele Paiusco",
+    "lentBy": "Tommi",
+    "borrowedBy": "Gio Roca",
+    "dateLent": "13/10/2026"
   }
 ]
