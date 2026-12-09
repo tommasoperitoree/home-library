@@ -1,0 +1,106 @@
+// A small stand-in for the Apps Script runtime (SpreadsheetApp, UrlFetchApp,
+// locks, properties…), enough to run apps-script/*.gs under Node against a
+// spreadsheet rebuilt from data/books.json and data/loans.json.
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+
+const ROOT = path.join(__dirname, '..');
+const raw = sheetFromBundledData();
+const revive = (v) => (v && typeof v === 'object' && v.__date ? new Date(v.__date) : v);
+
+// The real sheet's columns, filled from the compact JSON the nightly sync commits.
+function sheetFromBundledData() {
+  const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/books.json'), 'utf8'));
+  const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/loans.json'), 'utf8'));
+  const H = ['Title', 'Author', 'Library', 'Copies', 'ISBN', 'Publisher', 'Year', 'Language', 'Held By', 'Status', 'Active Loans', 'Subjects', 'Notes', 'Cover URL', 'Scanned time', 'SeriesName', 'SeriesOrder', 'ReadBy'];
+  const rows = [H];
+  for (const b of books) {
+    rows[b.r - 1] = [b.t, b.a, b.l || '', b.copies || 1, b.isbn || '', b.pub || '', b.year || '', b.lang || 'Italian', b.h || '', '', '', b.subjects || '', b.notes || '', b.cover || '', b.added ? { __date: b.added + 'T12:00:00' } : '', b.sn || '', b.so || '', (b.rb || []).join(', ')];
+  }
+  for (let i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = H.map(() => '');
+  const dmy = (s) => { const m = String(s || '').match(/^(\d\d)\/(\d\d)\/(\d{4})$/); return m ? { __date: `${m[3]}-${m[2]}-${m[1]}T00:00:00` } : ''; };
+  const L = [['LoanID', 'Book Title', 'Library', 'Lent By (family member)', 'Borrowed By (external)', 'Date Lent', 'Expected Return', 'Date Returned', 'Notes']];
+  for (const l of loans) L.push([l.id, l.book, l.library || '', l.lentBy, l.borrowedBy, dmy(l.dateLent), dmy(l.expectedReturn), '', l.notes || '']);
+  const TR = [['ReviewStatus', 'ScanNote', 'Title', 'Author', 'Library', 'Copies', 'ISBN', 'Publisher', 'Year', 'Language', 'Held By', 'Subjects', 'Notes', 'Cover URL', 'Scanned time', 'SeriesName', 'SeriesOrder', 'ReadBy']];
+  return { Books: rows, Loans: L, ToReview: TR };
+}
+
+function makeSheet(name, rows) {
+  let data = rows.map((r) => r.map(revive));
+  const width = () => Math.max(...data.map((r) => r.length), 1);
+  const pad = (r) => { while (r.length < width()) r.push(''); return r; };
+  const formulas = {};
+  const sheet = {
+    name,
+    getDataRange: () => ({ getValues: () => data.map((r) => pad(r.slice())) }),
+    getLastRow: () => data.length,
+    getLastColumn: () => width(),
+    getMaxRows: () => 1000,
+    appendRow: (row) => { data.push(row.slice()); },
+    deleteRow: (n) => { data.splice(n - 1, 1); },
+    getRange: (row, col, nr = 1, nc = 1) => ({
+      getValue: () => (data[row - 1] || [])[col - 1] ?? '',
+      getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (data[row - 1 + i] || [])[col - 1 + j] ?? '')),
+      setValue: (v) => { while (data.length < row) data.push([]); pad(data[row - 1]); data[row - 1][col - 1] = v; },
+      setValues: (vs) => vs.forEach((r, i) => r.forEach((v, j) => { pad(data[row - 1 + i]); data[row - 1 + i][col - 1 + j] = v; })),
+      setFormula: (f) => { formulas[`${row},${col}`] = f; pad(data[row - 1]); data[row - 1][col - 1] = '=f'; },
+      setFormulas: (fs) => fs.forEach((r, i) => { formulas[`${row + i},${col}`] = r[0]; }),
+      setDataValidation: () => {},
+    }),
+    _data: () => data,
+    _formulas: formulas,
+  };
+  return sheet;
+}
+
+function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
+  const sheets = { Books: makeSheet('Books', raw.Books), Loans: makeSheet('Loans', raw.Loans), ToReview: makeSheet('ToReview', raw.ToReview) };
+  const props = { WRITE_TOKEN: 'tok', WEBAPP_SECRET: 'sec' };
+  const lock = { waitLock() {}, tryLock: () => true, releaseLock() {} };
+  const resp = (r) => ({
+    getResponseCode: () => r.code,
+    getContentText: () => (typeof r.body === 'string' ? r.body : JSON.stringify(r.body)),
+    getHeaders: () => r.headers || {},
+    getAllHeaders: () => r.headers || {},
+    getBlob: () => ({ getBytes: () => [1, 2, 3] }),
+  });
+  const fetched = [];
+  const ctx = {
+    console,
+    SpreadsheetApp: {
+      openById: () => ({ getSheetByName: (n) => sheets[n] || null }),
+      getUi: () => { throw new Error('no ui'); },
+      getActive: () => ({ toast() {} }),
+      newDataValidation: () => ({ requireValueInList() { return this; }, setAllowInvalid() { return this; }, build: () => ({}) }),
+    },
+    LockService: { getScriptLock: () => lock, getDocumentLock: () => lock },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
+    ContentService: { createTextOutput: (s) => ({ s, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
+    Session: { getScriptTimeZone: () => 'Europe/Rome' },
+    Utilities: {
+      formatDate: (d, tz, f) => f.replace('yyyy', d.getFullYear()).replace('MM', String(d.getMonth() + 1).padStart(2, '0')).replace('dd', String(d.getDate()).padStart(2, '0')),
+      getUuid: () => 'aaaaaaaa-bbbb-cccc-dddd-' + Math.random().toString(16).slice(2, 14).padEnd(12, '0'),
+      base64EncodeWebSafe: (s) => Buffer.from(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
+      sleep() {},
+    },
+    UrlFetchApp: {
+      fetch: (url) => { fetched.push(url); return resp(fetch(url)); },
+      fetchAll: (reqs) => reqs.map((r) => { fetched.push(r.url); return resp(fetch(r.url)); }),
+    },
+    ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyHours: () => ({ create() {} }), everyMinutes: () => ({ create() {} }) }) }), deleteTrigger() {} },
+    HtmlService: { createHtmlOutput: () => ({ setWidth() { return this; }, setHeight() { return this; } }) },
+    Logger: { log() {} },
+  };
+  vm.createContext(ctx);
+  const dir = path.join(ROOT, 'apps-script') + '/';
+  const src = ['api.gs', 'covers.gs', 'enrich.gs', 'EnrichISBNBooks_v2.gs'].map((f) => fs.readFileSync(dir + f, 'utf8')).join('\n');
+  // Top-level const/let are not globals in a vm script, so expose what the tests need.
+  vm.runInContext(src + '\n;this.__x = { ACTIONS, connectLink_, backfillCovers };', ctx);
+  const post = (body) => JSON.parse(ctx.doPost({ parameter: {}, postData: { contents: JSON.stringify(body) } }).s);
+  const get = (parameter) => JSON.parse(ctx.doGet({ parameter }).s);
+  return { ctx, sheets, props, post, get, fetched };
+}
+
+module.exports = { makeRuntime, assert };

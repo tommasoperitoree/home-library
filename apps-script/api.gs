@@ -1,328 +1,115 @@
-// Google Apps Script Web App source.
-// Deploy as: Web App, Execute as: Me, Access: Anyone.
+// Home Library — the web app's server, on top of the family spreadsheet.
+// Deploy as: Web App, Execute as: Me, Who has access: Anyone.
 //
-// Spreadsheet "Books" sheet columns (actual): Title, Author, Library, Copies,
-//   ISBN, Publisher, Year, Language, Held By, Status, Active Loans, Subjects,
-//   Notes, Cover URL, Scanned time, SeriesName, SeriesOrder, ReadBy
-//   (only Title, Author, Library, Language, Held By are used — see parseBooks)
-// Spreadsheet "Loans" sheet columns (actual): LoanID, Book Title, Library,
-//   Lent By (family member), Borrowed By (external), Date Lent,
-//   Expected Return, Date Returned, Notes
-//   (rows with a non-empty Date Returned are excluded — only active loans are returned)
+// Files of the Apps Script project (paste each one from this folder):
+//   api.gs                 this file: reading, writing, the iOS Shortcut route, the app link
+//   covers.gs              cover search, shared by every path, and the cover backfill
+//   enrich.gs              catalogue lookups (SBN, Open Library) and the enrichment trigger
+//   HomeLibrary_v2.gs      the sheet's own menu and tools (Autori, Librerie, Serie, Statistiche)
+//   EnrichISBNBooks_v2.gs  used by the iOS Shortcut route
+//   Code_v2.gs             onEdit: stamps "Scanned time" when an ISBN is typed by hand
+//
+// Books columns are found by header name, so they can be reordered:
+//   Title, Author, Library, Copies, ISBN, Publisher, Year, Language, Held By,
+//   Status, Active Loans, Subjects, Notes, Cover URL, Scanned time,
+//   SeriesName, SeriesOrder, ReadBy
+// Loans (fixed order, the Status formula relies on B and H):
+//   LoanID, Book Title, Library, Lent By (family member),
+//   Borrowed By (external), Date Lent, Expected Return, Date Returned, Notes
+//
+// Script properties (Project Settings → Script Properties):
+//   WRITE_TOKEN          key the app needs to write; set it with rotateWriteToken()
+//   WEBAPP_SECRET        what the iOS Shortcut sends
+//   GOOGLE_BOOKS_API_KEY optional, makes Google Books lookups reliable
+//   APP_URL              optional, where the app is published (default below)
 
 const SPREADSHEET_ID = '1HoeEFx_-alYJg6KtL9UUmmDZQZsMwSTY_biIoeSZoUw';
+const DEFAULT_APP_URL = 'https://tommasoperitoree.github.io/home-library/';
 
-// Legacy iOS Shortcut auth — ported from the old WebAppEndpoint_v2.gs (which
-// used to own doPost/doGet before it was merged in here to avoid a duplicate
-// doPost/doGet collision between that file and this one). The Shortcut on
-// the family's phone(s) sends a `secret` param and expects the ToReview-
-// staging flow below — do not change the response shapes in
-// _routeShortcut/_handleAddBookShortcut/_handleEnrichShortcut without
-// updating the Shortcut itself.
-//
-// Unlike WEBAPP_SECRET's old home (a live-editor-only file, never committed
-// anywhere), this file is tracked in a public GitHub repo — so the actual
-// secret value lives in Project Settings → Script Properties → WEBAPP_SECRET
-// (same pattern as WRITE_TOKEN below), not hardcoded here. Set it once to
-// match whatever value the Shortcut already sends.
-function getWebappSecret_() {
-  return PropertiesService.getScriptProperties().getProperty('WEBAPP_SECRET');
-}
+// ─────────────────────────────────────────────────────────────────────────
+// ROUTING
+// ─────────────────────────────────────────────────────────────────────────
 
 function doGet(e) {
   const params = _mergeParams(e);
-  if (params.secret) {
-    return _routeShortcut(params);
-  }
+  if (params.secret) return _routeShortcut(params);
 
-  const action = (e.parameter && e.parameter.action) || 'books';
+  const action = params.action || 'books';
   const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
 
   if (action === 'books') {
-    const books = parseBooks(ss.getSheetByName('Books'));
-    const loans = parseLoans(ss.getSheetByName('Loans'));
-    return jsonResponse({ books, loans, updatedAt: new Date().toISOString() });
-  }
-
-  if (action === 'stats') {
-    const books = parseBooks(ss.getSheetByName('Books'));
-    const loans = parseLoans(ss.getSheetByName('Loans'));
-    const uniqueAuthors = new Set(books.map((b) => b.a).filter(Boolean));
     return jsonResponse({
-      books: books.length,
-      authors: uniqueAuthors.size,
-      loans: loans.length,
+      books: parseBooks(ss.getSheetByName('Books')),
+      loans: parseLoans(ss.getSheetByName('Loans')),
       updatedAt: new Date().toISOString(),
     });
   }
 
-  if (action === 'debug') {
-    const booksSheet = ss.getSheetByName('Books');
-    const loansSheet = ss.getSheetByName('Loans');
+  if (action === 'stats') {
+    const books = parseBooks(ss.getSheetByName('Books'));
     return jsonResponse({
-      booksHeaderRaw: booksSheet ? booksSheet.getDataRange().getValues()[0] : null,
-      loansHeaderRaw: loansSheet ? loansSheet.getDataRange().getValues()[0] : null,
+      books: books.length,
+      authors: new Set(books.map((b) => b.a).filter(Boolean)).size,
+      loans: parseLoans(ss.getSheetByName('Loans')).length,
+      updatedAt: new Date().toISOString(),
     });
   }
 
+  // Catalogue lookup for the app's "type the ISBN" flow. Token-gated: it
+  // spends this script's URL-fetch quota.
+  if (action === 'lookup') {
+    if (!checkToken(params.token)) return jsonResponse({ error: 'unauthorized' });
+    const isbn = String(params.isbn || '').replace(/[^0-9Xx]/g, '');
+    if (isbn.length !== 10 && isbn.length !== 13) return jsonResponse({ error: 'ISBN non valido' });
+    const info = lookupIsbn_(isbn); // enrich.gs
+    return jsonResponse({ ok: true, info: info || null, failed: info === undefined });
+  }
+
   return jsonResponse({ error: 'unknown action' });
 }
 
-// Write endpoint. Body must be JSON (sent as Content-Type: text/plain from
-// the browser to avoid a CORS preflight, which Apps Script web apps can't
-// handle) with shape { action, token, ...actionFields }.
-//
-// Set the shared token in Project Settings → Script Properties → WRITE_TOKEN.
-// Note: since this script's source and the webapp's client JS are both
-// public, this token only deters casual/bot abuse of the bare URL — it is
-// not a substitute for real per-user auth.
+// Writes. The body is JSON (sent as text/plain so the browser skips the CORS
+// preflight Apps Script can't answer): { action, token, ...fields }.
+const ACTIONS = {
+  addBook: handleAddBook,
+  updateBook: handleUpdateBook,
+  deleteBook: handleDeleteBook,
+  setHeldBy: handleSetHeldBy,
+  setLibrary: handleSetLibrary,
+  setRead: handleSetRead,
+  setCover: handleSetCover,
+  setCopies: handleSetCopies,
+  addCopyToShelf: handleAddCopyToShelf,
+  lendBook: handleLendBook,
+  returnBook: handleReturnBook,
+  scanIsbn: handleScanIsbn,
+};
+
 function doPost(e) {
   const params = _mergeParams(e);
-
-  if (params.secret) {
-    return _routeShortcut(params);
+  if (params.secret) return _routeShortcut(params);
+  if (!checkToken(params.token)) return jsonResponse({ error: 'unauthorized' });
+  const handler = ACTIONS[params.action];
+  if (!handler) return jsonResponse({ error: 'unknown action' });
+  try {
+    return handler(SpreadsheetApp.openById(SPREADSHEET_ID), params);
+  } catch (err) {
+    return jsonResponse({ error: String(err && err.message ? err.message : err) });
   }
-
-  if (!checkToken(params.token)) {
-    return jsonResponse({ error: 'unauthorized' });
-  }
-
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-
-  if (params.action === 'addBook') {
-    return handleAddBook(ss, params);
-  }
-
-  if (params.action === 'setHeldBy') {
-    return handleSetHeldBy(ss, params);
-  }
-
-  if (params.action === 'lendBook') {
-    return handleLendBook(ss, params);
-  }
-
-  if (params.action === 'returnBook') {
-    return handleReturnBook(ss, params);
-  }
-
-  if (params.action === 'setLibrary') {
-    return handleSetLibrary(ss, params);
-  }
-
-  if (params.action === 'scanIsbn') {
-    return handleScanIsbn(ss, params);
-  }
-
-  if (params.action === 'setCopies') {
-    return handleSetCopies(ss, params);
-  }
-
-  if (params.action === 'addCopyToShelf') {
-    return handleAddCopyToShelf(ss, params);
-  }
-
-  if (params.action === 'setRead') {
-    return handleSetRead(ss, params);
-  }
-
-  return jsonResponse({ error: 'unknown action' });
 }
 
-// Merges query-string params with a JSON body, whichever are present.
-// Used by both doGet and doPost so the iOS Shortcut's request — whatever
-// shape it actually sends (query params, form body, or JSON body) — and
-// this app's own JSON-body POSTs both resolve to one flat object.
+// Query-string params merged with a JSON body, whichever are present: the
+// iOS Shortcut and the app send different shapes.
 function _mergeParams(e) {
   let params = (e && e.parameter) || {};
   if (e && e.postData && e.postData.contents) {
     try {
       params = Object.assign({}, params, JSON.parse(e.postData.contents));
     } catch (err) {
-      // Not JSON (or empty) — fall back to whatever e.parameter gave us.
+      // not JSON: keep e.parameter
     }
   }
   return params;
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// LEGACY iOS SHORTCUT ROUTE — ported from WebAppEndpoint_v2.gs
-// ─────────────────────────────────────────────────────────────────────────
-// Secret-gated (not token-gated like the webapp's addBook above). Writes a
-// stub row to ToReview and enriches it inline in the same request (via
-// enrichSingleRow in EnrichISBNBooks_v2.gs), rather than the webapp's
-// scan flow, which writes straight to Books and enriches later on a timer.
-// These are two intentionally separate pipelines feeding two different
-// staging areas — do not merge them without updating the Shortcut.
-
-function _routeShortcut(params) {
-  const expected = getWebappSecret_();
-  if (!expected || params.secret !== expected) {
-    return jsonResponse({ ok: false, message: 'Failed: secret non valido.' });
-  }
-  try {
-    if (params.action === 'enrich') return _handleEnrichShortcut();
-    return _handleAddBookShortcut(params);
-  } catch (err) {
-    return jsonResponse({ ok: false, message: 'Failed: ' + err.toString() });
-  }
-}
-
-function _handleEnrichShortcut() {
-  const result = runEnrichment(); // lives in EnrichISBNBooks_v2.gs
-  if (result.error) return jsonResponse({ ok: false, message: 'Failed: ' + result.error });
-  const message =
-    'Arricchiti: ' + result.enriched +
-    (result.notFound.length ? ', non trovati: ' + result.notFound.length : '') +
-    (result.remaining ? ', rimasti: ' + result.remaining + ' (riesegui)' : '');
-  return jsonResponse({
-    ok: true, enriched: result.enriched,
-    notFound: result.notFound, remaining: result.remaining || 0, message,
-  });
-}
-
-/**
- * Receives an ISBN scan from the iOS Shortcut.
- * Params: isbn (required), secret (required), library (optional shelf name).
- */
-function _handleAddBookShortcut(params) {
-  const isbn = (params.isbn || '').toString().replace(/[^0-9Xx]/g, '').trim();
-  if (!isbn) return jsonResponse({ ok: false, message: 'Failed: nessun ISBN fornito.' });
-  const library = String(params.library || '').trim();
-
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-
-  // Same ISBN scanned again:
-  //  - at the SAME shelf -> it's another physical copy of what's already
-  //    catalogued there, not a duplicate entry: bump Copies on that Books
-  //    row directly, skipping ToReview entirely.
-  //  - at a DIFFERENT shelf -> a legitimately different physical copy
-  //    living somewhere else: let it through as its own row, same as if
-  //    the ISBN had never been seen before.
-  //  - pending (still sitting in ToReview, not yet confirmed) at the SAME
-  //    shelf -> block it; we can't safely merge into a row that isn't
-  //    final yet.
-  const match = _findExistingIsbnShortcut(isbn, ss);
-  if (match && match.library === library) {
-    if (match.sheet === 'Books') {
-      return _incrementCopiesShortcut_(ss, match.row, library);
-    }
-    return jsonResponse({
-      ok: false, duplicate: true,
-      message: `⚠️ ISBN già in ToReview per "${library}" — in attesa di revisione, non aggiunto di nuovo.`,
-    });
-  }
-
-  const reviewSheet = ss.getSheetByName('ToReview');
-  if (!reviewSheet) {
-    return jsonResponse({ ok: false, message: 'Failed: foglio ToReview non trovato. Hai eseguito il Setup?' });
-  }
-
-  const headerRow = reviewSheet.getRange(1, 1, 1, reviewSheet.getLastColumn()).getValues()[0];
-  const col = _buildColMapShortcut(headerRow);
-
-  const numCols = headerRow.length;
-  const newRow = new Array(numCols).fill('');
-  if (col['ReviewStatus']) newRow[col['ReviewStatus'] - 1] = 'Cercando...';
-  if (col['ScanNote'])     newRow[col['ScanNote']     - 1] = 'Scansionato via Shortcut';
-  if (col['ISBN'])         newRow[col['ISBN']         - 1] = isbn;
-  if (col['Library'])      newRow[col['Library']      - 1] = (params.library || '').trim();
-  if (col['Copies'])       newRow[col['Copies']       - 1] = 1;
-  if (col['Scanned time']) newRow[col['Scanned time'] - 1] = new Date();
-
-  reviewSheet.appendRow(newRow);
-  const row = reviewSheet.getLastRow();
-
-  // enrichSingleRow lives in EnrichISBNBooks_v2.gs (same Apps Script project)
-  const found  = enrichSingleRow(reviewSheet, row, col, isbn);
-  const title  = String(col['Title']  ? reviewSheet.getRange(row, col['Title']).getValue()        : '');
-  const status = String(col['ReviewStatus'] ? reviewSheet.getRange(row, col['ReviewStatus']).getValue() : '');
-
-  // ToReview is only for books that need a human (ISBN not found). A found
-  // book goes straight on to Books.
-  if (found) {
-    const lock = LockService.getScriptLock();
-    lock.waitLock(10000);
-    let moved = null;
-    try {
-      moved = _moveToReviewRowToBooks_(ss, reviewSheet, row, isbn);
-    } finally {
-      lock.releaseLock();
-    }
-    if (moved) {
-      const where = library ? ` in "${library}"` : '';
-      const message = moved.incremented
-        ? `✓ "${title}" — copia aggiuntiva${where} (ora ${moved.copies})`
-        : `✓ "${title}" aggiunto a Books${where}`;
-      return jsonResponse({ ok: true, row: moved.row, isbn, title, status, movedToBooks: true, message });
-    }
-  }
-
-  const message = found
-    ? `✓ "${title}" aggiunto a ToReview — ${status}`
-    : `ISBN ${isbn} in ToReview — titolo non trovato, controlla manualmente`;
-
-  return jsonResponse({ ok: true, row, isbn, title, status, message });
-}
-
-/**
- * Checks both Books and ToReview for a row with this ISBN. Returns the
- * first match's sheet name, 1-based row number, and trimmed Library value
- * (not just whether a match exists) so the caller can decide same-shelf
- * (= another copy) vs different-shelf (= not a duplicate at all).
- */
-function _findExistingIsbnShortcut(isbn, ss) {
-  for (const sheetName of ['Books', 'ToReview']) {
-    const sh = ss.getSheetByName(sheetName);
-    if (!sh || sh.getLastRow() < 2) continue;
-
-    const data  = sh.getDataRange().getValues();
-    const isbnC = data[0].indexOf('ISBN');
-    const libC  = data[0].indexOf('Library');
-    if (isbnC < 0) continue;
-
-    for (let i = 1; i < data.length; i++) {
-      const existing = String(data[i][isbnC]).replace(/[^0-9Xx]/g, '');
-      if (existing && existing === isbn) {
-        return {
-          sheet: sheetName,
-          row: i + 1,
-          library: libC >= 0 ? String(data[i][libC] || '').trim() : '',
-        };
-      }
-    }
-  }
-  return null;
-}
-
-/** Bumps Copies by 1 on an existing Books row — same ISBN, same shelf. */
-function _incrementCopiesShortcut_(ss, rowNum, library) {
-  const sheet = ss.getSheetByName('Books');
-  const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
-  const copiesCol = header.indexOf('copies');
-
-  if (copiesCol < 0) {
-    return jsonResponse({ ok: true, incrementedCopies: true, message: '✓ Copia aggiuntiva registrata (colonna Copie non trovata).' });
-  }
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const cell = sheet.getRange(rowNum, copiesCol + 1);
-    const newCount = (Number(cell.getValue()) || 1) + 1;
-    cell.setValue(newCount);
-    return jsonResponse({
-      ok: true, incrementedCopies: true, copies: newCount,
-      message: `✓ Copia aggiuntiva — "${library}" ora ha ${newCount} copie di questo ISBN.`,
-    });
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function _buildColMapShortcut(headerRow) {
-  const m = {};
-  headerRow.forEach((name, i) => { if (name) m[String(name).trim()] = i + 1; });
-  return m;
 }
 
 function checkToken(token) {
@@ -330,285 +117,323 @@ function checkToken(token) {
   return !!expected && token === expected;
 }
 
-function handleAddBook(ss, payload) {
-  const sheet = ss.getSheetByName('Books');
-  if (!sheet) return jsonResponse({ error: 'Books sheet not found' });
+function jsonResponse(data) {
+  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
+}
 
-  const title = String(payload.title || '').trim();
-  const isbn = String(payload.isbn || '').trim();
-  // A scan-only add (just an ISBN, no title yet) is allowed: it lands with a
-  // blank Title, which runEnrichmentBatch (apps-script/enrich.gs) picks up
-  // and fills in on its next run.
-  if (!title && !isbn) return jsonResponse({ error: 'title or isbn is required' });
-
+// Runs fn holding the script lock (every write handler does).
+function withLock_(fn, ms) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  lock.waitLock(ms || 10000);
   try {
-    const headerRaw = sheet.getDataRange().getValues()[0];
-    const header = headerRaw.map(normalizeHeaderKey);
-    const row = new Array(headerRaw.length).fill('');
-
-    const setByKey = (key, value) => {
-      const i = header.indexOf(key);
-      if (i >= 0 && value !== undefined && value !== null && value !== '') row[i] = value;
-    };
-
-    setByKey('title', title);
-    setByKey('author', payload.author || '');
-    setByKey('library', payload.shelf || '');
-    // A manual add (has a title) defaults to Italian, like the form says; a
-    // scan-only add is left blank for the enrichment to fill in.
-    setByKey('language', payload.language || (title ? 'Italian' : ''));
-    setByKey('copies', Number(payload.copies) || 1);
-    setByKey('isbn', payload.isbn || '');
-    setByKey('publisher', payload.publisher || '');
-    setByKey('year', payload.year || '');
-    setByKey('coverurl', payload.coverUrl || '');
-    setByKey('subjects', payload.subjects || '');
-    setByKey('heldby', payload.heldBy || '');
-    setByKey('scannedtime', new Date());
-
-    sheet.appendRow(row);
-    const newRowNum = sheet.getLastRow();
-    _setComputedStatusFormulas_(sheet, header, newRowNum);
-    return jsonResponse({ ok: true, row: newRowNum });
+    return fn();
   } finally {
     lock.releaseLock();
   }
 }
 
-// Column letter for a 1-based column index (1 -> A, 2 -> B, ... 27 -> AA).
-function columnLetter_(oneBasedIndex) {
-  let n = oneBasedIndex;
-  let s = '';
-  while (n > 0) {
-    const rem = (n - 1) % 26;
-    s = String.fromCharCode(65 + rem) + s;
-    n = Math.floor((n - 1) / 26);
-  }
-  return s;
-}
+// ─────────────────────────────────────────────────────────────────────────
+// READING
+// ─────────────────────────────────────────────────────────────────────────
+// Compact book format shared with scripts/sync.py and js/api.js:
+//   { r: row, t: title, a: author, l: shelf, lang (omitted when Italian),
+//     h: held by, sn/so: series name/order, isbn, pub, year, cover, subjects,
+//     notes, copies (when > 1), rb: [read by], added: 'yyyy-mm-dd' }
 
-// Gives a Books row live Status/Active Loans formulas, the same shape
-// _restructureBooks (HomeLibrary_v2.gs) sets for existing rows — so a book
-// added through any path (webapp, Shortcut-via-ToReview-move, or the
-// original menu-driven restructure) shows "In prestito"/"Con X" the same
-// way. `header` is the already-normalizeHeaderKey'd header array.
-function _setComputedStatusFormulas_(sheet, header, rowNum) {
-  const f = _statusFormulaBuilders_(header);
-  if (!f) return;
-  sheet.getRange(rowNum, f.activeLoansCol + 1).setFormula(f.activeLoans(rowNum));
-  sheet.getRange(rowNum, f.statusCol + 1).setFormula(f.status(rowNum));
-}
-
-// Status: "In prestito" (active Loans row) > "Con <Held By>" > "In libreria".
-// Active Loans: count of unreturned Loans rows for this title, "-" when 0.
-// Status reads it through N(), since "-" is text and text > 0 is TRUE in
-// Sheets. Loans!B = Book Title, Loans!H = Date Returned (that sheet's fixed
-// schema). Returns null if Books lacks the needed columns.
-function _statusFormulaBuilders_(header) {
-  const titleCol = header.indexOf('title');
-  const heldByCol = header.indexOf('heldby');
-  const statusCol = header.indexOf('status');
-  const activeLoansCol = header.indexOf('activeloans');
-  if (titleCol < 0 || statusCol < 0 || activeLoansCol < 0) return null;
-
-  const titleL = columnLetter_(titleCol + 1);
-  const activeL = columnLetter_(activeLoansCol + 1);
-  const heldL = heldByCol >= 0 ? columnLetter_(heldByCol + 1) : null;
-
-  return {
-    statusCol,
-    activeLoansCol,
-    activeLoans: (r) =>
-      `=LET(n,IFERROR(SUMPRODUCT((Loans!B$2:B$2000=${titleL}${r})*(Loans!H$2:H$2000="")),0),IF(n>0,n,"-"))`,
-    status: (r) =>
-      heldL
-        ? `=IF(N(${activeL}${r})>0,"In prestito",IF(${heldL}${r}<>"","Con "&${heldL}${r},"In libreria"))`
-        : `=IF(N(${activeL}${r})>0,"In prestito","In libreria")`,
+function _bookReader_(header) {
+  const idx = {};
+  ['title', 'author', 'library', 'language', 'heldby', 'seriesname', 'seriesorder', 'isbn', 'publisher', 'year',
+    'coverurl', 'subjects', 'notes', 'copies', 'readby', 'scannedtime'].forEach((k) => { idx[k] = header.indexOf(k); });
+  const tz = Session.getScriptTimeZone();
+  return (row, rowNum) => {
+    const raw = (k) => (idx[k] >= 0 ? row[idx[k]] : '');
+    const str = (k) => { const v = raw(k); return v === null || v === undefined ? '' : String(v).trim(); };
+    const title = str('title');
+    if (!title) return null;
+    const book = { r: rowNum, t: title, a: str('author') };
+    const put = (key, value) => { if (value !== '' && value !== null && value !== undefined) book[key] = value; };
+    put('l', str('library'));
+    const lang = normalizeLanguage(str('language'));
+    if (lang && lang !== 'Italian') book.lang = lang;
+    put('h', str('heldby'));
+    put('sn', str('seriesname'));
+    put('so', str('seriesorder'));
+    put('isbn', str('isbn'));
+    put('pub', str('publisher'));
+    put('year', str('year'));
+    put('cover', str('coverurl'));
+    put('subjects', str('subjects'));
+    put('notes', str('notes'));
+    const copies = Number(raw('copies')) || 1;
+    if (copies > 1) book.copies = copies;
+    const readBy = parseReadBy_(raw('readby'));
+    if (readBy.length) book.rb = readBy;
+    const added = raw('scannedtime');
+    if (isDate_(added)) book.added = Utilities.formatDate(added, tz, 'yyyy-MM-dd');
+    return book;
   };
 }
 
-// Sets (or clears, if heldBy is empty) who currently has a book physically —
-// an informal "it's on someone's nightstand" marker, distinct from a formal
-// Loans entry. Matches the first Books row with an exact Title match (same
-// limitation as the rest of this codebase until books get a stable row ID —
-// see FEATURES.md). Library is only touched when the caller explicitly
-// passes `library` (the "Rimetti a posto" flow, where the user confirmed or
-// picked the shelf the book goes back to) — never as a side effect of
-// lending/holding by itself.
-function handleSetHeldBy(ss, payload) {
+function parseBooks(sheet) {
+  if (!sheet) return [];
+  const rows = sheet.getDataRange().getValues();
+  const read = _bookReader_(rows.shift().map(normalizeHeaderKey));
+  const books = [];
+  rows.forEach((row, i) => {
+    const b = read(row, i + 2);
+    if (b) books.push(b);
+  });
+  return books;
+}
+
+// Only active (unreturned) loans.
+function parseLoans(sheet) {
+  if (!sheet) return [];
+  const rows = sheet.getDataRange().getValues();
+  const header = rows.shift().map(normalizeHeaderKey);
+  const loans = [];
+  for (const row of rows) {
+    const loan = _loanFromRow_(header, row);
+    if (loan && !loan._returned) { delete loan._returned; loans.push(loan); }
+  }
+  return loans;
+}
+
+function _loanFromRow_(header, row) {
+  const get = (k) => (header.indexOf(k) >= 0 ? row[header.indexOf(k)] : '');
+  const book = String(get('booktitle') || '').trim();
+  if (!book) return null;
+  return {
+    id: String(get('loanid') || '').trim(),
+    book: book,
+    library: String(get('library') || '').trim(),
+    lentBy: String(get('lentbyfamilymember') || '').trim(),
+    borrowedBy: String(get('borrowedbyexternal') || '').trim(),
+    dateLent: formatDateDMY(get('datelent')),
+    expectedReturn: formatDateDMY(get('expectedreturn')),
+    notes: String(get('notes') || '').trim(),
+    _returned: !!get('datereturned'),
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// FINDING A BOOK ROW
+// ─────────────────────────────────────────────────────────────────────────
+// The app sends the row it saw (`row`) and the title. Rows move when one is
+// deleted, so the row is trusted only if its title still matches; otherwise
+// the first row with that exact title is used (the old behaviour).
+
+function _booksTable_(ss) {
   const sheet = ss.getSheetByName('Books');
-  if (!sheet) return jsonResponse({ error: 'Books sheet not found' });
-
-  const title = String(payload.title || '').trim();
-  if (!title) return jsonResponse({ error: 'title is required' });
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const values = sheet.getDataRange().getValues();
-    const header = values[0].map(normalizeHeaderKey);
-    const titleCol = header.indexOf('title');
-    const heldByCol = header.indexOf('heldby');
-    if (titleCol < 0 || heldByCol < 0) return jsonResponse({ error: 'Books sheet missing Title/Held By columns' });
-
-    for (let r = 1; r < values.length; r++) {
-      if (String(values[r][titleCol] || '').trim() === title) {
-        const rowNum = r + 1;
-        sheet.getRange(rowNum, heldByCol + 1).setValue(String(payload.heldBy || '').trim());
-        if (payload.library !== undefined && payload.library !== null) {
-          const libraryCol = header.indexOf('library');
-          if (libraryCol >= 0) sheet.getRange(rowNum, libraryCol + 1).setValue(String(payload.library).trim());
-        }
-        _setComputedStatusFormulas_(sheet, header, rowNum);
-        return jsonResponse({ ok: true, row: rowNum });
-      }
-    }
-    return jsonResponse({ error: 'book not found: ' + title });
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-// Appends a formal Loans entry. `library` here is only a record of which
-// shelf the copy came from at the time of lending — it is NOT written back
-// to the Books row. Books.Library stays untouched; a book's Status/Active
-// Loans formulas (see _setComputedStatusFormulas_ above) pick up the new
-// Loans row on their own via the existing SUMPRODUCT/IF formulas.
-function handleLendBook(ss, payload) {
-  const sheet = ss.getSheetByName('Loans');
-  if (!sheet) return jsonResponse({ error: 'Loans sheet not found' });
-
-  const title = String(payload.title || '').trim();
-  if (!title) return jsonResponse({ error: 'title is required' });
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    // Matches addLoanEntry's existing convention (HomeLibrary_v2.gs):
-    // LoanID is derived from the sheet's row count *before* appending.
-    const id = 'L' + String(sheet.getLastRow()).padStart(3, '0');
-    const dateLent = payload.dateLent ? new Date(payload.dateLent) : new Date();
-    const expectedReturn = payload.expectedReturn ? new Date(payload.expectedReturn) : '';
-
-    sheet.appendRow([
-      id,
-      title,
-      payload.library || '',
-      payload.lentBy || '',
-      payload.borrowedBy || '',
-      dateLent,
-      expectedReturn,
-      '',
-      payload.notes || '',
-    ]);
-    return jsonResponse({ ok: true, loanId: id, row: sheet.getLastRow() });
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-// Marks a Loans row returned by LoanID. If the caller also passes `title`
-// + `library` (the user confirmed or picked which shelf the book goes back
-// to), the Books row's Library is updated too; otherwise it's left alone.
-// A lent book with no Books row at all (loan entered for a title that was
-// never catalogued) gets one, on that shelf — returnedBook says which.
-function handleReturnBook(ss, payload) {
-  const sheet = ss.getSheetByName('Loans');
-  if (!sheet) return jsonResponse({ error: 'Loans sheet not found' });
-
-  const loanId = String(payload.loanId || '').trim();
-  if (!loanId) return jsonResponse({ error: 'loanId is required' });
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const values = sheet.getDataRange().getValues();
-    const header = values[0].map(normalizeHeaderKey);
-    const idCol = header.indexOf('loanid');
-    const returnedCol = header.indexOf('datereturned');
-    if (idCol < 0 || returnedCol < 0) return jsonResponse({ error: 'Loans sheet missing LoanID/Date Returned columns' });
-
-    for (let r = 1; r < values.length; r++) {
-      if (String(values[r][idCol] || '').trim() === loanId) {
-        const rowNum = r + 1;
-        const dateReturned = payload.dateReturned ? new Date(payload.dateReturned) : new Date();
-        sheet.getRange(rowNum, returnedCol + 1).setValue(dateReturned);
-        if (payload.library !== undefined && payload.library !== null && payload.title) {
-          const libRes = _writeBooksLibrary_(ss, payload.title, payload.library);
-          if (libRes.notFound) {
-            const bookRow = _appendBooksRow_(ss, {
-              title: String(payload.title).trim(),
-              library: String(payload.library).trim(),
-              copies: 1,
-            });
-            return jsonResponse({ ok: true, row: rowNum, addedToBooks: true, bookRow });
-          }
-          if (libRes.error) return jsonResponse({ ok: true, row: rowNum, libraryError: libRes.error });
-        }
-        return jsonResponse({ ok: true, row: rowNum });
-      }
-    }
-    return jsonResponse({ error: 'loan not found: ' + loanId });
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-// Explicitly moves a book to a different home shelf (Books.Library). This is
-// the only path besides the "put back" flows above that writes Library, and
-// it's always a deliberate user action ("Cambia scaffale" in the webapp).
-function handleSetLibrary(ss, payload) {
-  const title = String(payload.title || '').trim();
-  if (!title) return jsonResponse({ error: 'title is required' });
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const res = _writeBooksLibrary_(ss, title, payload.library);
-    return jsonResponse(res.error ? { error: res.error } : { ok: true, row: res.row });
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-// Sets Library on the first Books row whose Title exactly matches (same
-// first-match limitation as handleSetHeldBy). Caller holds the lock.
-function _writeBooksLibrary_(ss, title, library) {
-  const sheet = ss.getSheetByName('Books');
-  if (!sheet) return { error: 'Books sheet not found' };
-  const wanted = String(title || '').trim();
+  if (!sheet) throw new Error('Books sheet not found');
   const values = sheet.getDataRange().getValues();
   const header = values[0].map(normalizeHeaderKey);
-  const titleCol = header.indexOf('title');
-  const libraryCol = header.indexOf('library');
-  if (titleCol < 0 || libraryCol < 0) return { error: 'Books sheet missing Title/Library columns' };
-  for (let r = 1; r < values.length; r++) {
-    if (String(values[r][titleCol] || '').trim() === wanted) {
-      sheet.getRange(r + 1, libraryCol + 1).setValue(String(library || '').trim());
-      return { row: r + 1 };
-    }
+  return { sheet, values, header, col: (k) => header.indexOf(k) };
+}
+
+// Index into t.values (row number - 1), or -1.
+function _findBookIndex_(t, payload) {
+  const title = String(payload.title || '').trim();
+  const titleC = t.col('title');
+  if (!title || titleC < 0) return -1;
+  const r = Number(payload.row) - 1;
+  if (r >= 1 && r < t.values.length && String(t.values[r][titleC] || '').trim() === title) return r;
+  for (let i = 1; i < t.values.length; i++) {
+    if (String(t.values[i][titleC] || '').trim() === title) return i;
   }
-  return { error: 'book not found: ' + wanted, notFound: true };
+  return -1;
+}
+
+function _needBookIndex_(t, payload) {
+  const i = _findBookIndex_(t, payload);
+  if (i < 0) throw new Error('book not found: ' + (payload.title || ''));
+  return i;
+}
+
+// The book as it is now in the sheet, in the compact format.
+function _bookAt_(ss, rowNum) {
+  const sheet = ss.getSheetByName('Books');
+  const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
+  const row = sheet.getRange(rowNum, 1, 1, header.length).getValues()[0];
+  return _bookReader_(header)(row, rowNum);
+}
+
+function _bookResponse_(ss, rowNum, extra) {
+  return jsonResponse(Object.assign({ ok: true, row: rowNum, book: _bookAt_(ss, rowNum) }, extra || {}));
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// WEBAPP ISBN SCANNING
+// WRITING BOOKS
 // ─────────────────────────────────────────────────────────────────────────
-// The webapp scanner picks a shelf first, then calls scanIsbn per barcode:
-//   - ISBN already in Books        -> { status: 'duplicate', matches } and
-//     nothing is written; the webapp shows a popup offering setCopies /
-//     addCopyToShelf.
-//   - ISBN pending in ToReview     -> { status: 'pendingReview' }
-//   - looked up and found          -> Books row, { status: 'added', book }
-//   - confirmed not found          -> ToReview "Manca Titolo", { status: 'notFound' }
-//   - lookup failed (network etc.) -> Books row with blank Title, which
-//     runEnrichmentBatch retries; { status: 'queued' }
-// Books rows are identified by ISBN + Library (never by row number, which
-// shifts when rows are deleted elsewhere).
 
-// Canonical ISBN for comparisons: digits only, ISBN-10 converted to ISBN-13
-// so an old 10-digit entry still matches the 13-digit barcode on the book.
+function handleAddBook(ss, p) {
+  const title = String(p.title || '').trim();
+  const isbn = String(p.isbn || '').trim();
+  // An ISBN-only add lands with a blank Title; runEnrichmentBatch (enrich.gs) fills it in.
+  if (!title && !isbn) return jsonResponse({ error: 'title or isbn is required' });
+  return withLock_(() => {
+    const row = _appendBooksRow_(ss, {
+      title: title,
+      author: p.author,
+      library: p.shelf,
+      // A manual add (it has a title) defaults to Italian; an ISBN-only add waits for the lookup.
+      language: p.language || (title ? 'Italian' : ''),
+      copies: Number(p.copies) || 1,
+      isbn: isbn,
+      publisher: p.publisher,
+      year: _yearValue_(p.year),
+      coverurl: p.coverUrl,
+      subjects: p.subjects,
+      notes: p.notes,
+      seriesname: p.seriesName,
+      seriesorder: _numberish_(p.seriesOrder),
+      heldby: p.heldBy,
+      scannedtime: new Date(),
+    });
+    return _bookResponse_(ss, row);
+  });
+}
+
+// patch: any of title, author, publisher, year, language, isbn, notes,
+// subjects, seriesName, seriesOrder, cover, copies, library. A new title is
+// carried over to the Loans rows that point at the old one.
+const PATCH_COLUMNS = {
+  title: 'title', author: 'author', publisher: 'publisher', year: 'year', language: 'language',
+  isbn: 'isbn', notes: 'notes', subjects: 'subjects', seriesName: 'seriesname', seriesOrder: 'seriesorder',
+  cover: 'coverurl', copies: 'copies', library: 'library',
+};
+function handleUpdateBook(ss, p) {
+  const patch = p.patch || {};
+  return withLock_(() => {
+    const t = _booksTable_(ss);
+    const i = _needBookIndex_(t, p);
+    const rowNum = i + 1;
+    const oldTitle = String(t.values[i][t.col('title')] || '').trim();
+    for (const key in patch) {
+      const colKey = PATCH_COLUMNS[key];
+      const c = colKey ? t.col(colKey) : -1;
+      if (c < 0) continue;
+      let v = patch[key] === null || patch[key] === undefined ? '' : String(patch[key]).trim();
+      if (key === 'title' && !v) continue; // never blank a title
+      if (key === 'year') v = _yearValue_(v);
+      if (key === 'seriesOrder') v = _numberish_(v);
+      if (key === 'copies') v = Math.max(1, Math.floor(Number(v)) || 1);
+      if (key === 'language') v = v ? normalizeLanguage(v) : '';
+      t.sheet.getRange(rowNum, c + 1).setValue(v);
+    }
+    const newTitle = String(patch.title || '').trim();
+    if (newTitle && newTitle !== oldTitle) _renameInLoans_(ss, oldTitle, newTitle);
+    return _bookResponse_(ss, rowNum);
+  });
+}
+
+function _renameInLoans_(ss, oldTitle, newTitle) {
+  const sheet = ss.getSheetByName('Loans');
+  if (!sheet || sheet.getLastRow() < 2) return;
+  const values = sheet.getDataRange().getValues();
+  const c = values[0].map(normalizeHeaderKey).indexOf('booktitle');
+  if (c < 0) return;
+  for (let r = 1; r < values.length; r++) {
+    if (String(values[r][c] || '').trim() === oldTitle) sheet.getRange(r + 1, c + 1).setValue(newTitle);
+  }
+}
+
+// Removes a Books row. Refused while the book is out on loan and no other
+// copy carries the same title (the loan would lose its book).
+function handleDeleteBook(ss, p) {
+  return withLock_(() => {
+    const t = _booksTable_(ss);
+    const i = _needBookIndex_(t, p);
+    const title = String(t.values[i][t.col('title')] || '').trim();
+    const others = t.values.filter((row, k) => k > 0 && k !== i && String(row[t.col('title')] || '').trim() === title).length;
+    const onLoan = parseLoans(ss.getSheetByName('Loans')).some((l) => l.book === title);
+    if (onLoan && !others) return jsonResponse({ error: 'Il libro è in prestito: segna prima la restituzione' });
+    t.sheet.deleteRow(i + 1);
+    return jsonResponse({ ok: true, deletedRow: i + 1 });
+  });
+}
+
+// Who has the book in hand right now (an informal marker, not a loan).
+// Library changes only when the person picked a shelf (`library`), as in
+// "Rimetti a posto".
+function handleSetHeldBy(ss, p) {
+  return withLock_(() => {
+    const t = _booksTable_(ss);
+    const i = _needBookIndex_(t, p);
+    const heldC = t.col('heldby');
+    if (heldC < 0) return jsonResponse({ error: 'Books sheet missing Held By column' });
+    t.sheet.getRange(i + 1, heldC + 1).setValue(String(p.heldBy || '').trim());
+    if (p.library !== undefined && p.library !== null && t.col('library') >= 0) {
+      t.sheet.getRange(i + 1, t.col('library') + 1).setValue(String(p.library).trim());
+    }
+    _setComputedStatusFormulas_(t.sheet, t.header, i + 1);
+    return _bookResponse_(ss, i + 1);
+  });
+}
+
+// Moves the book to another home shelf ("Cambia scaffale").
+function handleSetLibrary(ss, p) {
+  return withLock_(() => {
+    const t = _booksTable_(ss);
+    const i = _needBookIndex_(t, p);
+    if (t.col('library') < 0) return jsonResponse({ error: 'Books sheet missing Library column' });
+    t.sheet.getRange(i + 1, t.col('library') + 1).setValue(String(p.library || '').trim());
+    return _bookResponse_(ss, i + 1);
+  });
+}
+
+function handleSetCover(ss, p) {
+  const cover = String(p.cover || '').trim();
+  if (cover && !/^https:\/\//.test(cover)) return jsonResponse({ error: 'cover must be an https link' });
+  return withLock_(() => {
+    const t = _booksTable_(ss);
+    const i = _needBookIndex_(t, p);
+    if (t.col('coverurl') < 0) return jsonResponse({ error: 'Books sheet missing Cover URL column' });
+    t.sheet.getRange(i + 1, t.col('coverurl') + 1).setValue(cover);
+    return _bookResponse_(ss, i + 1);
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// READ BY
+// ─────────────────────────────────────────────────────────────────────────
+// Books.ReadBy holds "Papà, Tommi" (comma + space, like a Sheets multi-select
+// dropdown), kept in FAMILY_MEMBERS order — the same order as MEMBERS in js/family.js.
+const FAMILY_MEMBERS = ['Papà', 'Mamma', 'Tommi', 'Vitto', 'Checco', 'Giachi', 'Gio', 'Ale'];
+
+function parseReadBy_(value) {
+  return String(value || '').split(/\s*[,;]\s*/).map((s) => s.trim()).filter(Boolean);
+}
+
+function formatReadBy_(names) {
+  const unique = Array.from(new Set(names));
+  const rank = (n) => (FAMILY_MEMBERS.indexOf(n) >= 0 ? FAMILY_MEMBERS.indexOf(n) : FAMILY_MEMBERS.length);
+  unique.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  return unique.join(', ');
+}
+
+function handleSetRead(ss, p) {
+  const member = String(p.member || '').trim();
+  if (!member) return jsonResponse({ error: 'member is required' });
+  return withLock_(() => {
+    const t = _booksTable_(ss);
+    const i = _needBookIndex_(t, p);
+    const readC = t.col('readby');
+    if (readC < 0) return jsonResponse({ error: 'Books sheet missing ReadBy column' });
+    const names = parseReadBy_(t.values[i][readC]).filter((n) => n !== member);
+    if (p.read !== false) names.push(member);
+    const value = formatReadBy_(names);
+    t.sheet.getRange(i + 1, readC + 1).setValue(value);
+    return _bookResponse_(ss, i + 1, { readBy: parseReadBy_(value) });
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// COPIES
+// ─────────────────────────────────────────────────────────────────────────
+// Same ISBN on the same shelf = one row with Copies > 1. Same ISBN on another
+// shelf = its own row.
+
 function isbnKey_(raw) {
   const s = String(raw || '').replace(/[^0-9Xx]/g, '').toUpperCase();
   if (s.length !== 10) return s;
@@ -616,13 +441,6 @@ function isbnKey_(raw) {
   let sum = 0;
   for (let i = 0; i < 12; i++) sum += Number(core[i]) * (i % 2 ? 3 : 1);
   return core + ((10 - (sum % 10)) % 10);
-}
-
-function _booksTable_(ss) {
-  const sheet = ss.getSheetByName('Books');
-  const values = sheet.getDataRange().getValues();
-  const header = values[0].map(normalizeHeaderKey);
-  return { sheet, values, header, col: (k) => header.indexOf(k) };
 }
 
 function _findBooksByIsbn_(ss, isbn) {
@@ -647,6 +465,174 @@ function _findBooksByIsbn_(ss, isbn) {
   return out;
 }
 
+// Adds `delta` copies to the row with this ISBN on this shelf. Caller holds the lock.
+function _bumpCopies_(ss, isbn, library, delta) {
+  const match = _findBooksByIsbn_(ss, isbn).find((m) => m.library === library);
+  if (!match) return null;
+  const t = _booksTable_(ss);
+  if (t.col('copies') < 0) return null;
+  const copies = Math.max(1, match.copies + delta);
+  t.sheet.getRange(match.row, t.col('copies') + 1).setValue(copies);
+  return { row: match.row, copies };
+}
+
+// Kept for older clients: Copies by ISBN + shelf. The app now uses updateBook.
+function handleSetCopies(ss, p) {
+  const copies = Math.floor(Number(p.copies));
+  if (!(copies >= 1)) return jsonResponse({ error: 'copies must be at least 1' });
+  return withLock_(() => {
+    const match = _findBooksByIsbn_(ss, p.isbn).find((m) => m.library === String(p.library || '').trim());
+    if (!match) return jsonResponse({ error: 'book not found on this shelf' });
+    const t = _booksTable_(ss);
+    t.sheet.getRange(match.row, t.col('copies') + 1).setValue(copies);
+    return _bookResponse_(ss, match.row, { copies });
+  });
+}
+
+// One more copy on `library`: bumps Copies if that shelf already has the
+// book, otherwise a new row copying the bibliographic columns of an
+// existing one. Works by ISBN, or by row/title for books without one.
+function handleAddCopyToShelf(ss, p) {
+  const library = String(p.library || '').trim();
+  return withLock_(() => {
+    const t = _booksTable_(ss);
+    let sourceIdx = -1;
+    if (p.isbn) {
+      const bumped = _bumpCopies_(ss, p.isbn, library, 1);
+      if (bumped) return _bookResponse_(ss, bumped.row, { status: 'incremented', copies: bumped.copies });
+      const matches = _findBooksByIsbn_(ss, p.isbn);
+      if (matches.length) sourceIdx = matches[0].row - 1;
+    }
+    if (sourceIdx < 0) sourceIdx = _needBookIndex_(t, p);
+    const source = t.values[sourceIdx];
+    const title = String(source[t.col('title')] || '').trim();
+    if (!p.isbn) {
+      // Without an ISBN, a row with the same title on that shelf is the same book.
+      for (let r = 1; r < t.values.length; r++) {
+        if (String(t.values[r][t.col('title')] || '').trim() === title && String(t.values[r][t.col('library')] || '').trim() === library) {
+          const copies = (Number(t.values[r][t.col('copies')]) || 1) + 1;
+          t.sheet.getRange(r + 1, t.col('copies') + 1).setValue(copies);
+          return _bookResponse_(ss, r + 1, { status: 'incremented', copies });
+        }
+      }
+    }
+    const skip = ['library', 'copies', 'heldby', 'status', 'activeloans', 'notes', 'readby', 'scannedtime'];
+    const fields = {};
+    t.header.forEach((k, i) => { if (k && skip.indexOf(k) < 0) fields[k] = source[i]; });
+    fields.library = library;
+    fields.copies = 1;
+    fields.scannedtime = new Date();
+    const row = _appendBooksRow_(ss, fields);
+    return _bookResponse_(ss, row, { status: 'added', copies: 1 });
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// LOANS
+// ─────────────────────────────────────────────────────────────────────────
+
+// Appends a Loans row. `library` records which shelf the copy came from;
+// Books is untouched (its Status formula picks the loan up by itself).
+function handleLendBook(ss, p) {
+  const sheet = ss.getSheetByName('Loans');
+  if (!sheet) return jsonResponse({ error: 'Loans sheet not found' });
+  const title = String(p.title || '').trim();
+  const borrowedBy = String(p.borrowedBy || '').trim();
+  if (!title) return jsonResponse({ error: 'title is required' });
+  if (!borrowedBy) return jsonResponse({ error: 'Scrivi a chi lo presti' });
+  return withLock_(() => {
+    // Same convention as addLoanEntry (HomeLibrary_v2.gs), but never reusing an id.
+    const ids = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().map((r) => Number(String(r[0]).replace(/\D/g, '')) || 0) : [];
+    const id = 'L' + String(Math.max(sheet.getLastRow() - 1, ...ids, 0) + 1).padStart(3, '0');
+    const dateLent = p.dateLent ? new Date(p.dateLent) : new Date();
+    const expectedReturn = p.expectedReturn ? new Date(p.expectedReturn) : '';
+    sheet.appendRow([id, title, p.library || '', p.lentBy || '', borrowedBy, dateLent, expectedReturn, '', p.notes || '']);
+    const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
+    const loan = _loanFromRow_(header, sheet.getRange(sheet.getLastRow(), 1, 1, header.length).getValues()[0]);
+    delete loan._returned;
+    return jsonResponse({ ok: true, loanId: id, row: sheet.getLastRow(), loan });
+  });
+}
+
+// Marks a loan returned. With `title` + `library` the book also goes back on
+// that shelf (and out of anyone's hands); a lent title that was never
+// catalogued gets a Books row there.
+function handleReturnBook(ss, p) {
+  const sheet = ss.getSheetByName('Loans');
+  if (!sheet) return jsonResponse({ error: 'Loans sheet not found' });
+  const loanId = String(p.loanId || '').trim();
+  if (!loanId) return jsonResponse({ error: 'loanId is required' });
+  return withLock_(() => {
+    const values = sheet.getDataRange().getValues();
+    const header = values[0].map(normalizeHeaderKey);
+    const idC = header.indexOf('loanid');
+    const returnedC = header.indexOf('datereturned');
+    if (idC < 0 || returnedC < 0) return jsonResponse({ error: 'Loans sheet missing LoanID/Date Returned columns' });
+    let loanRow = -1;
+    for (let r = 1; r < values.length; r++) if (String(values[r][idC] || '').trim() === loanId) { loanRow = r + 1; break; }
+    if (loanRow < 0) return jsonResponse({ error: 'loan not found: ' + loanId });
+    sheet.getRange(loanRow, returnedC + 1).setValue(p.dateReturned ? new Date(p.dateReturned) : new Date());
+
+    if (p.library === undefined || p.library === null || !p.title) return jsonResponse({ ok: true, row: loanRow });
+    const t = _booksTable_(ss);
+    const i = _findBookIndex_(t, p);
+    if (i < 0) {
+      const bookRow = _appendBooksRow_(ss, { title: String(p.title).trim(), library: String(p.library).trim(), copies: 1, scannedtime: new Date() });
+      return _bookResponse_(ss, bookRow, { addedToBooks: true });
+    }
+    if (t.col('library') >= 0) t.sheet.getRange(i + 1, t.col('library') + 1).setValue(String(p.library).trim());
+    if (t.col('heldby') >= 0) t.sheet.getRange(i + 1, t.col('heldby') + 1).setValue('');
+    _setComputedStatusFormulas_(t.sheet, t.header, i + 1);
+    return _bookResponse_(ss, i + 1);
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// THE APP'S SCANNER
+// ─────────────────────────────────────────────────────────────────────────
+// The app picks a shelf, then sends each barcode:
+//   already in Books         -> { status: 'duplicate', matches }, nothing written
+//   waiting in ToReview      -> { status: 'pendingReview' }
+//   found in the catalogues  -> Books row, { status: 'added', book }
+//   confirmed not found      -> ToReview "Manca Titolo", { status: 'notFound' }
+//   lookup failed (network)  -> Books row with blank Title for runEnrichmentBatch
+//                               to retry, { status: 'queued' }
+
+function handleScanIsbn(ss, p) {
+  const isbn = String(p.isbn || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+  if (isbn.length !== 10 && isbn.length !== 13) return jsonResponse({ error: 'ISBN non valido: ' + isbn });
+  const library = String(p.library || '').trim();
+
+  const matches = _findBooksByIsbn_(ss, isbn);
+  if (matches.length) return jsonResponse({ ok: true, status: 'duplicate', isbn, matches });
+  const pending = _findToReviewByIsbn_(ss, isbn);
+  if (pending) return jsonResponse({ ok: true, status: 'pendingReview', isbn, library: pending.library, reviewStatus: pending.status });
+
+  const info = lookupIsbn_(isbn); // slow (several fetches): before taking the lock
+
+  return withLock_(() => {
+    const again = _findBooksByIsbn_(ss, isbn); // the same book scanned twice in a row
+    if (again.length) return jsonResponse({ ok: true, status: 'duplicate', isbn, matches: again });
+
+    if (info === null) {
+      _appendToReview_(ss, {
+        'ReviewStatus': 'Manca Titolo',
+        'ScanNote': notFoundNote_(), // enrich.gs
+        'ISBN': isbn,
+        'Library': library,
+        'Copies': 1,
+        'Scanned time': new Date(),
+      });
+      return jsonResponse({ ok: true, status: 'notFound', isbn, library });
+    }
+
+    const fields = Object.assign({ isbn, library, copies: 1, scannedtime: new Date() }, info ? infoToBookFields_(info) : {});
+    const row = _appendBooksRow_(ss, fields);
+    if (!info) return jsonResponse({ ok: true, status: 'queued', isbn, library, row });
+    return _bookResponse_(ss, row, { status: 'added', isbn, library });
+  }, 20000);
+}
+
 function _findToReviewByIsbn_(ss, isbn) {
   const sheet = ss.getSheetByName('ToReview');
   if (!sheet || sheet.getLastRow() < 2) return null;
@@ -656,22 +642,25 @@ function _findToReviewByIsbn_(ss, isbn) {
   const key = isbnKey_(isbn);
   if (isbnC < 0 || !key) return null;
   for (let r = 1; r < values.length; r++) {
-    if (isbnKey_(values[r][isbnC]) === key) {
-      const libC = header.indexOf('library');
-      const stC = header.indexOf('reviewstatus');
-      return {
-        row: r + 1,
-        library: libC >= 0 ? String(values[r][libC] || '').trim() : '',
-        status: stC >= 0 ? String(values[r][stC] || '').trim() : '',
-      };
-    }
+    if (isbnKey_(values[r][isbnC]) !== key) continue;
+    const libC = header.indexOf('library');
+    const stC = header.indexOf('reviewstatus');
+    return {
+      row: r + 1,
+      library: libC >= 0 ? String(values[r][libC] || '').trim() : '',
+      status: stC >= 0 ? String(values[r][stC] || '').trim() : '',
+    };
   }
   return null;
 }
 
-// Appends a Books row from a { normalizedHeaderKey: value } map, gives it
-// the Status/Active Loans formulas, and returns its row number. Caller holds
-// the script lock.
+// ─────────────────────────────────────────────────────────────────────────
+// ROWS AND FORMULAS
+// ─────────────────────────────────────────────────────────────────────────
+
+// Appends a Books row from { normalizedHeaderKey: value } (blank values
+// skipped), gives it the Status/Active Loans formulas, returns its row
+// number. Caller holds the script lock.
 function _appendBooksRow_(ss, fields) {
   if (!(Number(fields.copies) >= 1)) fields = Object.assign({}, fields, { copies: 1 });
   const t = _booksTable_(ss);
@@ -687,7 +676,7 @@ function _appendBooksRow_(ss, fields) {
   return rowNum;
 }
 
-// Appends a ToReview row from a { 'Header Name': value } map.
+// Appends a ToReview row from { 'Header Name': value }.
 function _appendToReview_(ss, fields) {
   const sheet = ss.getSheetByName('ToReview');
   if (!sheet) return null;
@@ -701,25 +690,10 @@ function _appendToReview_(ss, fields) {
   return sheet.getLastRow();
 }
 
-// Adds `delta` copies to the Books row with this ISBN on this shelf.
-// Returns the new count, or null if there's no such row. Caller holds the lock.
-function _bumpCopies_(ss, isbn, library, delta) {
-  const match = _findBooksByIsbn_(ss, isbn).find((m) => m.library === library);
-  if (!match) return null;
-  const t = _booksTable_(ss);
-  const copiesC = t.col('copies');
-  if (copiesC < 0) return null;
-  const copies = Math.max(1, match.copies + delta);
-  t.sheet.getRange(match.row, copiesC + 1).setValue(copies);
-  return { row: match.row, copies };
-}
-
-// Moves one ToReview row to Books (all shared columns copied by header name),
-// then deletes it from ToReview. If Books already has this ISBN on the same
-// shelf, its Copies is bumped instead of adding a duplicate row. Re-checks
-// the row's ISBN first, so a row number that went stale (rows deleted since
-// it was read) never moves the wrong book. Caller holds the script lock.
-// Returns { row, incremented, copies } or null if skipped.
+// Moves one ToReview row to Books (shared columns copied by header name) and
+// deletes it from ToReview; bumps Copies instead when Books already has the
+// ISBN on that shelf. Re-checks the ISBN so a stale row number never moves
+// the wrong book. Caller holds the script lock. Returns { row, incremented, copies } or null.
 function _moveToReviewRowToBooks_(ss, reviewSheet, rowNum, expectedIsbn) {
   if (rowNum < 2 || rowNum > reviewSheet.getLastRow()) return null;
   const headerRaw = reviewSheet.getRange(1, 1, 1, reviewSheet.getLastColumn()).getValues()[0];
@@ -750,361 +724,59 @@ function _moveToReviewRowToBooks_(ss, reviewSheet, rowNum, expectedIsbn) {
   return result;
 }
 
-function handleScanIsbn(ss, payload) {
-  const isbn = String(payload.isbn || '').replace(/[^0-9Xx]/g, '').toUpperCase();
-  if (isbn.length !== 10 && isbn.length !== 13) return jsonResponse({ error: 'ISBN non valido: ' + isbn });
-  const library = String(payload.library || '').trim();
-
-  const matches = _findBooksByIsbn_(ss, isbn);
-  if (matches.length) return jsonResponse({ ok: true, status: 'duplicate', isbn, matches });
-  const pending = _findToReviewByIsbn_(ss, isbn);
-  if (pending) return jsonResponse({ ok: true, status: 'pendingReview', isbn, library: pending.library, reviewStatus: pending.status });
-
-  // Slow (several HTTP calls), so done before taking the lock.
-  const info = lookupIsbn_(isbn); // enrich.gs
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    // Re-check: the same ISBN may have been scanned twice in quick succession.
-    const again = _findBooksByIsbn_(ss, isbn);
-    if (again.length) return jsonResponse({ ok: true, status: 'duplicate', isbn, matches: again });
-
-    if (info === null) {
-      _appendToReview_(ss, {
-        'ReviewStatus': 'Manca Titolo',
-        'ScanNote': notFoundNote_(), // enrich.gs
-        'ISBN': isbn,
-        'Library': library,
-        'Copies': 1,
-        'Scanned time': new Date(),
-      });
-      return jsonResponse({ ok: true, status: 'notFound', isbn, library });
-    }
-
-    const fields = Object.assign(
-      { isbn, library, copies: 1, scannedtime: new Date() },
-      info ? infoToBookFields_(info) : {} // enrich.gs
-    );
-    const row = _appendBooksRow_(ss, fields);
-    if (!info) return jsonResponse({ ok: true, status: 'queued', isbn, library, row });
-
-    const book = { t: fields.title, a: fields.author || '', isbn };
-    if (library) book.l = library;
-    if (fields.language) book.lang = normalizeLanguage(fields.language);
-    if (fields.publisher) book.pub = fields.publisher;
-    if (fields.year) book.year = fields.year;
-    if (fields.coverurl) book.cover = fields.coverurl;
-    if (fields.subjects) book.subjects = fields.subjects;
-    return jsonResponse({ ok: true, status: 'added', isbn, library, row, book });
-  } finally {
-    lock.releaseLock();
+function columnLetter_(oneBasedIndex) {
+  let n = oneBasedIndex;
+  let s = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    s = String.fromCharCode(65 + rem) + s;
+    n = Math.floor((n - 1) / 26);
   }
+  return s;
 }
 
-// Sets the Copies count of the Books row with this ISBN on this shelf.
-function handleSetCopies(ss, payload) {
-  const isbn = String(payload.isbn || '').trim();
-  const library = String(payload.library || '').trim();
-  const copies = Math.floor(Number(payload.copies));
-  if (!isbn) return jsonResponse({ error: 'isbn is required' });
-  if (!(copies >= 1)) return jsonResponse({ error: 'copies must be at least 1' });
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const match = _findBooksByIsbn_(ss, isbn).find((m) => m.library === library);
-    if (!match) return jsonResponse({ error: 'book not found on this shelf' });
-    const t = _booksTable_(ss);
-    if (t.col('copies') < 0) return jsonResponse({ error: 'Books sheet missing Copies column' });
-    t.sheet.getRange(match.row, t.col('copies') + 1).setValue(copies);
-    return jsonResponse({ ok: true, row: match.row, copies });
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-// Adds one copy of an already-catalogued ISBN on `library`: bumps Copies if
-// that shelf already has it, otherwise adds a new Books row copying the
-// existing row's bibliographic data (no re-lookup needed).
-function handleAddCopyToShelf(ss, payload) {
-  const isbn = String(payload.isbn || '').trim();
-  const library = String(payload.library || '').trim();
-  if (!isbn) return jsonResponse({ error: 'isbn is required' });
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const bumped = _bumpCopies_(ss, isbn, library, 1);
-    if (bumped) return jsonResponse({ ok: true, status: 'incremented', row: bumped.row, copies: bumped.copies });
-
-    const matches = _findBooksByIsbn_(ss, isbn);
-    if (!matches.length) return jsonResponse({ error: 'book not found: ' + isbn });
-
-    const t = _booksTable_(ss);
-    const source = t.values[matches[0].row - 1];
-    const skip = ['library', 'copies', 'heldby', 'status', 'activeloans', 'notes', 'readby', 'scannedtime'];
-    const fields = {};
-    t.header.forEach((k, i) => { if (k && skip.indexOf(k) < 0) fields[k] = source[i]; });
-    fields.library = library;
-    fields.copies = 1;
-    fields.scannedtime = new Date();
-    const row = _appendBooksRow_(ss, fields);
-    return jsonResponse({ ok: true, status: 'added', row, copies: 1 });
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// READ BY
-// ─────────────────────────────────────────────────────────────────────────
-// Books.ReadBy holds the family members who've read the book, as
-// "Papà, Tommi" (comma + space — the same format a Sheets multi-select
-// dropdown uses), kept in FAMILY_MEMBERS order. Must match MEMBERS in
-// js/data.js.
-const FAMILY_MEMBERS = ['Papà', 'Mamma', 'Tommi', 'Vitto', 'Checco', 'Giachi', 'Gio', 'Ale'];
-
-function parseReadBy_(value) {
-  return String(value || '')
-    .split(/\s*[,;]\s*/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function formatReadBy_(names) {
-  const unique = Array.from(new Set(names));
-  const rank = (n) => (FAMILY_MEMBERS.indexOf(n) >= 0 ? FAMILY_MEMBERS.indexOf(n) : FAMILY_MEMBERS.length);
-  unique.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-  return unique.join(', ');
-}
-
-// Adds (read: true) or removes (read: false) `member` from a book's ReadBy.
-// First exact Title match, like the other title-keyed actions.
-function handleSetRead(ss, payload) {
-  const title = String(payload.title || '').trim();
-  const member = String(payload.member || '').trim();
-  if (!title || !member) return jsonResponse({ error: 'title and member are required' });
-  const read = payload.read !== false;
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const t = _booksTable_(ss);
-    const titleC = t.col('title');
-    const readC = t.col('readby');
-    if (titleC < 0 || readC < 0) return jsonResponse({ error: 'Books sheet missing Title/ReadBy columns' });
-    for (let r = 1; r < t.values.length; r++) {
-      if (String(t.values[r][titleC] || '').trim() !== title) continue;
-      let names = parseReadBy_(t.values[r][readC]).filter((n) => n !== member);
-      if (read) names.push(member);
-      const value = formatReadBy_(names);
-      t.sheet.getRange(r + 1, readC + 1).setValue(value);
-      return jsonResponse({ ok: true, row: r + 1, readBy: parseReadBy_(value) });
-    }
-    return jsonResponse({ error: 'book not found: ' + title });
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// ONE-OFF: bring every existing Books row up to the current rules
-// ─────────────────────────────────────────────────────────────────────────
-// Run once from the Apps Script editor (function picker). Safe to re-run.
-//   - Status / Active Loans formulas -> "In libreria" / "Con X" / "In
-//     prestito", and "-" instead of 0 (see _statusFormulaBuilders_)
-//   - blank Copies -> 1
-//   - Language codes like "ita"/"eng" -> "Italian"/"English"; blank Language
-//     guessed from the ISBN's language group when it has one (see
-//     languageFromIsbn_ in enrich.gs)
-//   - ReadBy reformatted ("Papà, Tommi") and given a family-member dropdown.
-//     Then, by hand: Data → Data validation → that rule → tick "Allow
-//     multiple selections" (Apps Script can't set that option itself).
-function migrateBooksSheet_oneOff() {
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    const t = _booksTable_(ss);
-    const n = t.values.length - 1;
-    if (n < 1) return;
-    const rows = t.values.slice(1);
-    const hasData = (row) =>
-      String(row[t.col('title')] || '').trim() !== '' || (t.col('isbn') >= 0 && String(row[t.col('isbn')] || '').trim() !== '');
-
-    const f = _statusFormulaBuilders_(t.header);
-    if (f) {
-      const status = [];
-      const active = [];
-      for (let i = 0; i < n; i++) {
-        status.push([f.status(i + 2)]);
-        active.push([f.activeLoans(i + 2)]);
-      }
-      t.sheet.getRange(2, f.statusCol + 1, n, 1).setFormulas(status);
-      t.sheet.getRange(2, f.activeLoansCol + 1, n, 1).setFormulas(active);
-    }
-
-    const copiesC = t.col('copies');
-    if (copiesC >= 0) {
-      const out = rows.map((row) => [hasData(row) && !(Number(row[copiesC]) >= 1) ? 1 : row[copiesC]]);
-      t.sheet.getRange(2, copiesC + 1, n, 1).setValues(out);
-    }
-
-    const langC = t.col('language');
-    if (langC >= 0) {
-      const isbnC = t.col('isbn');
-      const out = rows.map((row) => {
-        const raw = String(row[langC] || '').trim();
-        if (raw) return [normalizeLanguage(raw)];
-        const guess = hasData(row) && isbnC >= 0 ? languageFromIsbn_(row[isbnC]) : null;
-        return [guess || ''];
-      });
-      t.sheet.getRange(2, langC + 1, n, 1).setValues(out);
-    }
-
-    const readC = t.col('readby');
-    if (readC >= 0) {
-      const out = rows.map((row) => [formatReadBy_(parseReadBy_(row[readC]))]);
-      t.sheet.getRange(2, readC + 1, n, 1).setValues(out);
-      const rule = SpreadsheetApp.newDataValidation()
-        .requireValueInList(FAMILY_MEMBERS, true)
-        .setAllowInvalid(true) // multi-member values until "Allow multiple selections" is ticked
-        .build();
-      t.sheet.getRange(2, readC + 1, t.sheet.getMaxRows() - 1, 1).setDataValidation(rule);
-    }
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function parseBooks(sheet) {
-  if (!sheet) return [];
-  const rows = sheet.getDataRange().getValues();
-  const header = rows.shift().map(normalizeHeaderKey);
-
-  const idx = {
-    title: header.indexOf('title'),
-    author: header.indexOf('author'),
-    shelf: header.indexOf('library'),
-    language: header.indexOf('language'),
-    heldBy: header.indexOf('heldby'),
-    seriesName: header.indexOf('seriesname'),
-    seriesOrder: header.indexOf('seriesorder'),
-    isbn: header.indexOf('isbn'),
-    publisher: header.indexOf('publisher'),
-    year: header.indexOf('year'),
-    coverUrl: header.indexOf('coverurl'),
-    subjects: header.indexOf('subjects'),
-    notes: header.indexOf('notes'),
-    copies: header.indexOf('copies'),
-    readBy: header.indexOf('readby'),
+// Status: "In prestito" (an unreturned Loans row) > "Con <Held By>" > "In libreria".
+// Active Loans: count of unreturned Loans rows for this title, "-" when 0
+// (read through N() by Status, since text > 0 is TRUE in Sheets).
+// Loans!B = Book Title, Loans!H = Date Returned.
+function _statusFormulaBuilders_(header) {
+  const titleCol = header.indexOf('title');
+  const heldByCol = header.indexOf('heldby');
+  const statusCol = header.indexOf('status');
+  const activeLoansCol = header.indexOf('activeloans');
+  if (titleCol < 0 || statusCol < 0 || activeLoansCol < 0) return null;
+  const titleL = columnLetter_(titleCol + 1);
+  const activeL = columnLetter_(activeLoansCol + 1);
+  const heldL = heldByCol >= 0 ? columnLetter_(heldByCol + 1) : null;
+  return {
+    statusCol,
+    activeLoansCol,
+    activeLoans: (r) => `=LET(n,IFERROR(SUMPRODUCT((Loans!B$2:B$2000=${titleL}${r})*(Loans!H$2:H$2000="")),0),IF(n>0,n,"-"))`,
+    status: (r) => (heldL
+      ? `=IF(N(${activeL}${r})>0,"In prestito",IF(${heldL}${r}<>"","Con "&${heldL}${r},"In libreria"))`
+      : `=IF(N(${activeL}${r})>0,"In prestito","In libreria")`),
   };
-
-  const books = [];
-  for (const row of rows) {
-    const title = String(row[idx.title] || '').trim();
-    if (!title) continue;
-
-    const book = {
-      t: title,
-      a: String(row[idx.author] || '').trim(),
-    };
-
-    const shelf = idx.shelf >= 0 ? String(row[idx.shelf] || '').trim() : '';
-    if (shelf) book.l = shelf;
-
-    const language = idx.language >= 0 ? String(row[idx.language] || '').trim() : '';
-    const normalizedLang = normalizeLanguage(language);
-    if (normalizedLang && normalizedLang !== 'Italian') book.lang = normalizedLang;
-
-    const heldBy = idx.heldBy >= 0 ? String(row[idx.heldBy] || '').trim() : '';
-    if (heldBy) book.h = heldBy;
-
-    const seriesName = idx.seriesName >= 0 ? String(row[idx.seriesName] || '').trim() : '';
-    if (seriesName) book.sn = seriesName;
-
-    const seriesOrder = idx.seriesOrder >= 0 ? row[idx.seriesOrder] : '';
-    if (seriesOrder !== '' && seriesOrder !== null && seriesOrder !== undefined) book.so = seriesOrder;
-
-    const isbn = idx.isbn >= 0 ? String(row[idx.isbn] || '').trim() : '';
-    if (isbn) book.isbn = isbn;
-
-    const publisher = idx.publisher >= 0 ? String(row[idx.publisher] || '').trim() : '';
-    if (publisher) book.pub = publisher;
-
-    const year = idx.year >= 0 ? row[idx.year] : '';
-    if (year !== '' && year !== null && year !== undefined) book.year = year;
-
-    const coverUrl = idx.coverUrl >= 0 ? String(row[idx.coverUrl] || '').trim() : '';
-    if (coverUrl) book.cover = coverUrl;
-
-    const subjects = idx.subjects >= 0 ? String(row[idx.subjects] || '').trim() : '';
-    if (subjects) book.subjects = subjects;
-
-    const notes = idx.notes >= 0 ? String(row[idx.notes] || '').trim() : '';
-    if (notes) book.notes = notes;
-
-    const copies = idx.copies >= 0 ? Number(row[idx.copies]) || 1 : 1;
-    if (copies > 1) book.copies = copies;
-
-    const readBy = idx.readBy >= 0 ? parseReadBy_(row[idx.readBy]) : [];
-    if (readBy.length) book.rb = readBy;
-
-    books.push(book);
-  }
-  return books;
 }
 
-function parseLoans(sheet) {
-  if (!sheet) return [];
-  const rows = sheet.getDataRange().getValues();
-  const header = rows.shift().map(normalizeHeaderKey);
-
-  const idx = {
-    id: header.indexOf('loanid'),
-    book: header.indexOf('booktitle'),
-    library: header.indexOf('library'),
-    lentBy: header.indexOf('lentbyfamilymember'),
-    borrowedBy: header.indexOf('borrowedbyexternal'),
-    dateLent: header.indexOf('datelent'),
-    expectedReturn: header.indexOf('expectedreturn'),
-    dateReturned: header.indexOf('datereturned'),
-    notes: header.indexOf('notes'),
-  };
-
-  const loans = [];
-  for (const row of rows) {
-    const book = String(row[idx.book] || '').trim();
-    if (!book) continue;
-
-    const dateReturned = idx.dateReturned >= 0 ? row[idx.dateReturned] : '';
-    if (dateReturned) continue; // only active (unreturned) loans
-
-    loans.push({
-      id: String(row[idx.id] || '').trim(),
-      book: book,
-      library: idx.library >= 0 ? String(row[idx.library] || '').trim() : '',
-      lentBy: String(row[idx.lentBy] || '').trim(),
-      borrowedBy: String(row[idx.borrowedBy] || '').trim(),
-      dateLent: formatDateDMY(row[idx.dateLent]),
-      expectedReturn: idx.expectedReturn >= 0 ? formatDateDMY(row[idx.expectedReturn]) : '',
-      notes: idx.notes >= 0 ? String(row[idx.notes] || '').trim() : '',
-    });
-  }
-  return loans;
+function _setComputedStatusFormulas_(sheet, header, rowNum) {
+  const f = _statusFormulaBuilders_(header);
+  if (!f) return;
+  sheet.getRange(rowNum, f.activeLoansCol + 1).setFormula(f.activeLoans(rowNum));
+  sheet.getRange(rowNum, f.statusCol + 1).setFormula(f.status(rowNum));
 }
 
-// Strips spaces/punctuation so header variants like "Library/Shelf",
-// "Library / Shelf" or "library-shelf" all match the same lookup key.
+// ─────────────────────────────────────────────────────────────────────────
+// SMALL HELPERS
+// ─────────────────────────────────────────────────────────────────────────
+
+// Strips spaces/punctuation so "Library/Shelf" or "Lent By (family member)" match predictably.
 function normalizeHeaderKey(h) {
   return String(h).trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
 function normalizeLanguage(raw) {
   if (!raw) return '';
-  // Includes the ISO 639-2 codes OPAC SBN returns (ita, eng, ger, ...), which
-  // used to fall through unmapped and land in the sheet as "ita".
+  // Includes the ISO 639-2 codes OPAC SBN returns (ita, eng, ger, ...).
   const map = {
     italiano: 'Italian', italian: 'Italian', it: 'Italian', ita: 'Italian',
     inglese: 'English', english: 'English', en: 'English', eng: 'English',
@@ -1115,22 +787,224 @@ function normalizeLanguage(raw) {
     portoghese: 'Portuguese', portuguese: 'Portuguese', pt: 'Portuguese', por: 'Portuguese',
     svedese: 'Swedish', swedish: 'Swedish', sv: 'Swedish', swe: 'Swedish',
   };
-  const key = String(raw).trim().toLowerCase();
-  return map[key] || raw;
+  return map[String(raw).trim().toLowerCase()] || raw;
 }
+
+const isDate_ = (v) => Object.prototype.toString.call(v) === '[object Date]';
 
 function formatDateDMY(value) {
   if (!value) return '';
-  if (value instanceof Date) {
-    const dd = String(value.getDate()).padStart(2, '0');
-    const mm = String(value.getMonth() + 1).padStart(2, '0');
-    return `${dd}/${mm}/${value.getFullYear()}`;
+  if (isDate_(value)) {
+    return `${String(value.getDate()).padStart(2, '0')}/${String(value.getMonth() + 1).padStart(2, '0')}/${value.getFullYear()}`;
   }
   return String(value).trim();
 }
 
-function jsonResponse(data) {
-  return ContentService
-    .createTextOutput(JSON.stringify(data))
-    .setMimeType(ContentService.MimeType.JSON);
+const _yearValue_ = (v) => { const m = String(v || '').match(/\b(\d{4})\b/); return m ? Number(m[1]) : ''; };
+const _numberish_ = (v) => (/^\d+$/.test(String(v || '').trim()) ? Number(v) : String(v || '').trim());
+
+// ─────────────────────────────────────────────────────────────────────────
+// CONNECTING THE APP
+// ─────────────────────────────────────────────────────────────────────────
+// Each phone needs WRITE_TOKEN once. It travels inside a link
+// (<app>#connect=<code>) that the app reads, stores and removes from the
+// address bar, so the token never sits in the public repository.
+
+function _appUrl_() {
+  return PropertiesService.getScriptProperties().getProperty('APP_URL') || DEFAULT_APP_URL;
+}
+
+function connectLink_() {
+  const token = PropertiesService.getScriptProperties().getProperty('WRITE_TOKEN');
+  if (!token) throw new Error('WRITE_TOKEN non impostato: esegui rotateWriteToken.');
+  const code = Utilities.base64EncodeWebSafe(JSON.stringify({ t: token })).replace(/=+$/, '');
+  return _appUrl_() + '#connect=' + code;
+}
+
+// Menu 📚 Libreria → Link per collegare l'app (or run it from the editor:
+// the link is also written to the execution log).
+function showConnectLink() {
+  const link = connectLink_();
+  Logger.log(link);
+  try {
+    const html = HtmlService.createHtmlOutput(
+      '<div style="font:15px -apple-system,system-ui,sans-serif;line-height:1.45">' +
+      '<p>Apri questo link su ogni telefono o computer di casa: l\'app si collega da sola e lo ricorda.</p>' +
+      '<p><a href="' + link + '" target="_blank" style="word-break:break-all">' + link + '</a></p>' +
+      '<p style="color:#888">Contiene la chiave per modificare il foglio: mandalo solo a chi vive in casa.</p></div>'
+    ).setWidth(460).setHeight(240);
+    SpreadsheetApp.getUi().showModalDialog(html, 'Collega l\'app');
+  } catch (e) {
+    // Run from the script editor: no dialog, the link is in the log.
+  }
+}
+
+// Generates a new random WRITE_TOKEN. Every device must then open the new
+// link once; devices with the old one become read-only.
+function rotateWriteToken() {
+  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
+  PropertiesService.getScriptProperties().setProperty('WRITE_TOKEN', token);
+  Logger.log('Nuovo WRITE_TOKEN impostato. Link: ' + connectLink_());
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// LEGACY iOS SHORTCUT ROUTE — kept exactly as the Shortcut expects it
+// ─────────────────────────────────────────────────────────────────────────
+// Secret-gated (WEBAPP_SECRET), not token-gated. Writes a stub row to
+// ToReview, enriches it inline (enrichSingleRow in EnrichISBNBooks_v2.gs)
+// and moves it to Books when found. Do not change the response shapes
+// without updating the Shortcut.
+
+function getWebappSecret_() {
+  return PropertiesService.getScriptProperties().getProperty('WEBAPP_SECRET');
+}
+
+function _routeShortcut(params) {
+  const expected = getWebappSecret_();
+  if (!expected || params.secret !== expected) {
+    return jsonResponse({ ok: false, message: 'Failed: secret non valido.' });
+  }
+  try {
+    if (params.action === 'enrich') return _handleEnrichShortcut();
+    return _handleAddBookShortcut(params);
+  } catch (err) {
+    return jsonResponse({ ok: false, message: 'Failed: ' + err.toString() });
+  }
+}
+
+function _handleEnrichShortcut() {
+  const result = runEnrichment(); // EnrichISBNBooks_v2.gs
+  if (result.error) return jsonResponse({ ok: false, message: 'Failed: ' + result.error });
+  const message =
+    'Arricchiti: ' + result.enriched +
+    (result.notFound.length ? ', non trovati: ' + result.notFound.length : '') +
+    (result.remaining ? ', rimasti: ' + result.remaining + ' (riesegui)' : '');
+  return jsonResponse({ ok: true, enriched: result.enriched, notFound: result.notFound, remaining: result.remaining || 0, message });
+}
+
+/** An ISBN scan from the iOS Shortcut. Params: isbn, secret, library (optional). */
+function _handleAddBookShortcut(params) {
+  const isbn = (params.isbn || '').toString().replace(/[^0-9Xx]/g, '').trim();
+  if (!isbn) return jsonResponse({ ok: false, message: 'Failed: nessun ISBN fornito.' });
+  const library = String(params.library || '').trim();
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+
+  // Same ISBN on the same shelf: another copy (bump Copies). On another
+  // shelf: a different copy, its own row. Pending in ToReview on the same
+  // shelf: refused, it isn't final yet.
+  const match = _findExistingIsbnShortcut(isbn, ss);
+  if (match && match.library === library) {
+    if (match.sheet === 'Books') return _incrementCopiesShortcut_(ss, match.row, library);
+    return jsonResponse({ ok: false, duplicate: true, message: `⚠️ ISBN già in ToReview per "${library}" — in attesa di revisione, non aggiunto di nuovo.` });
+  }
+
+  const reviewSheet = ss.getSheetByName('ToReview');
+  if (!reviewSheet) return jsonResponse({ ok: false, message: 'Failed: foglio ToReview non trovato. Hai eseguito il Setup?' });
+
+  const headerRow = reviewSheet.getRange(1, 1, 1, reviewSheet.getLastColumn()).getValues()[0];
+  const col = _buildColMapShortcut(headerRow);
+  const newRow = new Array(headerRow.length).fill('');
+  if (col['ReviewStatus']) newRow[col['ReviewStatus'] - 1] = 'Cercando...';
+  if (col['ScanNote']) newRow[col['ScanNote'] - 1] = 'Scansionato via Shortcut';
+  if (col['ISBN']) newRow[col['ISBN'] - 1] = isbn;
+  if (col['Library']) newRow[col['Library'] - 1] = library;
+  if (col['Copies']) newRow[col['Copies'] - 1] = 1;
+  if (col['Scanned time']) newRow[col['Scanned time'] - 1] = new Date();
+  reviewSheet.appendRow(newRow);
+  const row = reviewSheet.getLastRow();
+
+  const found = enrichSingleRow(reviewSheet, row, col, isbn); // EnrichISBNBooks_v2.gs
+  const title = String(col['Title'] ? reviewSheet.getRange(row, col['Title']).getValue() : '');
+  const status = String(col['ReviewStatus'] ? reviewSheet.getRange(row, col['ReviewStatus']).getValue() : '');
+
+  if (found) {
+    const moved = withLock_(() => _moveToReviewRowToBooks_(ss, reviewSheet, row, isbn));
+    if (moved) {
+      const where = library ? ` in "${library}"` : '';
+      const message = moved.incremented ? `✓ "${title}" — copia aggiuntiva${where} (ora ${moved.copies})` : `✓ "${title}" aggiunto a Books${where}`;
+      return jsonResponse({ ok: true, row: moved.row, isbn, title, status, movedToBooks: true, message });
+    }
+  }
+  const message = found ? `✓ "${title}" aggiunto a ToReview — ${status}` : `ISBN ${isbn} in ToReview — titolo non trovato, controlla manualmente`;
+  return jsonResponse({ ok: true, row, isbn, title, status, message });
+}
+
+function _findExistingIsbnShortcut(isbn, ss) {
+  for (const sheetName of ['Books', 'ToReview']) {
+    const sh = ss.getSheetByName(sheetName);
+    if (!sh || sh.getLastRow() < 2) continue;
+    const data = sh.getDataRange().getValues();
+    const isbnC = data[0].indexOf('ISBN');
+    const libC = data[0].indexOf('Library');
+    if (isbnC < 0) continue;
+    for (let i = 1; i < data.length; i++) {
+      const existing = String(data[i][isbnC]).replace(/[^0-9Xx]/g, '');
+      if (existing && existing === isbn) {
+        return { sheet: sheetName, row: i + 1, library: libC >= 0 ? String(data[i][libC] || '').trim() : '' };
+      }
+    }
+  }
+  return null;
+}
+
+function _incrementCopiesShortcut_(ss, rowNum, library) {
+  const sheet = ss.getSheetByName('Books');
+  const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
+  const copiesCol = header.indexOf('copies');
+  if (copiesCol < 0) return jsonResponse({ ok: true, incrementedCopies: true, message: '✓ Copia aggiuntiva registrata (colonna Copie non trovata).' });
+  return withLock_(() => {
+    const cell = sheet.getRange(rowNum, copiesCol + 1);
+    const newCount = (Number(cell.getValue()) || 1) + 1;
+    cell.setValue(newCount);
+    return jsonResponse({ ok: true, incrementedCopies: true, copies: newCount, message: `✓ Copia aggiuntiva — "${library}" ora ha ${newCount} copie di questo ISBN.` });
+  });
+}
+
+function _buildColMapShortcut(headerRow) {
+  const m = {};
+  headerRow.forEach((name, i) => { if (name) m[String(name).trim()] = i + 1; });
+  return m;
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// ONE-OFF: bring every existing Books row up to the current rules
+// ─────────────────────────────────────────────────────────────────────────
+// Run once from the editor; safe to re-run. Status/Active Loans formulas,
+// blank Copies -> 1, language codes -> names (or guessed from the ISBN),
+// ReadBy reformatted with a family-member dropdown (then tick "Allow
+// multiple selections" by hand in Data → Data validation).
+function migrateBooksSheet_oneOff() {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  withLock_(() => {
+    const t = _booksTable_(ss);
+    const n = t.values.length - 1;
+    if (n < 1) return;
+    const rows = t.values.slice(1);
+    const hasData = (row) => String(row[t.col('title')] || '').trim() !== '' || (t.col('isbn') >= 0 && String(row[t.col('isbn')] || '').trim() !== '');
+
+    const f = _statusFormulaBuilders_(t.header);
+    if (f) {
+      const status = [], active = [];
+      for (let i = 0; i < n; i++) { status.push([f.status(i + 2)]); active.push([f.activeLoans(i + 2)]); }
+      t.sheet.getRange(2, f.statusCol + 1, n, 1).setFormulas(status);
+      t.sheet.getRange(2, f.activeLoansCol + 1, n, 1).setFormulas(active);
+    }
+    const copiesC = t.col('copies');
+    if (copiesC >= 0) t.sheet.getRange(2, copiesC + 1, n, 1).setValues(rows.map((row) => [hasData(row) && !(Number(row[copiesC]) >= 1) ? 1 : row[copiesC]]));
+    const langC = t.col('language');
+    if (langC >= 0) {
+      const isbnC = t.col('isbn');
+      t.sheet.getRange(2, langC + 1, n, 1).setValues(rows.map((row) => {
+        const raw = String(row[langC] || '').trim();
+        if (raw) return [normalizeLanguage(raw)];
+        return [(hasData(row) && isbnC >= 0 ? languageFromIsbn_(row[isbnC]) : null) || ''];
+      }));
+    }
+    const readC = t.col('readby');
+    if (readC >= 0) {
+      t.sheet.getRange(2, readC + 1, n, 1).setValues(rows.map((row) => [formatReadBy_(parseReadBy_(row[readC]))]));
+      const rule = SpreadsheetApp.newDataValidation().requireValueInList(FAMILY_MEMBERS, true).setAllowInvalid(true).build();
+      t.sheet.getRange(2, readC + 1, t.sheet.getMaxRows() - 1, 1).setDataValidation(rule);
+    }
+  }, 30000);
 }

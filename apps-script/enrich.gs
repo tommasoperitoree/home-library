@@ -22,9 +22,9 @@
 // This registers a trigger that calls runEnrichmentBatch() every minute.
 // To remove it later: run uninstallEnrichmentTrigger.
 //
-// Optional: Project Settings → Script Properties → GOOGLE_BOOKS_API_KEY, to
-// raise the (already generous for family-scale use) anonymous Google Books
-// quota used for cover lookups.
+// Covers come from findCoverForBook_ (covers.gs). Optional: Project Settings →
+// Script Properties → GOOGLE_BOOKS_API_KEY, since Google Books often turns
+// down anonymous requests coming from Apps Script.
 
 const ENRICH_MAX_PER_RUN = 5; // keeps each run comfortably under the 6-minute trigger limit
 
@@ -300,7 +300,7 @@ function lookupIsbn_(isbn) {
   }
 
   if (result) {
-    result.coverUrl = findCoverUrl_(isbn);
+    result.coverUrl = findCoverForBook_({ isbn, title: result.title, author: result.author }); // covers.gs
     // SBN usually gives the language; Open Library (jscmd=data) never does.
     if (!result.language) result.language = languageFromIsbn_(isbn);
     return result;
@@ -406,77 +406,6 @@ function lookupOpenLibrary_(isbn) {
     language: null,
     subjects: null,
   };
-}
-
-function findCoverUrl_(isbn) {
-  const candidates = ['https://covers.openlibrary.org/b/isbn/' + isbn + '-L.jpg?default=false'];
-  candidates.push(...googleBooksCoverCandidates_(isbn));
-
-  const seen = {};
-  for (const url of candidates) {
-    if (seen[url]) continue;
-    seen[url] = true;
-    if (isImageUrl_(url)) return url;
-  }
-
-  const plain = 'https://covers.openlibrary.org/b/isbn/' + isbn + '-L.jpg';
-  if (!seen[plain] && isImageUrl_(plain)) return plain;
-
-  return null;
-}
-
-function googleBooksCoverCandidates_(isbn) {
-  const apiKey = PropertiesService.getScriptProperties().getProperty('GOOGLE_BOOKS_API_KEY');
-  let url = 'https://www.googleapis.com/books/v1/volumes?q=isbn:' + encodeURIComponent(isbn) + '&maxResults=5&projection=lite';
-  if (apiKey) url += '&key=' + encodeURIComponent(apiKey);
-
-  let resp;
-  try {
-    resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-  } catch (e) {
-    return [];
-  }
-  if (resp.getResponseCode() < 200 || resp.getResponseCode() >= 300) return [];
-
-  let data;
-  try {
-    data = JSON.parse(resp.getContentText());
-  } catch (e) {
-    return [];
-  }
-
-  const candidates = [];
-  const sizes = ['extraLarge', 'large', 'medium', 'thumbnail', 'smallThumbnail'];
-  for (const item of data.items || []) {
-    const links = (item.volumeInfo && item.volumeInfo.imageLinks) || {};
-    for (const size of sizes) {
-      if (links[size]) candidates.push(String(links[size]).replace('http://', 'https://'));
-    }
-  }
-  return candidates;
-}
-
-function isImageUrl_(url) {
-  if (!url) return false;
-  try {
-    const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
-    if (resp.getResponseCode() < 200 || resp.getResponseCode() >= 300) return false;
-
-    const headers = resp.getAllHeaders();
-    let contentType = '';
-    for (const key in headers) {
-      if (key.toLowerCase() === 'content-type') {
-        contentType = String(headers[key]).split(';')[0].toLowerCase();
-        break;
-      }
-    }
-    if (contentType.indexOf('image/') !== 0) return false;
-
-    const bytes = resp.getBlob().getBytes();
-    return !!(bytes && bytes.length > 0);
-  } catch (e) {
-    return false;
-  }
 }
 
 function formatAuthorName_(raw) {
