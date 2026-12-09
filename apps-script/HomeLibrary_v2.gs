@@ -123,6 +123,9 @@ function onOpen() {
     .addItem('📖  Registra prestito',       'showLoanDialog')
     .addItem('↩  Registra restituzione',   'showReturnDialog')
     .addSeparator()
+    .addItem('🔗  Link per collegare l\'app', 'showConnectLink')      // api.gs
+    .addItem('🖼  Cerca copertine mancanti', 'backfillCoversNow')     // covers.gs
+    .addSeparator()
     .addItem('⚙️  Setup iniziale (eseguire una volta)', 'setupLibrary')
     .addToUi();
 }
