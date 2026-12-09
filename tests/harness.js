@@ -1,7 +1,8 @@
 // A small stand-in for the Apps Script runtime (SpreadsheetApp, UrlFetchApp,
 // locks, properties…), enough to run apps-script/*.gs under Node against a
-// spreadsheet rebuilt from tests/fixtures/books.json and loans.json (a frozen
-// copy of the nightly data in the old layout, so a sync can't break the tests).
+// spreadsheet rebuilt from tests/fixtures/books.json and loans.json: the
+// shape of a real library in the old layout (duplicates, subtitles, ISBN-10s,
+// loans, reads), with every title, author, publisher, ISBN and name made up.
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -122,7 +123,8 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   // Top-level const/let are not globals in a vm script, so expose what the tests need.
   vm.runInContext(src + '\n;this.__x = { ACTIONS, SUBJECTS, connectLink_ };', ctx);
   const post = (body) => JSON.parse(ctx.doPost({ parameter: {}, postData: { contents: JSON.stringify(body) } }).s);
-  const get = (parameter) => JSON.parse(ctx.doGet({ parameter }).s);
+  // Reads need the token like writes; `anon: true` leaves it out.
+  const get = (parameter, anon) => JSON.parse(ctx.doGet({ parameter: anon ? parameter : { token: props.WRITE_TOKEN, ...parameter } }).s);
   const prepare = () => ctx.prepareSheet_(spreadsheet);
   return { ctx, sheets, props, post, get, fetched, prepare };
 }

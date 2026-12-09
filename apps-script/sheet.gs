@@ -435,36 +435,72 @@ function tidyTitles_(ss) {
 // IMPORTING READS (AND DIGITAL BOOKS) FROM OTHER APPS
 // ─────────────────────────────────────────────────────────────────────────
 // Goodreads, Bookshelf & co. export CSVs; matching them to the library's
-// books is done once, by hand or with Claude, into imports/letture.json in
-// the app's repository (published with the app). Each item is one of:
-//   { id: 'B0318', reader: 'Tommi', list: 'read', date: '2024-12-14' }   a read (date may be '')
-//   { id: 'B0784', reader: 'Tommi', list: 'toread' }                     on their Da leggere
-//   { id: 'B0691', format: 'Kindle' }                                    we also own it on Kindle
-//   { id: 'B1085', format: 'Apple Books', replace: true }                its formats are exactly these
-//   { book: { title, author, isbn, year, publisher, language }, format: 'Kindle',
-//     reader: 'Tommi', list: 'read' | 'toread' | 'own', date }            a digital book not in the
-//                                                                          catalogue: added (once), then read/toread
-// Whatever is already there is skipped, so running it twice is safe.
+// books is done once, by hand or with Claude, into a CSV that goes into this
+// spreadsheet as a tab named "Import" (File → Importa → Carica → Inserisci
+// nuovi fogli), so it stays as private as the rest of the sheet. Columns, by
+// header name (any order, unknown ones ignored):
+//   BookID   a book already here (else Title/Author/… describe a new digital one)
+//   Reader   whose read or Da leggere it is
+//   List     read | toread | own (own: just add the book or its format)
+//   Date     yyyy-mm-dd: finished (read) or added (toread); may be empty
+//   Format   Kindle, Apple Books, eBook, Audiolibro (several: "Kindle, eBook")
+//   Replace  yes: the book's formats become exactly Format
+//   Title, Author, ISBN, Publisher, Year, Language   for a book not in the catalogue
+// Each row becomes one of:
+//   { id, reader, list: 'read' | 'toread', date }       a read / on their Da leggere
+//   { id, format, replace? }                             we also own it digitally
+//   { book: { title, author, isbn, year, publisher, language }, format, reader, list, date }
+//                                                        a digital book not in the catalogue
+// Whatever is already there is skipped, so running it twice is safe; the
+// tab can be deleted afterwards.
+const IMPORT_TAB = 'Import';
 
-/** Menu 📚 Libreria → Importa letture. Shows what it would add, then adds it. */
+/** The Import tab as import items, or null when there's no such tab. */
+function importItems_(ss) {
+  const sh = ss.getSheetByName(IMPORT_TAB);
+  if (!sh) return null;
+  const values = sh.getDataRange().getValues();
+  if (values.length < 2) return [];
+  const h = values[0].map(normalizeHeaderKey);
+  const col = (k) => h.indexOf(k);
+  const tz = Session.getScriptTimeZone();
+  const cell = (row, k) => {
+    const c = col(k);
+    if (c < 0) return '';
+    const v = row[c];
+    if (isDate_(v)) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+    return v === null || v === undefined ? '' : String(v).trim();
+  };
+  return values.slice(1).map((row) => {
+    const id = cell(row, 'bookid'), reader = cell(row, 'reader'), list = cell(row, 'list').toLowerCase();
+    const format = cell(row, 'format'), date = cell(row, 'date');
+    const x = {};
+    if (id) x.id = id;
+    else if (cell(row, 'title')) {
+      x.book = { title: cell(row, 'title'), author: cell(row, 'author'), isbn: cell(row, 'isbn'), publisher: cell(row, 'publisher'), year: cell(row, 'year'), language: cell(row, 'language') };
+    } else return null;
+    if (format) x.format = format;
+    if (/^(yes|si|sì|true|1|x)$/i.test(cell(row, 'replace'))) x.replace = true;
+    if (reader && (list === 'read' || list === 'toread')) { x.reader = reader; x.list = list; x.date = date; }
+    else if (list === 'own' || x.book) x.list = 'own';
+    return x;
+  }).filter(Boolean);
+}
+
+/** Menu 📚 Libreria → Importa letture. Shows what it would add from the Import tab, then adds it. */
 function importReadings() {
   const ui = SpreadsheetApp.getUi();
-  const url = (PropertiesService.getScriptProperties().getProperty('APP_URL') || DEFAULT_APP_URL).replace(/\/?$/, '/') + 'imports/letture.json';
-  let items;
-  try {
-    const resp = UrlFetchApp.fetch(url + '?t=' + Date.now(), { muteHttpExceptions: true });
-    if (resp.getResponseCode() !== 200) throw new Error('HTTP ' + resp.getResponseCode());
-    items = JSON.parse(resp.getContentText());
-  } catch (e) {
-    ui.alert('Importa letture', 'Non trovo ' + url + ' (' + e.message + ').', ui.ButtonSet.OK);
+  const ss = SpreadsheetApp.getActive();
+  const items = importItems_(ss);
+  if (!items) {
+    ui.alert('Importa letture', 'Non trovo il foglio "' + IMPORT_TAB + '". Importa il file CSV preparato per l\'importazione con File → Importa → Carica → "Inserisci nuovi fogli" e chiama il nuovo foglio "' + IMPORT_TAB + '".', ui.ButtonSet.OK);
     return;
   }
-  const ss = SpreadsheetApp.getActive();
   const plan = importPlan_(ss, items);
   const reads = plan.add.filter((x) => x.list === 'read').length, wants = plan.add.filter((x) => x.list === 'toread').length;
   const skipped = (plan.already ? '\n' + plan.already + ' già presenti, saltati.' : '') + (plan.unknown.length ? '\nBookID non trovati, saltati: ' + plan.unknown.join(', ') : '');
   if (!reads && !wants && !plan.newBooks.length && !plan.formats.length) {
-    ui.alert('Importa letture', 'Niente da aggiungere.' + skipped, ui.ButtonSet.OK);
+    ui.alert('Importa letture', 'Niente da aggiungere: il foglio "' + IMPORT_TAB + '" si può eliminare.' + skipped, ui.ButtonSet.OK);
     return;
   }
   const who = Array.from(new Set(plan.add.map((x) => x.reader))).join(', ');
@@ -474,7 +510,7 @@ function importReadings() {
   if (ui.alert('Importa letture', msg, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
   const r = importReadings_(ss, plan);
   ss.toast(r.reads + ' letture, ' + r.toRead + ' Da leggere, ' + r.books + ' libri digitali aggiunti' +
-    (r.noCover ? '. ' + r.noCover + ' senza copertina: le cerca "Cerca copertine e argomenti mancanti"' : ''), 'Libreria', 10);
+    (r.noCover ? '. ' + r.noCover + ' senza copertina: le cerca "Cerca copertine e argomenti mancanti"' : '') + '. Il foglio "' + IMPORT_TAB + '" ora si può eliminare.', 'Libreria', 10);
 }
 
 const IMPORT_COVER_BUDGET_MS = 150 * 1000;

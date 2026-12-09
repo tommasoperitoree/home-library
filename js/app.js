@@ -142,10 +142,16 @@ async function refresh(quiet) {
     whenQuiet(backgroundCovers);
   } catch (e) {
     console.warn(e);
+    // Not connected, or the link was replaced: the library isn't shown at all.
+    if (e.message === 'NOT_CONNECTED' || e.message === 'UNAUTHORIZED') {
+      if (e.message === 'UNAUTHORIZED') toast('Il collegamento di questo dispositivo non è più valido', 4200);
+      api.disconnect(); // also drops a copy saved before the library became private
+      S.locked = true; S.loaded = false; setData({ books: [], loans: [], review: [] });
+      return renderAll();
+    }
     S.offline = true;
-    if (!S.loaded) { setData(await api.bundled()); S.loaded = true; }
     renderAll();
-    if (!quiet) toast('Il foglio non risponde: vedi l\'ultima copia', 4200);
+    if (!quiet) toast(S.loaded ? 'Il foglio non risponde: vedi l\'ultima copia' : 'Il foglio non risponde: riprova tra poco', 4200);
   }
 }
 
@@ -274,7 +280,17 @@ $$('.tab').forEach((b) => (b.onclick = () => (S.tab === b.dataset.tab ? scrollTo
 // Focus in the same tap, or iOS won't bring up the keyboard.
 $('#searchTab').onclick = () => { if (S.tab !== 'libreria') setTab('libreria'); $('#q').focus({ preventScroll: true }); $('#q').scrollIntoView({ block: 'center', behavior: RM.matches ? 'auto' : 'smooth' }); };
 
+// A device without the link sees no library: only how to connect, or the demo.
+function renderLocked() {
+  const v = $('#v-' + S.tab);
+  v.innerHTML = `<h1 class="large">Libreria di casa</h1>
+    <div class="empty locked"><b>Collega questo dispositivo</b>La libreria è privata: per vederla serve il link di collegamento. Lo trovi nel foglio (📚 Libreria → Link per collegare l'app), oppure su un telefono di casa già collegato (⋯ → Collegamento).
+      <div class="btns"><button type="button" class="bt fill" id="lkGo">Ho il link</button><a class="bt gray" href="?demo">Guarda la demo</a></div></div>`;
+  $('#lkGo').onclick = () => openConnect(true);
+}
+
 function renderAll() {
+  if (S.locked && !api.demo) return renderLocked();
   ({ io: renderIo, libreria: renderLib, prestiti: renderLoans, famiglia: renderFamily })[S.tab]();
   const big = $('.view.on .large');
   largeObs?.disconnect();
@@ -1487,9 +1503,9 @@ function openConnect(needed) {
   openModal({
     title: 'Collegamento', left: { label: 'Fine', strong: true, fn: closeModal },
     body: api.demo ? '<p class="lead">Questa è la modalità prova: niente viene salvato. Apri l\'app senza <code>?demo</code> per usare la libreria vera.</p>' : `
-      ${needed && !can ? '<p class="lead">Per aggiungere libri, prestarli o segnarli come letti questo dispositivo deve essere collegato al foglio. Basta farlo una volta.</p>' : ''}
-      <div class="group"><div class="row plain"><span>Foglio</span><span class="rv ${S.offline ? '' : 'ok'}">${S.offline ? 'Non raggiungibile' : can ? 'Collegato' : 'Solo lettura'}</span></div><div class="row plain"><span>Persona</span><span class="rv">${esc(S.me || '—')}</span></div></div>
-      ${can ? `<div class="group"><button type="button" class="row" id="cCopy">Copia il link per un altro dispositivo</button></div><p class="foot">Il link contiene la chiave per modificare il foglio: mandalo solo a chi vive in casa.</p>
+      ${needed && !can ? '<p class="lead">Per vedere la libreria, aggiungere libri, prestarli o segnarli come letti questo dispositivo deve essere collegato al foglio. Basta farlo una volta.</p>' : ''}
+      <div class="group"><div class="row plain"><span>Foglio</span><span class="rv ${S.offline ? '' : 'ok'}">${!can ? 'Non collegato' : S.offline ? 'Non raggiungibile' : 'Collegato'}</span></div><div class="row plain"><span>Persona</span><span class="rv">${esc(S.me || '—')}</span></div></div>
+      ${can ? `<div class="group"><button type="button" class="row" id="cCopy">Copia il link per un altro dispositivo</button></div><p class="foot">Il link apre la libreria e permette di modificarla: mandalo solo a chi vive in casa.</p>
         <div class="group"><button type="button" class="row red" id="cDisc">Scollega questo dispositivo</button></div>`
       : `<p class="gh">Il link di collegamento</p><p class="lead">Lo trovi nel foglio, menu 📚 Libreria → Link per collegare l'app, oppure fattelo mandare da qualcuno di casa (⋯ → Collegamento su un dispositivo già collegato). Aprilo su questo dispositivo, o incollalo qui:</p>
         <form class="group isbn" id="cForm"><input id="cIn" autocomplete="off" placeholder="https://…#connect=…" aria-label="Link di collegamento"><button class="tb strong">Collega</button></form><p class="ferr" id="cErr" hidden></p>`}`,
@@ -1498,12 +1514,12 @@ function openConnect(needed) {
   $('#cDisc')?.addEventListener('click', (e) => {
     const t = e.currentTarget;
     if (!t.dataset.armed) { t.dataset.armed = '1'; t.textContent = 'Tocca di nuovo per scollegare'; return; }
-    api.disconnect(); closeModal(); renderAll(); refreshDetail(); toast('Dispositivo scollegato: ora è in sola lettura');
+    api.disconnect(); closeModal(); if (D.open) closeDetail(); S.locked = true; S.loaded = false; setData({ books: [], loans: [], review: [] }); renderAll(); toast('Dispositivo scollegato');
   });
   $('#cForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!api.connectFromText($('#cIn').value)) { const er = $('#cErr'); er.textContent = 'Non riconosco il link: copialo dal menu del foglio.'; er.hidden = false; return; }
-    closeModal(); renderAll(); refreshDetail(); toast('Dispositivo collegato');
+    closeModal(); S.locked = false; refresh(); toast('Dispositivo collegato');
   });
 }
 
@@ -1532,8 +1548,9 @@ function boot() {
   if (S.me) LS.set('hl.me', S.me);
   if (S.addShelf) LS.set('hl.addShelf', S.addShelf);
   ['hl_cache_v1', 'hl_selected_member', 'hl_last_tab', 'hl_scan_shelf'].forEach((k) => LS.del(k));
-  if (api.readConnectHash()) setTimeout(() => toast('Dispositivo collegato: ora puoi modificare la libreria'), 500);
-  const cache = !api.demo && api.cached();
+  if (api.readConnectHash()) setTimeout(() => toast('Dispositivo collegato'), 500);
+  // The saved copy only on a connected device.
+  const cache = !api.demo && api.canWrite() && api.cached();
   if (cache) { setData(cache); S.loaded = true; }
   setTab(S.tab);
   refresh(!!cache);

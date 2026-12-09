@@ -11,7 +11,7 @@
 // show at once from then on. Both hosts allow CORS, so the responses are
 // ordinary ones, not opaque: they take their real size in storage. The other
 // cover hosts don't, and stay with the browser's own cache.
-const CACHE = 'libreria-v16';
+const CACHE = 'libreria-v17';
 const COVERS = 'libreria-covers-v1';
 const COVER_HOSTS = ['covers.openlibrary.org'];
 const MAX_COVERS = 1500;
@@ -21,7 +21,6 @@ const SHELL = [
   'js/app.js', 'js/api.js', 'js/covers.js', 'js/family.js', 'js/scanner.js', 'js/ui.js',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png',
   ...['papa', 'mamma', 'tommi', 'vitto', 'checco', 'giachi', 'gio', 'ale'].map((n) => `icons/family/${n}.svg`),
-  'data/books.json', 'data/loans.json',
 ];
 
 self.addEventListener('install', (e) => {

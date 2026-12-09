@@ -43,6 +43,15 @@ const DEFAULT_APP_URL = 'https://tommasoperitoree.github.io/home-library/';
 // ROUTING
 // ─────────────────────────────────────────────────────────────────────────
 
+function _libraryPayload_(ss) {
+  return {
+    books: parseBooks(ss.getSheetByName('Books'), readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss)),
+    loans: parseLoans(ss.getSheetByName('Loans')),
+    review: parseReview_(ss),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 function doGet(e) {
   const params = _mergeParams(e);
   if (params.secret) return _routeShortcut(params);
@@ -50,16 +59,16 @@ function doGet(e) {
   const action = params.action || 'books';
   const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
 
+  // Reading the library needs the token too: who has what, who read what
+  // and the loans (with names of people outside the family) are private.
+  // The app reads with a POST (books, below), so the token stays out of URLs.
   if (action === 'books') {
-    return jsonResponse({
-      books: parseBooks(ss.getSheetByName('Books'), readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss)),
-      loans: parseLoans(ss.getSheetByName('Loans')),
-      review: parseReview_(ss),
-      updatedAt: new Date().toISOString(),
-    });
+    if (!checkToken(params.token)) return jsonResponse({ error: 'unauthorized' });
+    return jsonResponse(_libraryPayload_(ss));
   }
 
   if (action === 'stats') {
+    if (!checkToken(params.token)) return jsonResponse({ error: 'unauthorized' });
     const books = parseBooks(ss.getSheetByName('Books'));
     return jsonResponse({
       books: books.length,
@@ -85,6 +94,7 @@ function doGet(e) {
 // Writes. The body is JSON (sent as text/plain so the browser skips the CORS
 // preflight Apps Script can't answer): { action, token, ...fields }.
 const ACTIONS = {
+  books: (ss) => jsonResponse(_libraryPayload_(ss)),
   addBook: handleAddBook,
   updateBook: handleUpdateBook,
   deleteBook: handleDeleteBook,

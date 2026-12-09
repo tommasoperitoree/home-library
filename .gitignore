@@ -6,3 +6,18 @@ __pycache__/
 .venv/
 venv/
 .DS_Store
+
+# The library is private: copies of the sheet and import files never go into
+# this public repository (the backup goes to the private home-library-data).
+backup/
+data/books.json
+data/loans.json
+imports/
+Import*.csv
+
+# Written by the deploy workflow (scriptId, live manifest)
+.clasp.json
+apps-script/appsscript.json
+
+# Claude Code working folders
+.claude/worktrees/

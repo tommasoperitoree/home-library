@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Sync the family library spreadsheet into data/books.json and data/loans.json.
+"""Copy the family library spreadsheet into books.json and loans.json (default: backup/,
+which git ignores: the library is private and never goes into the public repository).
 
 Downloads the Google Sheets file (exported as .xlsx) from Google Drive using a
 service account, parses the "Books", "ReadLog" and "Loans" sheets, and writes
@@ -15,7 +16,7 @@ Authentication:
     account must have at least read access to the spreadsheet.
 
 Usage:
-    python3 scripts/sync.py [--file-id FILE_ID] [--out-dir data]
+    python3 scripts/sync.py [--file-id FILE_ID] [--out-dir backup]
     python3 scripts/sync.py --xlsx export.xlsx     # from a file you exported by hand
 """
 
@@ -298,7 +299,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--file-id', default=os.environ.get('LIBRARY_FILE_ID', DEFAULT_FILE_ID))
     parser.add_argument('--xlsx', help='read this exported .xlsx instead of downloading the sheet')
-    parser.add_argument('--out-dir', default='data')
+    parser.add_argument('--out-dir', default='backup')
     args = parser.parse_args()
 
     if args.xlsx:
@@ -314,7 +315,7 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
     for name, data in (('books.json', books), ('loans.json', loans)):
         with open(os.path.join(args.out_dir, name), 'w', encoding='utf-8') as f:
-            # One book per line: small diffs in the nightly commit, still readable.
+            # One book per line: small diffs, still readable.
             f.write('[\n' + ',\n'.join(json.dumps(x, ensure_ascii=False) for x in data) + '\n]\n')
 
     print(f'Wrote {len(books)} books and {len(loans)} active loans to {args.out_dir}/')

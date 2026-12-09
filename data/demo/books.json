@@ -1,0 +1,787 @@
+[
+ {
+  "r": 2,
+  "id": "B0001",
+  "t": "I promessi sposi",
+  "a": "Alessandro Manzoni",
+  "l": "Libreria - scala",
+  "year": "1840",
+  "subjects": "Narrativa",
+  "copies": 2,
+  "added": "2025-11-04"
+ },
+ {
+  "r": 3,
+  "id": "B0002",
+  "t": "Il nome della rosa",
+  "a": "Umberto Eco",
+  "l": "Libreria legno - mansarda",
+  "year": "1980",
+  "subjects": "Narrativa",
+  "added": "2025-11-10",
+  "rb": [
+   "Papà"
+  ],
+  "rd": {
+   "Papà": "2026-02-12"
+  },
+  "rn": {
+   "Tommi": "2026-11-27"
+  },
+  "h": "Tommi"
+ },
+ {
+  "r": 4,
+  "id": "B0003",
+  "t": "Il visconte dimezzato",
+  "a": "Italo Calvino",
+  "l": "Libreria bianca - mansarda",
+  "year": "1952",
+  "subjects": "Narrativa",
+  "sn": "I nostri antenati",
+  "so": "1",
+  "added": "2025-11-16",
+  "rb": [
+   "Tommi"
+  ],
+  "rd": {
+   "Tommi": "2026-04-12"
+  }
+ },
+ {
+  "r": 5,
+  "id": "B0004",
+  "t": "Il barone rampante",
+  "a": "Italo Calvino",
+  "l": "Libreria bianca - mansarda",
+  "year": "1957",
+  "subjects": "Narrativa",
+  "sn": "I nostri antenati",
+  "so": "2",
+  "added": "2025-11-22",
+  "rb": [
+   "Tommi"
+  ],
+  "rd": {
+   "Tommi": "2026-06-12"
+  }
+ },
+ {
+  "r": 6,
+  "id": "B0005",
+  "t": "Il cavaliere inesistente",
+  "a": "Italo Calvino",
+  "l": "Libreria bianca - mansarda",
+  "year": "1959",
+  "subjects": "Narrativa",
+  "sn": "I nostri antenati",
+  "so": "3",
+  "added": "2025-11-28",
+  "tr": {
+   "Tommi": "2026-09-10"
+  }
+ },
+ {
+  "r": 7,
+  "id": "B0006",
+  "t": "Il sentiero dei nidi di ragno",
+  "a": "Italo Calvino",
+  "l": "Libreria bianca - mansarda",
+  "year": "1947",
+  "subjects": "Narrativa",
+  "added": "2025-12-04",
+  "h": "Tommi"
+ },
+ {
+  "r": 8,
+  "id": "B0007",
+  "t": "La coscienza di Zeno",
+  "a": "Italo Svevo",
+  "l": "Libreria legno - mansarda",
+  "year": "1923",
+  "subjects": "Narrativa",
+  "added": "2025-12-10"
+ },
+ {
+  "r": 9,
+  "id": "B0008",
+  "t": "Il fu Mattia Pascal",
+  "a": "Luigi Pirandello",
+  "l": "Libreria legno - mansarda",
+  "year": "1904",
+  "subjects": "Narrativa",
+  "added": "2025-12-16"
+ },
+ {
+  "r": 10,
+  "id": "B0009",
+  "t": "Uno, nessuno e centomila",
+  "a": "Luigi Pirandello",
+  "l": "Libreria legno - mansarda",
+  "year": "1926",
+  "subjects": "Narrativa",
+  "added": "2025-12-22"
+ },
+ {
+  "r": 11,
+  "id": "B0010",
+  "t": "I Malavoglia",
+  "a": "Giovanni Verga",
+  "l": "Libreria - scala",
+  "year": "1881",
+  "subjects": "Narrativa",
+  "added": "2025-12-28"
+ },
+ {
+  "r": 12,
+  "id": "B0011",
+  "t": "Il Gattopardo",
+  "a": "Giuseppe Tomasi di Lampedusa",
+  "l": "Libreria legno - mansarda",
+  "year": "1958",
+  "subjects": "Narrativa",
+  "added": "2026-01-03",
+  "rb": [
+   "Papà"
+  ],
+  "rd": {
+   "Papà": "2026-05-12"
+  }
+ },
+ {
+  "r": 13,
+  "id": "B0012",
+  "t": "La luna e i falò",
+  "a": "Cesare Pavese",
+  "l": "Libreria legno - mansarda",
+  "year": "1950",
+  "subjects": "Narrativa",
+  "added": "2026-01-09"
+ },
+ {
+  "r": 14,
+  "id": "B0013",
+  "t": "Se questo è un uomo",
+  "a": "Primo Levi",
+  "l": "Libreria bianca - mansarda",
+  "year": "1947",
+  "subjects": "Storia, Biografie",
+  "f": "Kindle",
+  "added": "2026-01-15",
+  "rb": [
+   "Tommi"
+  ],
+  "rd": {
+   "Tommi": "2026-09-03"
+  }
+ },
+ {
+  "r": 15,
+  "id": "B0014",
+  "t": "La tregua",
+  "a": "Primo Levi",
+  "l": "Libreria bianca - mansarda",
+  "year": "1963",
+  "subjects": "Storia, Biografie",
+  "added": "2026-01-21"
+ },
+ {
+  "r": 16,
+  "id": "B0015",
+  "t": "Diario",
+  "a": "Anne Frank",
+  "l": "Cubotti - cameretta grandi",
+  "year": "1947",
+  "subjects": "Storia, Biografie",
+  "added": "2026-01-27"
+ },
+ {
+  "r": 17,
+  "id": "B0016",
+  "t": "Orgoglio e pregiudizio",
+  "a": "Jane Austen",
+  "l": "Mensola - cameretta grandi",
+  "year": "1813",
+  "subjects": "Narrativa",
+  "added": "2026-02-02",
+  "rb": [
+   "Mamma"
+  ],
+  "rd": {
+   "Mamma": "2026-01-12"
+  }
+ },
+ {
+  "r": 18,
+  "id": "B0017",
+  "t": "Delitto e castigo",
+  "a": "Fëdor Dostoevskij",
+  "l": "Cubotti - mansarda",
+  "year": "1866",
+  "subjects": "Narrativa",
+  "added": "2026-02-08",
+  "rb": [
+   "Tommi"
+  ],
+  "rd": {
+   "Tommi": "2026-10-12"
+  }
+ },
+ {
+  "r": 19,
+  "id": "B0018",
+  "t": "I fratelli Karamazov",
+  "a": "Fëdor Dostoevskij",
+  "l": "Cubotti - mansarda",
+  "year": "1880",
+  "subjects": "Narrativa",
+  "added": "2026-02-14",
+  "rn": {
+   "Mamma": "2026-11-09"
+  },
+  "h": "Mamma"
+ },
+ {
+  "r": 20,
+  "id": "B0019",
+  "t": "Anna Karenina",
+  "a": "Lev Tolstoj",
+  "l": "Cubotti - mansarda",
+  "year": "1877",
+  "subjects": "Narrativa",
+  "added": "2026-02-20",
+  "rb": [
+   "Mamma"
+  ],
+  "rd": {
+   "Mamma": "2026-09-12"
+  }
+ },
+ {
+  "r": 21,
+  "id": "B0020",
+  "t": "Guerra e pace",
+  "a": "Lev Tolstoj",
+  "l": "Cubotti - mansarda",
+  "year": "1869",
+  "subjects": "Narrativa",
+  "added": "2026-02-26",
+  "tr": {
+   "Papà": "2026-10-10"
+  }
+ },
+ {
+  "r": 22,
+  "id": "B0021",
+  "t": "Moby Dick",
+  "a": "Herman Melville",
+  "l": "Libreria legno - mansarda",
+  "year": "1851",
+  "subjects": "Narrativa",
+  "added": "2026-03-04",
+  "rb": [
+   "Papà"
+  ],
+  "rd": {
+   "Papà": "2024-08-20"
+  }
+ },
+ {
+  "r": 23,
+  "id": "B0022",
+  "t": "Il grande Gatsby",
+  "a": "Francis Scott Fitzgerald",
+  "l": "Mensola - cameretta grandi",
+  "year": "1925",
+  "subjects": "Narrativa",
+  "added": "2026-03-10"
+ },
+ {
+  "r": 24,
+  "id": "B0023",
+  "t": "1984",
+  "a": "George Orwell",
+  "l": "Libreria bianca - mansarda",
+  "year": "1949",
+  "subjects": "Narrativa",
+  "f": "Kindle",
+  "added": "2026-03-16",
+  "rb": [
+   "Tommi"
+  ],
+  "rd": {
+   "Tommi": "2026-01-20"
+  }
+ },
+ {
+  "r": 25,
+  "id": "B0024",
+  "t": "La fattoria degli animali",
+  "a": "George Orwell",
+  "l": "Libreria bianca - mansarda",
+  "year": "1945",
+  "subjects": "Narrativa",
+  "added": "2026-03-22",
+  "rb": [
+   "Tommi"
+  ],
+  "rd": {
+   "Tommi": "2026-03-12"
+  }
+ },
+ {
+  "r": 26,
+  "id": "B0025",
+  "t": "Il vecchio e il mare",
+  "a": "Ernest Hemingway",
+  "l": "Mensola - cameretta grandi",
+  "year": "1952",
+  "subjects": "Narrativa",
+  "added": "2026-03-28"
+ },
+ {
+  "r": 27,
+  "id": "B0026",
+  "t": "Cent'anni di solitudine",
+  "a": "Gabriel García Márquez",
+  "l": "Libreria legno - mansarda",
+  "year": "1967",
+  "subjects": "Narrativa",
+  "added": "2026-04-03",
+  "tr": {
+   "Tommi": "2026-10-30"
+  }
+ },
+ {
+  "r": 28,
+  "id": "B0027",
+  "t": "Il piccolo principe",
+  "a": "Antoine de Saint-Exupéry",
+  "l": "Libreria bianca - cameretta piccoli, Cubotti - cameretta grandi",
+  "year": "1943",
+  "subjects": "Ragazzi",
+  "added": "2026-04-09",
+  "rb": [
+   "Checco"
+  ],
+  "rd": {
+   "Checco": "2026-04-12"
+  }
+ },
+ {
+  "r": 29,
+  "id": "B0028",
+  "t": "Lo Hobbit",
+  "a": "J. R. R. Tolkien",
+  "l": "Cubotti - cameretta grandi",
+  "year": "1937",
+  "subjects": "Narrativa, Ragazzi",
+  "added": "2026-04-15",
+  "rb": [
+   "Tommi"
+  ],
+  "rd": {
+   "Tommi": "2019-06-15"
+  }
+ },
+ {
+  "r": 30,
+  "id": "B0029",
+  "t": "Il Signore degli Anelli",
+  "a": "J. R. R. Tolkien",
+  "l": "Cubotti - cameretta grandi",
+  "year": "1954",
+  "subjects": "Narrativa",
+  "added": "2026-04-21",
+  "rb": [
+   "Tommi"
+  ],
+  "rd": {
+   "Tommi": "2020-01-30"
+  }
+ },
+ {
+  "r": 31,
+  "id": "B0030",
+  "t": "Harry Potter e la pietra filosofale",
+  "a": "J. K. Rowling",
+  "l": "Mensola - letto Ale",
+  "year": "1997",
+  "subjects": "Ragazzi",
+  "sn": "Harry Potter",
+  "so": "1",
+  "added": "2026-04-27",
+  "rb": [
+   "Vitto"
+  ],
+  "rd": {
+   "Vitto": "2026-03-12"
+  }
+ },
+ {
+  "r": 32,
+  "id": "B0031",
+  "t": "Harry Potter e la camera dei segreti",
+  "a": "J. K. Rowling",
+  "l": "Mensola - letto Ale",
+  "year": "1998",
+  "subjects": "Ragazzi",
+  "sn": "Harry Potter",
+  "so": "2",
+  "added": "2026-05-03",
+  "rb": [
+   "Vitto"
+  ],
+  "rd": {
+   "Vitto": "2026-07-12"
+  }
+ },
+ {
+  "r": 33,
+  "id": "B0032",
+  "t": "Harry Potter e il prigioniero di Azkaban",
+  "a": "J. K. Rowling",
+  "l": "Mensola - letto Ale",
+  "year": "1999",
+  "subjects": "Ragazzi",
+  "sn": "Harry Potter",
+  "so": "3",
+  "added": "2026-05-09",
+  "rn": {
+   "Vitto": "2026-12-04"
+  },
+  "h": "Vitto"
+ },
+ {
+  "r": 34,
+  "id": "B0033",
+  "t": "Il leone, la strega e l'armadio",
+  "a": "C. S. Lewis",
+  "l": "Cubotti - cameretta piccoli",
+  "year": "1950",
+  "subjects": "Ragazzi",
+  "sn": "Le cronache di Narnia",
+  "so": "2",
+  "added": "2026-05-15"
+ },
+ {
+  "r": 35,
+  "id": "B0034",
+  "t": "Il nipote del mago",
+  "a": "C. S. Lewis",
+  "l": "Cubotti - cameretta piccoli",
+  "year": "1955",
+  "subjects": "Ragazzi",
+  "sn": "Le cronache di Narnia",
+  "so": "1",
+  "added": "2026-05-21"
+ },
+ {
+  "r": 36,
+  "id": "B0035",
+  "t": "Le avventure di Pinocchio",
+  "a": "Carlo Collodi",
+  "l": "Libreria bianca - cameretta piccoli",
+  "year": "1883",
+  "subjects": "Ragazzi",
+  "added": "2026-05-27",
+  "rb": [
+   "Gio"
+  ],
+  "rd": {
+   "Gio": "2026-02-12"
+  }
+ },
+ {
+  "r": 37,
+  "id": "B0036",
+  "t": "Cuore",
+  "a": "Edmondo De Amicis",
+  "l": "Libreria bianca - cameretta piccoli",
+  "year": "1886",
+  "subjects": "Ragazzi",
+  "added": "2026-06-02",
+  "rb": [
+   "Giachi"
+  ],
+  "rd": {
+   "Giachi": "2025-03-10"
+  }
+ },
+ {
+  "r": 38,
+  "id": "B0037",
+  "t": "Piccole donne",
+  "a": "Louisa May Alcott",
+  "l": "Cubotti - cameretta grandi",
+  "year": "1868",
+  "subjects": "Ragazzi",
+  "added": "2026-06-08",
+  "rb": [
+   "Mamma"
+  ],
+  "rd": {
+   "Mamma": "2023-07-02"
+  }
+ },
+ {
+  "r": 39,
+  "id": "B0038",
+  "t": "L'isola del tesoro",
+  "a": "Robert Louis Stevenson",
+  "l": "Cubotti - cameretta grandi",
+  "year": "1883",
+  "subjects": "Ragazzi",
+  "added": "2026-06-14"
+ },
+ {
+  "r": 40,
+  "id": "B0039",
+  "t": "Ventimila leghe sotto i mari",
+  "a": "Jules Verne",
+  "l": "Cubotti - cameretta grandi",
+  "year": "1870",
+  "subjects": "Ragazzi",
+  "added": "2026-06-20"
+ },
+ {
+  "r": 41,
+  "id": "B0040",
+  "t": "Il giro del mondo in 80 giorni",
+  "a": "Jules Verne",
+  "l": "Cubotti - cameretta grandi",
+  "year": "1873",
+  "subjects": "Ragazzi",
+  "added": "2026-06-26"
+ },
+ {
+  "r": 42,
+  "id": "B0041",
+  "t": "Robinson Crusoe",
+  "a": "Daniel Defoe",
+  "l": "Libreria legno - mansarda",
+  "year": "1719",
+  "subjects": "Narrativa",
+  "added": "2026-07-02"
+ },
+ {
+  "r": 43,
+  "id": "B0042",
+  "t": "Don Chisciotte della Mancia",
+  "a": "Miguel de Cervantes",
+  "l": "Libreria legno - mansarda",
+  "year": "1605",
+  "subjects": "Narrativa",
+  "added": "2026-07-08"
+ },
+ {
+  "r": 44,
+  "id": "B0043",
+  "t": "To Kill a Mockingbird",
+  "a": "Harper Lee",
+  "l": "Mensola - cameretta grandi",
+  "year": "1960",
+  "subjects": "Narrativa",
+  "lang": "English",
+  "added": "2026-07-14"
+ },
+ {
+  "r": 45,
+  "id": "B0044",
+  "t": "The Catcher in the Rye",
+  "a": "J. D. Salinger",
+  "l": "Mensola - cameretta grandi",
+  "year": "1951",
+  "subjects": "Narrativa",
+  "lang": "English",
+  "added": "2026-07-20"
+ },
+ {
+  "r": 46,
+  "id": "B0045",
+  "t": "La Divina Commedia",
+  "a": "Dante Alighieri",
+  "l": "Libreria - scala",
+  "year": "1321",
+  "subjects": "Poesia",
+  "copies": 3,
+  "added": "2026-07-26"
+ },
+ {
+  "r": 47,
+  "id": "B0046",
+  "t": "Canti",
+  "a": "Giacomo Leopardi",
+  "l": "Libreria - scala",
+  "year": "1835",
+  "subjects": "Poesia",
+  "added": "2026-08-01"
+ },
+ {
+  "r": 48,
+  "id": "B0047",
+  "t": "Ossi di seppia",
+  "a": "Eugenio Montale",
+  "l": "Libreria - scala",
+  "year": "1925",
+  "subjects": "Poesia",
+  "added": "2026-08-07"
+ },
+ {
+  "r": 49,
+  "id": "B0048",
+  "t": "Iliade",
+  "a": "Omero",
+  "l": "Libreria - scala",
+  "subjects": "Poesia, Letteratura",
+  "added": "2026-08-13"
+ },
+ {
+  "r": 50,
+  "id": "B0049",
+  "t": "Odissea",
+  "a": "Omero",
+  "l": "Libreria - scala",
+  "subjects": "Poesia, Letteratura",
+  "added": "2026-08-19"
+ },
+ {
+  "r": 51,
+  "id": "B0050",
+  "t": "Amleto",
+  "a": "William Shakespeare",
+  "l": "Cubotti - mansarda",
+  "year": "1603",
+  "subjects": "Teatro",
+  "added": "2026-08-25"
+ },
+ {
+  "r": 52,
+  "id": "B0051",
+  "t": "Sei personaggi in cerca d'autore",
+  "a": "Luigi Pirandello",
+  "l": "Cubotti - mansarda",
+  "year": "1921",
+  "subjects": "Teatro",
+  "added": "2026-08-31"
+ },
+ {
+  "r": 53,
+  "id": "B0052",
+  "t": "Confessioni",
+  "a": "Agostino d'Ippona",
+  "l": "Libreria - scala",
+  "year": "400",
+  "subjects": "Spiritualità",
+  "added": "2026-09-06"
+ },
+ {
+  "r": 54,
+  "id": "B0053",
+  "t": "Fioretti di San Francesco",
+  "a": "Anonimo",
+  "l": "Libreria - scala",
+  "year": "1390",
+  "subjects": "Spiritualità",
+  "added": "2026-09-12"
+ },
+ {
+  "r": 55,
+  "id": "B0054",
+  "t": "Pensieri",
+  "a": "Blaise Pascal",
+  "l": "Libreria - scala",
+  "year": "1670",
+  "subjects": "Filosofia",
+  "added": "2026-09-18"
+ },
+ {
+  "r": 56,
+  "id": "B0055",
+  "t": "La Repubblica",
+  "a": "Platone",
+  "l": "Libreria - scala",
+  "subjects": "Filosofia",
+  "added": "2026-09-24"
+ },
+ {
+  "r": 57,
+  "id": "B0056",
+  "t": "Il Principe",
+  "a": "Niccolò Machiavelli",
+  "l": "Libreria - scala",
+  "year": "1532",
+  "subjects": "Società e politica",
+  "added": "2026-09-30"
+ },
+ {
+  "r": 58,
+  "id": "B0057",
+  "t": "L'origine delle specie",
+  "a": "Charles Darwin",
+  "l": "Cubotti - mansarda",
+  "year": "1859",
+  "subjects": "Scienze",
+  "added": "2026-10-06"
+ },
+ {
+  "r": 59,
+  "id": "B0058",
+  "t": "La scienza in cucina e l'arte di mangiar bene",
+  "a": "Pellegrino Artusi",
+  "l": "Libreria - scala",
+  "year": "1891",
+  "subjects": "Cucina",
+  "added": "2026-10-12"
+ },
+ {
+  "r": 60,
+  "id": "B0059",
+  "t": "Le vite",
+  "a": "Giorgio Vasari",
+  "l": "Libreria - scala",
+  "year": "1550",
+  "subjects": "Arte, Biografie",
+  "added": "2026-10-18"
+ },
+ {
+  "r": 61,
+  "id": "B0060",
+  "t": "Frankenstein",
+  "a": "Mary Shelley",
+  "year": "1818",
+  "subjects": "Narrativa",
+  "f": "Kindle",
+  "lang": "English",
+  "added": "2026-10-24",
+  "rb": [
+   "Tommi"
+  ],
+  "rd": {
+   "Tommi": "2024-11-02"
+  }
+ },
+ {
+  "r": 62,
+  "id": "B0061",
+  "t": "Dracula",
+  "a": "Bram Stoker",
+  "year": "1897",
+  "subjects": "Narrativa",
+  "f": "Apple Books",
+  "added": "2026-10-30",
+  "tr": {
+   "Tommi": "2026-11-29"
+  }
+ },
+ {
+  "r": 63,
+  "id": "B0062",
+  "t": "Il ritratto di Dorian Gray",
+  "a": "Oscar Wilde",
+  "year": "1890",
+  "subjects": "Narrativa",
+  "f": "eBook",
+  "added": "2026-11-05"
+ }
+]

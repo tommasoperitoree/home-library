@@ -1,0 +1,35 @@
+[
+ {
+  "id": "L001",
+  "bookId": "B0007",
+  "book": "La coscienza di Zeno",
+  "library": "Libreria legno - mansarda",
+  "lentBy": "Tommi",
+  "borrowedBy": "Sara B.",
+  "dateLent": "25/09/2026",
+  "expectedReturn": "24/11/2026",
+  "notes": ""
+ },
+ {
+  "id": "L002",
+  "bookId": "B0025",
+  "book": "Il vecchio e il mare",
+  "library": "Mensola - cameretta grandi",
+  "lentBy": "Mamma",
+  "borrowedBy": "Luca R.",
+  "dateLent": "19/11/2026",
+  "expectedReturn": "18/01/2027",
+  "notes": ""
+ },
+ {
+  "id": "L003",
+  "bookId": "B0039",
+  "book": "Ventimila leghe sotto i mari",
+  "library": "Cubotti - cameretta grandi",
+  "lentBy": "Papà",
+  "borrowedBy": "famiglia Rossi",
+  "dateLent": "30/11/2026",
+  "expectedReturn": "",
+  "notes": ""
+ }
+]

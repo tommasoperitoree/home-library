@@ -77,7 +77,7 @@ t('a book is found by BookID first, then by row + title', () => {
   let r = post({ action: 'setHeldBy', token: T, id: 'B0001', row: 999, title: 'whatever', heldBy: 'Gio' });
   assert.equal(r.book.h, 'Gio');
   assert.equal(r.row, 2);
-  r = post({ action: 'setHeldBy', token: T, row: 5, title: "Titolo 1", heldBy: '' });
+  r = post({ action: 'setHeldBy', token: T, row: 5, title: FIRST.t, heldBy: '' });
   assert.equal(r.row, 2);
   assert.ok(!r.book.h);
   assert.match(post({ action: 'setHeldBy', token: T, row: 2, title: 'Non esiste', heldBy: 'Gio' }).error, /book not found/);
@@ -107,13 +107,13 @@ t('updateBook keeps only subjects from the list', () => {
 });
 
 t('lend (loan points at the BookID), rename, return to a shelf', () => {
-  const l = post({ action: 'lendBook', token: T, id: 'B0001', title: "Titolo 1", library: 'Cubotti - mansarda', lentBy: 'Tommi', borrowedBy: 'Zia' });
+  const l = post({ action: 'lendBook', token: T, id: 'B0001', title: FIRST.t, library: 'Cubotti - mansarda', lentBy: 'Tommi', borrowedBy: 'Zia' });
   assert.equal(l.loan.borrowedBy, 'Zia');
   assert.equal(l.loan.bookId, 'B0001');
   assert.equal(l.loan.lentBy, 'Tommi');
   assert.match(l.loanId, /^L0\d\d$/);
-  assert.match(post({ action: 'deleteBook', token: T, id: 'B0001', title: "Titolo 1" }).error, /prestito/);
-  const u = post({ action: 'updateBook', token: T, id: 'B0001', title: "Titolo 1", patch: { title: 'Titolo rinominato', year: 'circa 2025', seriesOrder: '3', copies: 0 } });
+  assert.match(post({ action: 'deleteBook', token: T, id: 'B0001', title: FIRST.t }).error, /prestito/);
+  const u = post({ action: 'updateBook', token: T, id: 'B0001', title: FIRST.t, patch: { title: 'Titolo rinominato', year: 'circa 2025', seriesOrder: '3', copies: 0 } });
   assert.equal(u.book.t, 'Titolo rinominato');
   assert.equal(u.book.year, '2025');
   assert.equal(u.book.so, '3');
@@ -346,7 +346,7 @@ t('scanIsbn: duplicate, then a found book with cover and subjects', () => {
   const lk = R2.get({ action: 'lookup', isbn: '9788845292613', token: T });
   assert.equal(lk.info.title, 'Il nome della rosa');
   assert.equal(lk.info.subjects, 'Narrativa');
-  assert.equal(R2.get({ action: 'lookup', isbn: '9788845292613' }).error, 'unauthorized');
+  assert.equal(R2.get({ action: 'lookup', isbn: '9788845292613' }, true).error, 'unauthorized');
 });
 
 t('scanIsbn: not found goes to ToReview, the app lists it, typing it in clears it', () => {
@@ -477,21 +477,21 @@ t('Unisci i doppioni: same edition merged into one row, loans and reads follow, 
   const ss = R6.ctx.SpreadsheetApp.openById();
   const books = () => R6.get({ action: 'books' }).books;
   const before = books();
-  const dilexit = before.filter((b) => /^Titolo 288/.test(b.t));
+  const dilexit = before.filter((b) => /^Titolo 288: parte 61/.test(b.t));
   assert.equal(dilexit.length, 3);
   const [keep, other] = dilexit;
   R6.post({ action: 'setRead', token: T, id: other.id, member: 'Gio', date: '2026-03-01' });
   R6.post({ action: 'lendBook', token: T, id: other.id, title: other.t, library: other.l, lentBy: 'Tommi', borrowedBy: 'Luca' });
   const plan = R6.ctx.duplicatesPlan_(ss);
   assert.equal(plan.merge.length, 10);
-  assert.ok(plan.doubtful.some((g) => g.title === 'Io e te' && /titoli diversi/.test(g.why)), 'same ISBN, another book: not merged');
-  assert.ok(plan.doubtful.some((g) => g.title === 'La mia storia' && /senza scaffale/.test(g.why)));
-  assert.ok(!plan.merge.some((g) => /Harry Potter/.test(g.title)), 'another edition is another book');
+  assert.ok(plan.doubtful.some((g) => g.title === 'Titolo 530' && /titoli diversi/.test(g.why)), 'same ISBN, another book: not merged');
+  assert.ok(plan.doubtful.some((g) => g.title === 'Titolo 417' && /senza scaffale/.test(g.why)));
+  assert.ok(!plan.merge.some((g) => /^Titolo 325\b/.test(g.title)), 'another edition is another book');
   const r = R6.ctx.mergeDuplicates_(ss);
   assert.deepEqual(r, { merged: 10, removed: 12 });
   const after = books();
   assert.equal(after.length, before.length - 12);
-  const d = after.filter((b) => /^Titolo 288/.test(b.t));
+  const d = after.filter((b) => /^Titolo 288: parte 61/.test(b.t));
   assert.equal(d.length, 1);
   assert.equal(d[0].id, keep.id);
   assert.equal(d[0].l, 'Mensola - cameretta grandi, Cubotti - mansarda');
@@ -566,6 +566,18 @@ t('Da leggere: on and off per person, and off once finished', () => {
   assert.deepEqual(Object.keys(after.find((x) => x.id === b.id).tr), ['Tommi']);
   R8.post({ action: 'deleteBook', token: T, id: b.id });
   assert.equal(R8.sheets.ToRead.getLastRow(), 1, 'a deleted book leaves the lists');
+});
+
+t('Reading the library needs the token (GET and POST)', () => {
+  const R15 = makeRuntime();
+  R15.prepare();
+  assert.equal(R15.get({ action: 'books' }, true).error, 'unauthorized');
+  assert.equal(R15.get({ action: 'books', token: 'wrong' }, true).error, 'unauthorized');
+  assert.equal(R15.get({ action: 'stats' }, true).error, 'unauthorized');
+  assert.equal(R15.post({ action: 'books' }).error, 'unauthorized');
+  const r = R15.post({ action: 'books', token: T });
+  assert.ok(r.books.length > 0 && Array.isArray(r.loans));
+  assert.ok(R15.get({ action: 'books' }).books.length > 0);
 });
 
 t('Sto leggendo lives in ReadLog: Started without Finished; finishing closes the row; re-reads keep history', () => {
@@ -699,14 +711,29 @@ t('Importa letture: formats for one book add up across items; replace sets them 
   assert.equal(R12.ctx.importPlan_(ss, items).formats.length, 0, 'a second run changes nothing');
 });
 
-t('Importa letture: the real imports/letture.json plans cleanly', () => {
+t('Importa letture reads the private Import tab', () => {
   const R13 = makeRuntime();
   R13.prepare();
-  const items = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'imports', 'letture.json'), 'utf8'));
   const ss = R13.ctx.SpreadsheetApp.openById('x');
+  assert.equal(R13.ctx.importItems_(ss), null, 'no Import tab');
+  const [a, b] = R13.get({ action: 'books' }).books.filter((x) => !x.rb);
+  const sh = ss.insertSheet('Import');
+  const rows = [
+    ['BookID', 'Reader', 'List', 'Date', 'Format', 'Replace', 'Title', 'Author', 'ISBN', 'Publisher', 'Year', 'Language'],
+    [a.id, 'Tommi', 'read', new Date(2025, 2, 14, 12), '', '', '', '', '', '', '', ''],
+    [b.id, 'Tommi', 'toread', '', '', '', '', '', '', '', '', ''],
+    [a.id, '', 'own', '', 'Kindle', 'sì', '', '', '', '', '', ''],
+    ['', 'Tommi', 'read', '2024-05-01', 'Apple Books', '', 'Project Hail Mary', 'Andy Weir', '', '', '2021', 'English'],
+    ['', '', '', '', '', '', '', '', '', '', '', ''],
+  ];
+  sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+  const items = R13.ctx.importItems_(ss);
+  assert.equal(items.length, 4, 'blank rows skipped');
+  assert.deepEqual({ ...items[0] }, { id: a.id, reader: 'Tommi', list: 'read', date: '2025-03-14' });
+  assert.deepEqual({ ...items[2] }, { id: a.id, format: 'Kindle', replace: true, list: 'own' });
+  assert.equal(items[3].book.title, 'Project Hail Mary');
   const plan = R13.ctx.importPlan_(ss, items);
-  const titles = plan.newBooks.map((n) => n.book.title);
-  assert.equal(new Set(titles).size, titles.length, 'each new book once');
-  assert.ok(plan.newBooks.every((n) => n.format), 'every new book has a format');
-  assert.ok(!titles.some((x) => /\s:\s|\w:\s/.test(x)), 'titles are "Titolo. Sottotitolo"');
+  assert.equal(plan.newBooks.length, 1);
+  assert.equal(plan.add.length, 3);
+  assert.equal(plan.formats.length, 1);
 });
