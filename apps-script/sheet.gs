@@ -86,7 +86,7 @@ function setupDropdowns_(ss) {
   const rules = {
     Books: { library: list(shelves), language: list(LANGUAGE_VALUES), heldby: list(FAMILY_MEMBERS), subjects: list(SUBJECTS), format: list(FORMATS), added: date(), scannedtime: date() },
     Loans: { library: list(shelves), lentbyfamilymember: list(FAMILY_MEMBERS), lentby: list(FAMILY_MEMBERS), datelent: date(), expectedreturn: date(), datereturned: date() },
-    ReadLog: { reader: list(FAMILY_MEMBERS), finished: date() },
+    ReadLog: { reader: list(FAMILY_MEMBERS), started: date(), finished: date() },
     ToRead: { reader: list(FAMILY_MEMBERS), added: date() },
     ToReview: { reviewstatus: list(REVIEW_STATUSES), library: list(shelves), language: list(LANGUAGE_VALUES), subjects: list(SUBJECTS) },
   };
@@ -369,7 +369,7 @@ function mergeDuplicates_(ss) {
       drop.push(i);
     });
   });
-  // Loans, reads and Da leggere follow their book to the row that stays.
+  // Loans, reads (and reading now) and Da leggere follow their book to the row that stays.
   ['Loans', 'ReadLog', 'ToRead'].forEach((name) => {
     const sh = ss.getSheetByName(name);
     if (!sh || sh.getLastRow() < 2) return;

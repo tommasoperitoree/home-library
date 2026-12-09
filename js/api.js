@@ -72,7 +72,7 @@ export function connectLink() {
 /* ---------- shapes ---------- */
 
 // Server/sync format (see parseBooks in apps-script/api.gs):
-//   { r, id, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, f, rb, rd, tr, added }
+//   { r, id, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, f, rb, rd, tr, rn, added }
 // `f` lists the digital copies we own ("Kindle, Apple Books"); with no shelf the book is digital only.
 // `l` lists the book's shelves, "A, B"; `copies` is never fewer than them.
 // `id` here is the app's own key: the BookID when the row has one.
@@ -104,6 +104,7 @@ export function fromApi(c, i = 0) {
     readBy: Array.isArray(c.rb) ? c.rb : [],
     readOn: c.rd && typeof c.rd === 'object' ? c.rd : {}, // { reader: 'yyyy-mm-dd' finished }
     toRead: c.tr && typeof c.tr === 'object' ? c.tr : {}, // { reader: 'yyyy-mm-dd' added to their Da leggere }
+    reading: c.rn && typeof c.rn === 'object' ? c.rn : {}, // { reader: 'yyyy-mm-dd' started reading it }
     added: toISO(c.added),
   };
 }
@@ -233,6 +234,7 @@ function toApi(b) {
   if (b.readBy.length) c.rb = b.readBy;
   if (Object.keys(b.readOn || {}).length) c.rd = b.readOn;
   if (Object.keys(b.toRead || {}).length) c.tr = b.toRead;
+  if (Object.keys(b.reading || {}).length) c.rn = b.reading;
   if (b.added) c.added = b.added;
   return c;
 }
@@ -323,7 +325,7 @@ const demoServer = (() => {
         delete rd[p.member];
         if (p.read !== false) { rb.push(p.member); rd[p.member] = p.date || todayISO(); }
         b.rb = rb; b.rd = rd;
-        if (p.read !== false && b.tr) { delete b.tr[p.member]; if (!Object.keys(b.tr).length) delete b.tr; }
+        if (p.read !== false) for (const k of ['tr', 'rn']) if (b[k]) { delete b[k][p.member]; if (!Object.keys(b[k]).length) delete b[k]; }
         return ok(b, { readBy: rb });
       }
       if (a === 'setToRead') {
@@ -331,6 +333,16 @@ const demoServer = (() => {
         delete tr[p.member];
         if (p.on !== false) tr[p.member] = todayISO();
         if (Object.keys(tr).length) b.tr = tr; else delete b.tr;
+        return ok(b);
+      }
+      if (a === 'setReading') {
+        const b = need(p), rn = { ...(b.rn || {}) };
+        delete rn[p.member];
+        if (p.on !== false) {
+          rn[p.member] = p.date || todayISO();
+          if (b.tr) { delete b.tr[p.member]; if (!Object.keys(b.tr).length) delete b.tr; }
+        }
+        if (Object.keys(rn).length) b.rn = rn; else delete b.rn;
         return ok(b);
       }
       if (a === 'setCover') { const b = need(p); b.cover = p.cover; return ok(b); }

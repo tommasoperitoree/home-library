@@ -148,9 +148,19 @@ def normalize_formats(value):
     return sorted(out, key=lambda f: FORMATS.index(f) if f in FORMATS else len(FORMATS))
 
 
-def parse_reads(workbook, sheet='ReadLog', date_col='finished'):
+def _day(value):
+    return value.strftime('%Y-%m-%d') if hasattr(value, 'strftime') else ''
+
+
+def _has(value):
+    return hasattr(value, 'strftime') or str(value if value is not None else '').strip() != ''
+
+
+def parse_reads(workbook, sheet='ReadLog', date_col='finished', reading=False):
     """{BookID: {reader: 'yyyy-mm-dd' or ''}} from ReadLog (or ToRead with date_col 'added'),
-    like readsByBook_() / toReadByBook_() in api.gs."""
+    like readsByBook_() / toReadByBook_() in api.gs. In ReadLog a row with Started and no
+    Finished is a book being read now: left out of the reads, and the only rows kept with
+    reading=True (dated by Started), like readingByBook_()."""
     if sheet not in workbook.sheetnames:
         return {}
     rows = list(workbook[sheet].iter_rows(values_only=True))
@@ -165,8 +175,10 @@ def parse_reads(workbook, sheet='ReadLog', date_col='finished'):
         book_id, reader = text(cell('bookid')), text(cell('reader'))
         if not book_id or not reader:
             continue
-        finished = cell(date_col)
-        day = finished.strftime('%Y-%m-%d') if hasattr(finished, 'strftime') else ''
+        is_open = sheet == 'ReadLog' and _has(cell('started')) and not _has(cell('finished'))
+        if is_open != reading:
+            continue
+        day = _day(cell('started' if reading else date_col))
         per_book = reads.setdefault(book_id, {})
         if reader not in per_book or day > per_book[reader]:
             per_book[reader] = day
@@ -179,6 +191,7 @@ def parse_books(workbook):
         return []
     reads = parse_reads(workbook)
     to_read = parse_reads(workbook, 'ToRead', 'added')
+    reading = parse_reads(workbook, reading=True)
     rows = list(workbook['Books'].iter_rows(values_only=True))
     if not rows:
         return []
@@ -240,6 +253,10 @@ def parse_books(workbook):
         # Each person's Da leggere.
         if to_read.get(book.get('id')):
             book['tr'] = dict(to_read[book['id']])
+
+        # What each person is reading now.
+        if reading.get(book.get('id')):
+            book['rn'] = dict(reading[book['id']])
 
         books.append(book)
     return books

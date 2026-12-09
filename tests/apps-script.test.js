@@ -38,7 +38,7 @@ t('prepareSheet: BookIDs, ReadLog, loans by BookID, no formulas, no summary tabs
   assert.equal(h[0], 'BookID');
   assert.ok(h.includes('Added') && !h.includes('Scanned time'));
   for (const gone of ['Status', 'Active Loans', 'ReadBy']) assert.ok(!h.includes(gone), gone);
-  assert.deepEqual(head('ReadLog'), ['BookID', 'Reader', 'Finished']);
+  assert.deepEqual(head('ReadLog'), ['BookID', 'Reader', 'Started', 'Finished']);
   assert.equal(sheets.ReadLog.getLastRow() - 1, readsBefore);
   assert.equal(head('Loans')[1], 'BookID');
   assert.ok(!sheets.Stats && !sheets.Authors && !sheets.Wishlist);
@@ -566,6 +566,41 @@ t('Da leggere: on and off per person, and off once finished', () => {
   assert.deepEqual(Object.keys(after.find((x) => x.id === b.id).tr), ['Tommi']);
   R8.post({ action: 'deleteBook', token: T, id: b.id });
   assert.equal(R8.sheets.ToRead.getLastRow(), 1, 'a deleted book leaves the lists');
+});
+
+t('Sto leggendo lives in ReadLog: Started without Finished; finishing closes the row; re-reads keep history', () => {
+  const R14 = makeRuntime();
+  R14.prepare();
+  const [a, b] = R14.get({ action: 'books' }).books.filter((x) => !x.rb);
+  R14.post({ action: 'setToRead', token: T, id: a.id, member: 'Tommi' });
+  let r = R14.post({ action: 'setReading', token: T, id: a.id, member: 'Tommi', date: '2026-11-20' });
+  assert.equal(r.book.rn.Tommi, '2026-11-20');
+  assert.equal(r.book.rb, undefined, 'reading is not read');
+  assert.equal(r.book.tr, undefined, 'started: off Da leggere');
+  assert.ok(!R14.sheets.Reading, 'no separate Reading tab');
+  assert.ok(head('ReadLog', R14).includes('Started'));
+  r = R14.post({ action: 'setReading', token: T, id: a.id, member: 'Tommi', date: '2026-11-15' });
+  assert.equal(r.book.rn.Tommi, '2026-11-15', 'the start date can be moved back');
+  r = R14.post({ action: 'setReading', token: T, id: a.id, member: 'Mamma' });
+  r = R14.post({ action: 'setReading', token: T, id: a.id, member: 'Mamma', on: false });
+  assert.deepEqual(Object.keys(r.book.rn), ['Tommi']);
+  const rows = () => R14.sheets.ReadLog.getDataRange().getValues().slice(1).filter((x) => x[0] === a.id);
+  assert.equal(rows().length, 1, 'stopping removes only that row');
+  r = R14.post({ action: 'setRead', token: T, id: a.id, member: 'Tommi', date: '2026-12-08' });
+  assert.equal(r.book.rn, undefined, 'finished: no longer reading');
+  assert.equal(r.book.rd.Tommi, '2026-12-08');
+  assert.equal(rows().length, 1, 'the open row was closed, not a new one');
+  // A re-read: a second row; the first read stays.
+  R14.post({ action: 'setReading', token: T, id: a.id, member: 'Tommi', date: '2026-12-09' });
+  r = R14.get({ action: 'books' }).books.find((x) => x.id === a.id);
+  assert.equal(r.rn.Tommi, '2026-12-09');
+  assert.equal(r.rd.Tommi, '2026-12-08', 'still read while re-reading');
+  r = R14.post({ action: 'setRead', token: T, id: a.id, member: 'Tommi', read: false }).book;
+  assert.equal(r.rb, undefined, 'Letto undone');
+  assert.equal(r.rn.Tommi, '2026-12-09', 'the re-read in progress stays');
+  R14.post({ action: 'setReading', token: T, id: b.id, member: 'Tommi' });
+  R14.post({ action: 'deleteBook', token: T, id: b.id });
+  assert.ok(!R14.sheets.ReadLog.getDataRange().getValues().some((x) => x[0] === b.id), 'a deleted book leaves ReadLog');
 });
 
 t('Importa letture: reads and Da leggere added once, unknown BookIDs and finished books skipped', () => {
