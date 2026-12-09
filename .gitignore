@@ -18,3 +18,6 @@ Import*.csv
 # Written by the deploy workflow (scriptId, live manifest)
 .clasp.json
 apps-script/appsscript.json
+
+# Claude Code working folders
+.claude/worktrees/
