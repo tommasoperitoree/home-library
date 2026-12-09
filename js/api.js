@@ -73,15 +73,20 @@ export function connectLink() {
 
 // Server/sync format (see parseBooks in apps-script/api.gs):
 //   { r, id, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, rb, rd, added }
+// `l` lists the book's shelves, "A, B"; `copies` is never fewer than them.
 // `id` here is the app's own key: the BookID when the row has one.
+export const splitShelves = (v) => [...new Set(String(v || '').split(',').map((x) => x.trim()).filter(Boolean))];
+const copiesFor = (raw, shelves) => Math.max(1, shelves.length, Math.floor(Number(raw)) || 1);
 export function fromApi(c, i = 0) {
+  const shelves = splitShelves(c.l);
   return {
     id: c.id ? String(c.id) : c.r ? 'r' + c.r : 'i' + i + ':' + c.t,
     bookId: String(c.id || ''),
     row: c.r || 0,
     title: String(c.t || ''),
     author: String(c.a || ''),
-    shelf: String(c.l || ''),
+    shelves,
+    shelf: shelves[0] || '', // the first, where a copy goes back when nothing says otherwise
     lang: c.lang || 'Italian',
     heldBy: String(c.h || ''),
     series: String(c.sn || ''),
@@ -92,7 +97,7 @@ export function fromApi(c, i = 0) {
     cover: String(c.cover || ''),
     subjects: String(c.subjects || ''),
     notes: String(c.notes || ''),
-    copies: Number(c.copies) || 1,
+    copies: copiesFor(c.copies, shelves),
     readBy: Array.isArray(c.rb) ? c.rb : [],
     readOn: c.rd && typeof c.rd === 'object' ? c.rd : {}, // { reader: 'yyyy-mm-dd' finished }
     added: toISO(c.added),
@@ -199,7 +204,7 @@ function toApi(b) {
   const c = { t: b.title, a: b.author };
   if (b.row) c.r = b.row;
   if (b.bookId) c.id = b.bookId;
-  if (b.shelf) c.l = b.shelf;
+  if (b.shelves.length) c.l = b.shelves.join(', ');
   if (b.lang && b.lang !== 'Italian') c.lang = b.lang;
   if (b.heldBy) c.h = b.heldBy;
   if (b.series) c.sn = b.series;
@@ -240,6 +245,27 @@ const demoServer = (() => {
   const nextRow = () => Math.max(1, ...db.books.map((b) => b.r)) + 1;
   const key = (s) => String(s || '').replace(/[^0-9X]/gi, '');
   const ok = (b, extra) => ({ ok: true, row: b.r, book: clone(b), ...extra });
+  // The same shelf rules as apps-script/api.gs (_setShelves_, _placeCopy_, _addCopiesAt_).
+  const shelvesOf = (b) => splitShelves(b.l);
+  const setShelves = (b, list) => {
+    if (list.length) b.l = list.join(', '); else delete b.l;
+    const n = copiesFor(b.copies, list);
+    if (n > 1) b.copies = n; else delete b.copies;
+  };
+  const placeCopy = (b, to, from) => {
+    const list = shelvesOf(b);
+    if (!to || list.includes(to)) return;
+    const k = list.indexOf(from || '');
+    if (!list.length || copiesFor(b.copies, list) > list.length) list.push(to); else list[k >= 0 ? k : 0] = to;
+    setShelves(b, list);
+  };
+  const addCopies = (b, shelf, d) => {
+    const list = shelvesOf(b), isNew = !!shelf && !list.includes(shelf);
+    if (isNew) list.push(shelf);
+    b.copies = Math.max(1, list.length, copiesFor(b.copies, shelvesOf(b)) + d);
+    setShelves(b, list);
+    return { status: isNew ? 'shelfAdded' : 'incremented', copies: copiesFor(b.copies, list) };
+  };
   return {
     async books() { await ready(); await sleep(250); return clone({ ...db, updatedAt: new Date().toISOString() }); },
     async lookup(isbn) { await sleep(500); return LOOK[isbn] || null; },
@@ -248,7 +274,7 @@ const demoServer = (() => {
       await sleep(220);
       if (a === 'addBook') {
         const b = { r: nextRow(), id: newId(), t: p.title, a: p.author || '', added: todayISO() };
-        if (p.shelf) b.l = p.shelf;
+        setShelves(b, splitShelves(p.shelf));
         if (p.language && p.language !== 'Italian') b.lang = p.language;
         for (const [k, v] of [['isbn', p.isbn], ['pub', p.publisher], ['year', p.year], ['cover', p.coverUrl], ['sn', p.seriesName], ['so', p.seriesOrder], ['notes', p.notes], ['subjects', p.subjects]]) if (v) b[k] = v;
         db.books.push(b);
@@ -256,8 +282,25 @@ const demoServer = (() => {
         return ok(b);
       }
       if (a === 'dismissReview') { const n = db.review.length; db.review = db.review.filter((x) => key(x.isbn) !== key(p.isbn)); return { ok: true, removed: n - db.review.length }; }
-      if (a === 'setHeldBy') { const b = need(p); if (p.heldBy) b.h = p.heldBy; else delete b.h; if (p.library !== undefined) b.l = p.library; return ok(b); }
-      if (a === 'setLibrary') { const b = need(p); b.l = p.library; return ok(b); }
+      if (a === 'setHeldBy') { const b = need(p); if (p.heldBy) b.h = p.heldBy; else delete b.h; if (p.library !== undefined) placeCopy(b, p.library, p.from); return ok(b); }
+      if (a === 'setLibrary') {
+        const b = need(p), list = shelvesOf(b);
+        let k = list.indexOf(p.from || '');
+        if (k < 0) k = 0;
+        if (!p.library) list.splice(k, 1); else if (list.length) list[k] = p.library; else list.push(p.library);
+        setShelves(b, [...new Set(list)]);
+        return ok(b);
+      }
+      if (a === 'removeShelf') {
+        const b = need(p), list = shelvesOf(b), k = list.indexOf(p.library);
+        if (k < 0) throw new Error('Il libro non è in questo scaffale');
+        if (list.length < 2) throw new Error('È il suo unico scaffale: usa Cambia scaffale');
+        const was = copiesFor(b.copies, list);
+        list.splice(k, 1);
+        b.copies = Math.max(list.length, was - 1);
+        setShelves(b, list);
+        return ok(b);
+      }
       if (a === 'setRead') {
         const b = need(p);
         const rb = (b.rb || []).filter((m) => m !== p.member);
@@ -272,6 +315,7 @@ const demoServer = (() => {
         const b = need(p), q = p.patch || {};
         const map = { title: 't', author: 'a', publisher: 'pub', year: 'year', language: 'lang', isbn: 'isbn', notes: 'notes', seriesName: 'sn', seriesOrder: 'so', cover: 'cover', copies: 'copies', library: 'l', subjects: 'subjects' };
         for (const k in q) if (map[k]) { if (q[k] === '' || q[k] === null) delete b[map[k]]; else b[map[k]] = q[k]; }
+        setShelves(b, shelvesOf(b));
         if (q.title && q.title !== p.title) db.loans.forEach((l) => { if (l.book === p.title) l.book = q.title; });
         return ok(b);
       }
@@ -288,7 +332,7 @@ const demoServer = (() => {
         if (p.library === undefined) return { ok: true };
         let b = find({ id: p.id || l.bookId, title: p.title });
         if (!b) { b = { r: nextRow(), id: newId(), t: p.title, a: '', l: p.library, added: todayISO() }; db.books.push(b); return ok(b, { addedToBooks: true }); }
-        b.l = p.library; delete b.h;
+        placeCopy(b, p.library, p.from || l.library); delete b.h;
         return ok(b);
       }
       if (a === 'scanIsbn') {
@@ -300,15 +344,11 @@ const demoServer = (() => {
         db.books.push(b);
         return ok(b, { status: 'added' });
       }
-      if (a === 'setCopies') { const b = db.books.find((x) => key(x.isbn) === key(p.isbn) && (x.l || '') === p.library); b.copies = p.copies; return ok(b, { copies: p.copies }); }
+      if (a === 'setCopies') { const b = db.books.find((x) => key(x.isbn) === key(p.isbn) && shelvesOf(x).includes(p.library)); b.copies = p.copies; setShelves(b, shelvesOf(b)); return ok(b, { copies: b.copies || 1 }); }
       if (a === 'addCopyToShelf') {
-        const src = p.isbn ? db.books.find((x) => key(x.isbn) === key(p.isbn)) : need(p);
-        const same = db.books.find((x) => (p.isbn ? key(x.isbn) === key(p.isbn) : x.t === src.t) && (x.l || '') === p.library);
-        if (same) { same.copies = (same.copies || 1) + 1; return ok(same, { status: 'incremented', copies: same.copies }); }
-        const b = { ...clone(src), r: nextRow(), id: newId(), l: p.library, copies: 1, added: todayISO() };
-        delete b.h; delete b.rb; delete b.rd;
-        db.books.push(b);
-        return ok(b, { status: 'added', copies: 1 });
+        const same = p.isbn ? db.books.filter((x) => key(x.isbn) === key(p.isbn)) : [];
+        const b = same.find((x) => shelvesOf(x).includes(p.library)) || same[0] || need(p);
+        return ok(b, addCopies(b, p.library || '', 1));
       }
       throw new Error('unknown action');
     },

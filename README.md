@@ -12,11 +12,11 @@ The family's books, on the phone, like Apple Books: every book with its cover, w
 
 **Libreria** shows the whole catalogue as a grid of covers or as a list. Search by title, author, series, ISBN or shelf; filter by shelf, language, subject, and whether a book is at home or out of place; sort by title, author, date added or shelf, with an A–Z index along the edge.
 
-**Every book has a page**, opened with the cover flying out of the grid. It says where the book lives and who has it, and from there you can take it, put it back (the app suggests its shelf), lend it with a return date, mark it read on the day you finished it, move it to another shelf, count copies, add a copy on another shelf, tag its subjects, change the cover, edit its details or remove it. Below are the other volumes of its series and other books by the same author.
+**Every book has a page**, opened with the cover flying out of the grid. It says where the book lives and who has it, and from there you can take it, put it back (the app suggests its shelf), lend it with a return date, mark it read on the day you finished it, move it to another shelf, count copies, add a copy on another shelf or take one away, tag its subjects, change the cover, edit its details or remove it. Below are the other volumes of its series and other books by the same author.
 
 **I miei libri** (the Io tab) is your own shelf: the books in your hands, those you lent, those you read this year and before, the latest arrivals in the house and the series we own. Tap your face next to the title to switch person. **Prestiti** lists every book that is out of the house, overdue ones first. **Famiglia** shows what each of us has, lent and read, plus totals and the books on each shelf.
 
-**Adding books** takes a few seconds. Pick the shelf, then hold barcodes up to the camera one after another, or photograph the back cover, type the ISBN, or read it out loud. Title, author, publisher, year and language come from SBN (the Italian union catalogue), Open Library or Google Books, and the cover from the web. A book without an ISBN is typed in by hand, and the app still finds its cover by title and author. Scanning a book we already have shows every shelf it's on, with a counter for copies. An ISBN no catalogue knows waits at the top of Libreria, under "libri da completare", for someone to type in its title and author.
+**Adding books** takes a few seconds. Pick the shelf, then hold barcodes up to the camera one after another, or photograph the back cover, type the ISBN, or read it out loud. Title, author, publisher, year and language come from SBN (the Italian union catalogue), Open Library or Google Books, and the cover from the web. A book without an ISBN is typed in by hand, and the app still finds its cover by title and author. Scanning a book we already have shows every shelf it's on, with a counter for copies. Titles are written "Titolo. Sottotitolo", whatever form the catalogue uses. An ISBN no catalogue knows waits at the top of Libreria, under "libri da completare", for someone to type in its title and author.
 
 **Covers and subjects** for the books already in the sheet are filled in automatically (see [Covers](#covers) and [Subjects](#subjects)). A book with no cover anywhere gets a cloth-bound one drawn from its title and author.
 
@@ -78,7 +78,7 @@ Deploy → New deployment → type "Web app", "Execute as: Me", "Who has access:
 
 ### 3. Connect the phones
 
-The sheet's menu, 📚 Libreria, has: Link per collegare l'app, Cerca copertine e argomenti mancanti, Riordina gli argomenti, Rifai i menu a tendina, Prepara il foglio per l'app.
+The sheet's menu, 📚 Libreria, has: Link per collegare l'app, Cerca copertine e argomenti mancanti, Riordina gli argomenti, Rifai i menu a tendina, Unisci i doppioni, Sistema i titoli (Titolo. Sottotitolo), Prepara il foglio per l'app.
 
 Reload the sheet and choose 📚 Libreria → **Link per collegare l'app**. Open that link on every phone and computer in the house: the app connects itself and remembers it. On a phone that is already connected the same link is in ⋯ → Collegamento. The link holds the key, so send it only to people who live here. If it ever leaks, run `rotateWriteToken` again and send the new link: devices with the old one become read-only.
 
@@ -114,18 +114,19 @@ The list follows the **Dewey Decimal Classification**, the scheme Italian librar
 - **Loans** gets a BookID column, filled in by title.
 - Colours, highlighting, hidden columns and banding go; the dropdowns are made again with the app's own lists (see below). The summary tabs (Authors, Libraries, Series Tracker, Stats, FamilyMembers, Books_BACKUP) are deleted, and Wishlist too if it's empty.
 
-The sheet can still be edited by hand. Columns are found by their header, so they can be moved. Dropdowns help: Library (the shelves), Language, Held By and Reader (the family), Subjects (the 25 subjects), ReviewStatus, and date pickers on Added, Finished and the loan dates. A value off the list only gets a warning. 📚 Libreria → Rifai i menu a tendina sets them again (for example after adding a shelf to `js/family.js` and `SHELVES` in `sheet.gs`). For more than one subject per book, open the Subjects rule once (Data → Data validation), set Display style to **Chip** and tick "Allow multiple selections": the option only works with chips, and Apps Script can't set either. Things worth knowing:
+The sheet can still be edited by hand. Columns are found by their header, so they can be moved. Dropdowns help: Library (the shelves), Language, Held By and Reader (the family), Subjects (the 25 subjects), ReviewStatus, and date pickers on Added, Finished and the loan dates. A value off the list only gets a warning. 📚 Libreria → Rifai i menu a tendina sets them again (for example after adding a shelf to `js/family.js` and `SHELVES` in `sheet.gs`). For more than one shelf or subject per book, open the Library rule and the Subjects rule once (Data → Data validation), set Display style to **Chip** and tick "Allow multiple selections": the option only works with chips, and Apps Script can't set either. Things worth knowing:
 
 - **BookID** is given by the app and the scripts; a row typed by hand gets one within a minute. Never change or reuse one.
-- **Library** is a book's home shelf. Lending or taking a book never changes it; only moving it or putting it back on another shelf does. Shelf names and their short labels live in `js/family.js`.
-- **Copies**: copies on the same shelf are one row with Copies > 1; a copy on another shelf is its own row, with its own BookID.
+- **One row per book** (per edition: a different ISBN is a different book). **Library** lists every shelf it's on, comma-separated (`Cubotti - mansarda, Libreria - scala`); **Copies** is the total, and is never fewer than the shelves: adding a shelf, in the app or by hand in the sheet, raises it. Extra copies are on one of the shelves, no matter which. Lending or taking a book never changes Library; moving a copy, putting it back on another shelf or taking a copy away does. Shelf names and their short labels live in `js/family.js`.
+- **Duplicates** from before (a copy on another shelf used to be its own row, and some books were typed in twice): 📚 Libreria → **Unisci i doppioni** lists what it would do, then merges rows with the same ISBN (or no ISBN and the same title and author) into one, with their shelves and copies added up; loans and reads follow to the BookID that stays. Rows that only look alike (different titles under one ISBN, a row with no shelf, two people holding them) are listed for you to check by hand and left alone.
+- **Titles** are "Titolo. Sottotitolo". New books and edits are written that way; 📚 Libreria → **Sistema i titoli** rewrites the old "Titolo : sottotitolo" ones, and loans follow.
 - **Held By** is who has the book in hand at home; **Loans** is for books that left the house. A loan is open while **Date Returned** is empty.
 - **Subjects** holds up to three names from the list, separated by commas.
 - **ToReview** only holds scanned ISBNs no catalogue knows. The app shows them at the top of Libreria ("N libri da completare"): tap one, type title and author, and it moves to Books (or "togli dalla lista" for a wrong scan). In the sheet, filling in the title and setting ReviewStatus to "Pronto" does the same on the next run.
 
 ## The iOS Shortcut
 
-The family's Shortcut (scan → POST with `secret`) keeps working unchanged: requests carrying `secret` go to `_routeShortcut` in `api.gs`, which now runs the same lookup as the app's scanner, so found books arrive with their cover and subjects. It still answers `{ ok, message }`; a book already on that shelf counts one more copy.
+The family's Shortcut (scan → POST with `secret`) keeps working unchanged: requests carrying `secret` go to `_routeShortcut` in `api.gs`, which now runs the same lookup as the app's scanner, so found books arrive with their cover and subjects. It still answers `{ ok, message }`; a book already in Books counts one more copy, on that shelf (added to its shelves if it wasn't there).
 
 ## Nightly copy
 
