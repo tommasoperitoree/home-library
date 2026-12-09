@@ -301,6 +301,8 @@ button.badge { cursor: pointer; }
 .status .dotc { width: 10px; height: 10px; border-radius: 50%; background: var(--green); flex: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 18%, transparent); }
 .status.loan .dotc { background: var(--orange); box-shadow: 0 0 0 4px color-mix(in srgb, var(--orange) 18%, transparent); }
 .status.late .dotc { background: var(--red); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 18%, transparent); }
+.status.digital .dotc { background: var(--purple, #8e6bd8); box-shadow: 0 0 0 4px color-mix(in srgb, var(--purple, #8e6bd8) 18%, transparent); }
+.cs.digital { color: var(--purple, #8e6bd8); }
 .status.held .dotc { background: var(--blue); box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 18%, transparent); }
 .status small { display: block; color: var(--label2); font-size: 13px; margin-top: 1px; }
 .stepper { display: inline-flex; align-items: center; border-radius: 10px; background: var(--fill); overflow: hidden; }
