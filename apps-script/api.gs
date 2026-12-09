@@ -11,7 +11,7 @@
 // The spreadsheet is only the app's database: no formulas, no colours, no
 // summary tabs. Columns are found by header name, so their order is free.
 //   Books     BookID, Title, Author, Library, Copies, ISBN, Publisher, Year,
-//             Language, Held By, Subjects, Notes, Cover URL, Added,
+//             Language, Held By, Subjects, Notes, Cover URL (or Cover), Added,
 //             SeriesName, SeriesOrder
 //   Loans     LoanID, BookID, Book Title, Library, Lent By (family member),
 //             Borrowed By (external), Date Lent, Expected Return,
@@ -488,7 +488,7 @@ function handleSetCover(ss, p) {
   return withLock_(() => {
     const t = _booksTable_(ss);
     const i = _needBookIndex_(t, p);
-    if (t.col('coverurl') < 0) return jsonResponse({ error: 'Books sheet missing Cover URL column' });
+    if (t.col('coverurl') < 0) return jsonResponse({ error: 'Books sheet missing Cover URL (or Cover) column' });
     t.sheet.getRange(i + 1, t.col('coverurl') + 1).setValue(cover);
     return _bookResponse_(ss, i + 1);
   });
@@ -956,8 +956,11 @@ function _moveToReviewRowToBooks_(ss, reviewSheet, rowNum, expectedIsbn) {
 // ─────────────────────────────────────────────────────────────────────────
 
 // Strips spaces/punctuation so "Library/Shelf" or "Lent By (family member)" match predictably.
+// Other names a column may be given by hand, and the one the code uses.
+const HEADER_ALIASES = { cover: 'coverurl', coverimage: 'coverurl', copertina: 'coverurl' };
 function normalizeHeaderKey(h) {
-  return String(h).trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  const k = String(h).trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  return HEADER_ALIASES[k] || k;
 }
 
 function normalizeLanguage(raw) {

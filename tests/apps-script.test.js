@@ -355,6 +355,17 @@ t('review fixes: one dead host does not lose the other covers', () => {
   assert.match(R9.ctx.findCoverForBook_({ isbn: '9788804709671' }), /ibs\.it/);
 });
 
+t('a Cover column renamed by hand ("Cover") still works', () => {
+  const R10 = makeRuntime({ fetch: (url) => (url.includes('ibs.it') ? img(jpeg(536, 760)) : { code: 404 }) });
+  R10.prepare();
+  const h = R10.sheets.Books._data()[0];
+  h[h.indexOf('Cover URL')] = 'Cover';
+  const covered = BOOKS.filter((b) => b.cover).length;
+  assert.equal(R10.get({ action: 'books' }).books.filter((b) => b.cover).length, covered, 'covers are read');
+  assert.ok(R10.ctx.backfillBooks().covers > 0, 'the backfill fills it');
+  assert.ok(R10.post({ action: 'setCover', token: T, id: 'B0001', cover: 'https://x/y.jpg' }).book.cover);
+});
+
 t('connect link carries the token', () => {
   const link = R.ctx.__x.connectLink_();
   assert.ok(link.startsWith('https://tommasoperitoree.github.io/home-library/#connect='));

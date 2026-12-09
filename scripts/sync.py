@@ -87,10 +87,15 @@ def normalize_language(raw):
     return LANGUAGE_MAP.get(raw.strip().lower(), raw.strip())
 
 
+# Other names a column may be given by hand (same as HEADER_ALIASES in api.gs).
+HEADER_ALIASES = {'cover': 'coverurl', 'coverimage': 'coverurl', 'copertina': 'coverurl'}
+
+
 def normalize_header_key(cell):
     # Strips spaces/punctuation so header variants like "Library/Shelf",
     # "Library" or "Lent By (family member)" all normalize predictably.
-    return re.sub(r'[^a-z0-9]', '', str(cell).strip().lower())
+    key = re.sub(r'[^a-z0-9]', '', str(cell).strip().lower())
+    return HEADER_ALIASES.get(key, key)
 
 
 def header_index(header_row):
