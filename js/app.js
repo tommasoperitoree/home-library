@@ -10,7 +10,7 @@ import { coverHTML, coverInner, clothOf, safeCover, findCover, coverChoices, fil
 import * as scanner from './scanner.js';
 import {
   $, $$, esc, fold, plural, isPhone, RM, LS, ICON, face, SPRING, EXIT, lock, unlock,
-  todayISO, fmtDay, daysSince, greeting, segHTML, setSeg, popMenu, closeMenu,
+  todayISO, fmtDay, daysSince, segHTML, setSeg, popMenu, closeMenu,
   openModal, setModal, closeModal, modalBody, modalOpen, toast, tick,
 } from './ui.js';
 
@@ -205,7 +205,8 @@ const notice = () => (api.demo
    Tabs and chrome
    ===================================================================== */
 
-const TABS = { io: 'Io', libreria: 'Libreria', prestiti: 'Prestiti', famiglia: 'Famiglia' };
+// Page titles (the tab bar keeps its short labels in index.html).
+const TABS = { io: 'I miei libri', libreria: 'Libreria', prestiti: 'Prestiti', famiglia: 'Famiglia' };
 let largeObs;
 
 function setTab(t, keepScroll) {
@@ -225,8 +226,6 @@ $$('.tab').forEach((b) => (b.onclick = () => (S.tab === b.dataset.tab ? scrollTo
 $('#searchTab').onclick = () => { if (S.tab !== 'libreria') setTab('libreria'); $('#q').focus({ preventScroll: true }); $('#q').scrollIntoView({ block: 'center', behavior: RM.matches ? 'auto' : 'smooth' }); };
 
 function renderAll() {
-  $('#meBtn').innerHTML = face(S.me, 34);
-  $('#meBtn').setAttribute('aria-label', S.me ? `Sei ${S.me}: cambia persona` : 'Chi sei?');
   ({ io: renderIo, libreria: renderLib, prestiti: renderLoans, famiglia: renderFamily })[S.tab]();
   const big = $('.view.on .large');
   largeObs?.disconnect();
@@ -354,12 +353,11 @@ function openChooser(then) {
   openModal({ title: 'Chi sei?', left: { label: 'Chiudi', fn: closeModal }, body: `<p class="lead">Serve per sapere chi prende, presta o legge un libro. Resta ricordato su questo dispositivo.</p>${chooserHTML()}` });
   bindChooser(modalBody(), (n) => { closeModal(); renderAll(); refreshDetail(); toast(`Ciao, ${n}`); then?.(n); });
 }
-$('#meBtn').onclick = () => openChooser();
 
 function renderIo() {
   const v = $('#v-io');
   if (!S.me) {
-    v.innerHTML = `<h1 class="large">Io</h1><p class="sub">Chi sei? Scegli la tua faccia per vedere i tuoi libri.</p>${notice()}${chooserHTML()}`;
+    v.innerHTML = `<h1 class="large">I miei libri</h1><p class="sub">Chi sei? Scegli la tua faccia per vedere i tuoi libri.</p>${notice()}${chooserHTML()}`;
     return bindChooser(v, () => renderAll());
   }
   const held = S.books.filter((b) => b.heldBy === S.me);
@@ -367,8 +365,7 @@ function renderIo() {
   const read = S.books.filter((b) => b.readBy.includes(S.me));
   const recent = S.books.filter((b) => b.added).sort((a, b) => b.added.localeCompare(a.added)).slice(0, 18);
   const series = seriesAll().filter((s) => s.list.length > 1);
-  v.innerHTML = `<h1 class="large">Io</h1>
-    <div class="hello">${face(S.me, 60)}<div><b>${greeting()}, ${esc(S.me)}</b><p>${held.length ? `Hai ${plural(held.length, 'libro', 'libri')} fuori dallo scaffale.` : 'Non hai libri fuori dallo scaffale.'}</p></div></div>${notice()}
+  v.innerHTML = `<div class="lt"><h1 class="large">I miei libri</h1><button type="button" class="ib me" id="meFace" aria-label="Sei ${esc(S.me)}: cambia persona">${face(S.me, 44)}</button></div>${notice()}
     <div class="stats">
       <button type="button" class="stat" data-go="s-held"><b>${held.length}</b><span>Con te</span></button>
       <button type="button" class="stat" data-go="s-lent"><b>${lent.length}</b><span>Hai prestato</span></button>
@@ -380,6 +377,7 @@ function renderIo() {
     ${!held.length && !lent.length && !read.length ? '<p class="hint">Qui compariranno i libri che hai in mano, quelli che hai prestato e quelli che hai letto: apri un libro dalla Libreria per segnarlo.</p>' : ''}
     ${stripHTML('s-recent', 'Aggiunti di recente', recent, (b) => (b.added ? fmtDay(b.added) : ''))}
     ${series.length ? `<section class="shelf-s"><div class="shelf-h"><h2>Serie</h2></div><div class="strip">${series.map((s) => `<button type="button" class="cell" data-series="${esc(s.name)}"><span class="cbox">${coverHTML(s.list[0])}</span><span class="ct">${esc(s.name)}</span><span class="ca">${plural(s.list.length, 'volume', 'volumi')}</span></button>`).join('')}</div></section>` : ''}`;
+  $('#meFace').onclick = () => openChooser();
   $$('.stat', v).forEach((s) => (s.onclick = () => $('#' + s.dataset.go)?.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' })));
   $$('[data-series]', v).forEach((s) => (s.onclick = () => openSeries(s.dataset.series)));
 }
@@ -482,7 +480,7 @@ function openMember(m) {
   const sec = (t, rows) => (rows.length ? `<p class="gh">${t}</p><div class="group">${rows.join('')}</div>` : '');
   openModal({
     title: m, left: { label: 'Chiudi', fn: closeModal },
-    body: `<div class="hello col">${face(m, 84)}<b>${esc(m)}</b><p>${held.length} con sé · ${lent.length} prestati · ${read.length} letti</p></div>
+    body: `<div class="hello">${face(m, 84)}<b>${esc(m)}</b><p>${held.length} con sé · ${lent.length} prestati · ${read.length} letti</p></div>
       ${sec('Ha con sé', held.map((b) => rowHTML(b)))}
       ${sec('Ha prestato', lent.map((l) => rowHTML(bookOfLoan(l), `a ${l.borrowedBy} · dal ${fmtDay(l.date)}`, { loan: l.id })))}
       ${sec('Ha letto', read.map((b) => rowHTML(b)))}

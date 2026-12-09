@@ -49,11 +49,6 @@ export function daysSince(iso) {
   return d ? Math.floor((dayOf(todayISO()) - d) / 864e5) : 0;
 }
 
-export function greeting() {
-  const h = new Date().getHours();
-  return h < 13 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera';
-}
-
 /* ---------- icons, drawn on a 24-unit grid in the spirit of SF Symbols ---------- */
 const svg = (d, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const ICON = {
