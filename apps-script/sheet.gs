@@ -87,7 +87,7 @@ function setupDropdowns_(ss) {
   }
   const shelves = SHELVES.concat(inSheet.sort());
   const rules = {
-    Books: { library: list(shelves), language: list(LANGUAGE_VALUES), heldby: list(FAMILY_MEMBERS), subjects: list(SUBJECTS), added: date(), scannedtime: date() },
+    Books: { library: list(shelves), language: list(LANGUAGE_VALUES), heldby: list(FAMILY_MEMBERS), subjects: list(SUBJECTS), format: list(FORMATS), added: date(), scannedtime: date() },
     Loans: { library: list(shelves), lentbyfamilymember: list(FAMILY_MEMBERS), lentby: list(FAMILY_MEMBERS), datelent: date(), expectedreturn: date(), datereturned: date() },
     ReadLog: { reader: list(FAMILY_MEMBERS), finished: date() },
     ToRead: { reader: list(FAMILY_MEMBERS), added: date() },
@@ -435,15 +435,18 @@ function tidyTitles_(ss) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// IMPORTING READS FROM OTHER APPS
+// IMPORTING READS (AND DIGITAL BOOKS) FROM OTHER APPS
 // ─────────────────────────────────────────────────────────────────────────
 // Goodreads, Bookshelf & co. export CSVs; matching them to the library's
 // books is done once, by hand or with Claude, into imports/letture.json in
-// the app's repository (published with the app):
-//   [{ id: 'B0318', reader: 'Tommi', list: 'read', date: '2024-12-14', note: 'Goodreads' },
-//    { id: 'B0784', reader: 'Tommi', list: 'toread' }, ...]
-// list 'read' goes to ReadLog (date = when finished, may be empty), 'toread'
-// to ToRead. A pair already there is skipped, so running it twice is safe.
+// the app's repository (published with the app). Each item is one of:
+//   { id: 'B0318', reader: 'Tommi', list: 'read', date: '2024-12-14' }   a read (date may be '')
+//   { id: 'B0784', reader: 'Tommi', list: 'toread' }                     on their Da leggere
+//   { id: 'B0691', format: 'Kindle' }                                    we also own it on Kindle
+//   { book: { title, author, isbn, year, publisher, language }, format: 'Kindle',
+//     reader: 'Tommi', list: 'read' | 'toread' | 'own', date }            a digital book not in the
+//                                                                          catalogue: added (once), then read/toread
+// Whatever is already there is skipped, so running it twice is safe.
 
 /** Menu 📚 Libreria → Importa letture. Shows what it would add, then adds it. */
 function importReadings() {
@@ -460,51 +463,104 @@ function importReadings() {
   }
   const ss = SpreadsheetApp.getActive();
   const plan = importPlan_(ss, items);
-  if (!plan.add.length) {
-    ui.alert('Importa letture', 'Niente da aggiungere: ' + plan.already + ' già presenti' + (plan.unknown.length ? ', ' + plan.unknown.length + ' BookID non trovati (' + plan.unknown.join(', ') + ')' : '') + '.', ui.ButtonSet.OK);
+  const reads = plan.add.filter((x) => x.list === 'read').length, wants = plan.add.filter((x) => x.list === 'toread').length;
+  const skipped = (plan.already ? '\n' + plan.already + ' già presenti, saltati.' : '') + (plan.unknown.length ? '\nBookID non trovati, saltati: ' + plan.unknown.join(', ') : '');
+  if (!reads && !wants && !plan.newBooks.length && !plan.formats.length) {
+    ui.alert('Importa letture', 'Niente da aggiungere.' + skipped, ui.ButtonSet.OK);
     return;
   }
-  const reads = plan.add.filter((x) => x.list === 'read'), wants = plan.add.filter((x) => x.list === 'toread');
   const who = Array.from(new Set(plan.add.map((x) => x.reader))).join(', ');
-  const msg = 'Per ' + who + ':\n• ' + reads.length + ' letture in ReadLog\n• ' + wants.length + ' libri in Da leggere (ToRead)\n' +
-    (plan.already ? '\n' + plan.already + ' già presenti, saltati.' : '') +
-    (plan.unknown.length ? '\nBookID non trovati, saltati: ' + plan.unknown.join(', ') : '') + '\n\nAggiungo?';
+  const msg = (who ? 'Per ' + who + ':\n' : '') + '• ' + reads + ' letture in ReadLog\n• ' + wants + ' libri in Da leggere (ToRead)\n' +
+    '• ' + plan.newBooks.length + ' libri digitali nuovi' + (plan.newBooks.length ? ' (' + plan.newBooks.map((n) => n.book.title).slice(0, 12).join('; ') + (plan.newBooks.length > 12 ? '…' : '') + ')' : '') + '\n' +
+    '• ' + plan.formats.length + ' libri di casa che abbiamo anche in digitale\n' + skipped + '\n\nAggiungo?';
   if (ui.alert('Importa letture', msg, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
   const r = importReadings_(ss, plan);
-  ss.toast(r.reads + ' letture e ' + r.toRead + ' Da leggere aggiunti', 'Libreria', 6);
+  ss.toast(r.reads + ' letture, ' + r.toRead + ' Da leggere, ' + r.books + ' libri digitali aggiunti', 'Libreria', 6);
 }
 
-// What would be added: { add: [items], already: n, unknown: [BookIDs] }.
+const importKey_ = (b) => isbnKey_(b.isbn) || ('t:' + String(tidyTitle_(b.title || '')).toLowerCase().trim() + '|' + String(b.author || '').toLowerCase().trim()); // api.gs
+
+/**
+ * What would change: { add: [{ id | ref, reader, list, date }], newBooks: [{ ref, book, format }],
+ * formats: [{ id, format }], already: n, unknown: [BookIDs] }. `ref` points at a newBooks entry.
+ */
 function importPlan_(ss, items) {
   const t = _booksTable_(ss); // api.gs
-  const idC = t.col('bookid');
-  const ids = new Set(idC >= 0 ? t.values.slice(1).map((r) => String(r[idC] || '').trim()) : []);
+  const C = { id: t.col('bookid'), title: t.col('title'), author: t.col('author'), isbn: t.col('isbn'), format: t.col('format') };
+  const rowOf = {}, byKey = {};
+  for (let i = 1; i < t.values.length; i++) {
+    const r = t.values[i], id = C.id >= 0 ? String(r[C.id] || '').trim() : '';
+    if (!id) continue;
+    rowOf[id] = r;
+    const book = { title: C.title >= 0 ? r[C.title] : '', author: C.author >= 0 ? r[C.author] : '', isbn: C.isbn >= 0 ? r[C.isbn] : '' };
+    byKey[importKey_(book)] = id;
+    if (isbnKey_(book.isbn)) byKey[importKey_({ title: book.title, author: book.author })] = id;
+  }
   const have = { read: readsByBook_(ss), toread: toReadByBook_(ss) };
-  const seen = new Set(), add = [], unknown = [];
+  const seen = new Set(), add = [], unknown = [], newBooks = [], formats = [];
+  const newByKey = {};
   let already = 0;
   (items || []).forEach((x) => {
-    const id = String(x.id || '').trim(), reader = String(x.reader || '').trim(), list = x.list === 'toread' ? 'toread' : 'read';
-    if (!id || !reader) return;
-    if (!ids.has(id)) { if (unknown.indexOf(id) < 0) unknown.push(id); return; }
-    const key = list + '|' + id + '|' + reader;
+    let id = String(x.id || '').trim(), ref = null;
+    const format = joinShelves_(normalizeFormats_(x.format || '')); // api.gs
+    if (!id && x.book && x.book.title) {
+      const k = importKey_(x.book), k2 = importKey_({ title: x.book.title, author: x.book.author });
+      id = byKey[k] || byKey[k2] || '';
+      if (!id) {
+        ref = newByKey[k];
+        if (!ref) { ref = 'new' + newBooks.length; newByKey[k] = ref; newBooks.push({ ref, book: x.book, format }); }
+      }
+    }
+    if (id && !rowOf[id]) { if (unknown.indexOf(id) < 0) unknown.push(id); return; }
+    if (id && format) {
+      const own = normalizeFormats_(C.format >= 0 ? rowOf[id][C.format] : '');
+      const missing = normalizeFormats_(format).filter((f) => own.indexOf(f) < 0);
+      if (missing.length && !formats.some((f) => f.id === id)) formats.push({ id, format: joinShelves_(normalizeFormats_(own.concat(missing))) });
+    }
+    const reader = String(x.reader || '').trim(), list = x.list === 'toread' ? 'toread' : x.list === 'read' ? 'read' : '';
+    if (!reader || !list) return;
+    const target = id || ref, key = list + '|' + target + '|' + reader;
     if (seen.has(key)) return;
     seen.add(key);
-    // Already read: no need for it on the Da leggere list either.
-    if ((have[list][id] && reader in have[list][id]) || (list === 'toread' && have.read[id] && reader in have.read[id])) { already++; return; }
-    add.push({ id, reader, list, date: String(x.date || '') });
+    // Already there; and a book they've read needs no place on their Da leggere.
+    if (id && ((have[list][id] && reader in have[list][id]) || (list === 'toread' && have.read[id] && reader in have.read[id]))) { already++; return; }
+    add.push(id ? { id, reader, list, date: String(x.date || '') } : { ref, reader, list, date: String(x.date || '') });
   });
   // Read in this same import: not on the Da leggere list.
-  const readNow = new Set(add.filter((x) => x.list === 'read').map((x) => x.id + '|' + x.reader));
-  return { add: add.filter((x) => x.list === 'read' || !readNow.has(x.id + '|' + x.reader)), already, unknown };
+  const readNow = new Set(add.filter((x) => x.list === 'read').map((x) => (x.id || x.ref) + '|' + x.reader));
+  return { add: add.filter((x) => x.list === 'read' || !readNow.has((x.id || x.ref) + '|' + x.reader)), newBooks, formats, already, unknown };
 }
 
 function importReadings_(ss, plan) {
-  return withLock_(() => {
-    const out = { reads: 0, toRead: 0 };
-    plan.add.forEach((x) => {
-      if (x.list === 'read') { _appendToLog_(_readLog_(ss, true), x.id, x.reader, x.date); out.reads++; }
-      else { _appendToLog_(_personLog_(ss, 'ToRead', true), x.id, x.reader, x.date || new Date()); out.toRead++; }
+  const ids = {};
+  const out = { reads: 0, toRead: 0, books: 0 };
+  // New digital books first (with their cover), outside the lock: the search takes a while.
+  const covers = plan.newBooks.map((n) => { try { return findCoverForBook_(n.book) || ''; } catch (e) { return ''; } }); // covers.gs
+  withLock_(() => {
+    plan.newBooks.forEach((n, k) => {
+      const b = n.book;
+      const row = _appendBooksRow_(ss, { // api.gs
+        title: b.title, author: b.author, isbn: b.isbn, publisher: b.publisher, year: _yearValue_(b.year),
+        language: b.language || 'Italian', coverurl: covers[k], format: n.format || 'eBook', added: new Date(),
+      });
+      const t = _booksTable_(ss);
+      ids[n.ref] = String(t.values[row - 1][t.col('bookid')] || '').trim();
+      out.books++;
     });
-    return out;
+    if (plan.formats.length) {
+      const t = _booksTable_(ss);
+      _ensureColumn_(t, 'Format');
+      const fc = t.col('format'), idC = t.col('bookid');
+      plan.formats.forEach((f) => {
+        for (let i = 1; i < t.values.length; i++) if (String(t.values[i][idC] || '').trim() === f.id) { t.sheet.getRange(i + 1, fc + 1).setValue(f.format); break; }
+      });
+    }
+    plan.add.forEach((x) => {
+      const id = x.id || ids[x.ref];
+      if (!id) return;
+      if (x.list === 'read') { _appendToLog_(_readLog_(ss, true), id, x.reader, x.date); out.reads++; }
+      else { _appendToLog_(_personLog_(ss, 'ToRead', true), id, x.reader, x.date || new Date()); out.toRead++; }
+    });
   }, 30000);
+  return out;
 }
