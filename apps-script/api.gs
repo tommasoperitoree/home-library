@@ -257,6 +257,9 @@ function _findBookIndex_(t, payload) {
   const id = String(payload.id || '').trim(), idC = t.col('bookid');
   if (id && idC >= 0) {
     for (let i = 1; i < t.values.length; i++) if (String(t.values[i][idC] || '').trim() === id) return i;
+    // A BookID nobody has any more: that book was deleted. Never fall back to
+    // the title, which would act on another copy.
+    return -1;
   }
   const title = String(payload.title || '').trim();
   const titleC = t.col('title');
@@ -291,19 +294,38 @@ function _bookResponse_(ss, rowNum, extra) {
 // BOOK IDS
 // ─────────────────────────────────────────────────────────────────────────
 
+// BookIDs are never reused, even after the book with the highest one is
+// deleted: the highest number ever given is kept in BOOKID_MAX, and the
+// first time (no property yet) Loans and ReadLog count too, since they may
+// still point at a deleted book.
 function _maxBookNumber_(t) {
-  const c = t.col('bookid');
-  let max = 0;
-  if (c >= 0) for (let i = 1; i < t.values.length; i++) {
-    const m = String(t.values[i][c] || '').match(/^B(\d+)$/);
-    if (m) max = Math.max(max, Number(m[1]));
+  const props = PropertiesService.getScriptProperties();
+  let max = Number(props.getProperty('BOOKID_MAX') || 0);
+  const scan = (values, c) => {
+    if (c >= 0) for (let i = 1; i < values.length; i++) {
+      const m = String(values[i][c] || '').match(/^B(\d+)$/);
+      if (m) max = Math.max(max, Number(m[1]));
+    }
+  };
+  scan(t.values, t.col('bookid'));
+  if (!props.getProperty('BOOKID_MAX')) {
+    ['Loans', 'ReadLog'].forEach((name) => {
+      const sh = t.sheet.getParent ? t.sheet.getParent().getSheetByName(name) : null;
+      if (sh) { const v = sh.getDataRange().getValues(); scan(v, v[0].map(normalizeHeaderKey).indexOf('bookid')); }
+    });
   }
   return max;
+}
+// The next BookID, remembered at once. Caller holds the script lock.
+function _nextBookId_(t) {
+  const n = _maxBookNumber_(t) + 1;
+  PropertiesService.getScriptProperties().setProperty('BOOKID_MAX', String(n));
+  return _bookIdOf_(n);
 }
 const _bookIdOf_ = (n) => 'B' + String(n).padStart(4, '0');
 
 // Gives a BookID to every Books row with a title or an ISBN that has none.
-// Returns how many. Called by the triggers and by prepareSheet.
+// Returns how many. Called by the triggers and by prepareSheet, holding the script lock.
 function assignMissingBookIds_(ss) {
   const t = _booksTable_(ss);
   const c = t.col('bookid');
@@ -315,7 +337,10 @@ function assignMissingBookIds_(ss) {
     n++;
     return [_bookIdOf_(++next)];
   });
-  if (n) t.sheet.getRange(2, c + 1, ids.length, 1).setValues(ids);
+  if (n) {
+    t.sheet.getRange(2, c + 1, ids.length, 1).setValues(ids);
+    PropertiesService.getScriptProperties().setProperty('BOOKID_MAX', String(next));
+  }
   return n;
 }
 
@@ -325,7 +350,7 @@ function _ensureBookId_(t, i) {
   if (c < 0) return '';
   const id = String(t.values[i][c] || '').trim();
   if (id) return id;
-  const nid = _bookIdOf_(_maxBookNumber_(t) + 1);
+  const nid = _nextBookId_(t);
   t.sheet.getRange(i + 1, c + 1).setValue(nid);
   t.values[i][c] = nid;
   return nid;
@@ -538,7 +563,16 @@ function handleSetRead(ss, p) {
     const t = _booksTable_(ss);
     const i = _needBookIndex_(t, p);
     const id = _ensureBookId_(t, i);
-    if (!id) return jsonResponse({ error: 'Books sheet missing BookID column: run prepareSheet' });
+    const rbC = t.col('readby');
+    if (!id) {
+      // Before prepareSheet: no BookID column, ReadBy holds the names (no dates).
+      if (rbC < 0) return jsonResponse({ error: 'Books sheet missing BookID and ReadBy columns' });
+      const names = parseReadBy_(t.values[i][rbC]).filter((n) => n !== member);
+      if (p.read !== false) names.push(member);
+      t.sheet.getRange(i + 1, rbC + 1).setValue(formatReadBy_(names));
+      const old = _bookAt_(ss, i + 1);
+      return jsonResponse({ ok: true, row: i + 1, book: old, readBy: old.rb || [] });
+    }
     _deleteReads_(ss, id, member);
     if (p.read !== false) {
       const log = _readLog_(ss, true);
@@ -550,7 +584,6 @@ function handleSetRead(ss, p) {
       log.sheet.appendRow(row);
     }
     // A name left in the old ReadBy column would bring the book back as read.
-    const rbC = t.col('readby');
     if (rbC >= 0 && p.read === false) t.sheet.getRange(i + 1, rbC + 1).setValue(formatReadBy_(parseReadBy_(t.values[i][rbC]).filter((n) => n !== member)));
     const book = _bookAt_(ss, i + 1);
     return jsonResponse({ ok: true, row: i + 1, book, readBy: book.rb || [] });
@@ -859,7 +892,7 @@ function _appendBooksRow_(ss, fields) {
   if ('added' in fields && t.header.indexOf('added') < 0) fields.scannedtime = fields.added;
   if ('scannedtime' in fields && t.header.indexOf('scannedtime') < 0) fields.added = fields.scannedtime;
   delete fields.bookid;
-  if (t.col('bookid') >= 0) fields.bookid = _bookIdOf_(_maxBookNumber_(t) + 1);
+  if (t.col('bookid') >= 0) fields.bookid = _nextBookId_(t);
   const row = new Array(t.header.length).fill('');
   for (const key in fields) {
     const i = t.header.indexOf(key);

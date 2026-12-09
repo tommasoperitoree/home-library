@@ -59,7 +59,15 @@ function prepareSheet() {
       'Si può tornare indietro da File → Cronologia versioni. Continuare?', ui.ButtonSet.OK_CANCEL);
     if (ok !== ui.Button.OK) return;
   }
-  const done = withLock_(() => prepareSheet_(SpreadsheetApp.openById(SPREADSHEET_ID)), 30000);
+  // The document lock keeps the triggers out while columns move; the script lock, the app's writes.
+  const guard = LockService.getDocumentLock();
+  if (guard) guard.waitLock(120000);
+  let done;
+  try {
+    done = withLock_(() => prepareSheet_(SpreadsheetApp.openById(SPREADSHEET_ID)), 30000);
+  } finally {
+    if (guard) guard.releaseLock();
+  }
   Logger.log(done.join('\n'));
   if (ui) ui.alert('Fatto', done.length ? done.join('\n') : 'Il foglio era già pronto.', ui.ButtonSet.OK);
 }

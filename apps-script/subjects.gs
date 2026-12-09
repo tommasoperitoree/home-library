@@ -47,8 +47,11 @@ function deweySubjects_(raw) {
     else if (n % 10 === 9) form = Number(dec[0]);
     out.push({ 1: 'Poesia', 2: 'Teatro', 3: 'Narrativa' }[form] || 'Letteratura');
   } else out.push(n >= 920 && n < 930 ? 'Biografie' : n >= 910 && n < 920 ? 'Geografia e viaggi' : 'Storia');
-  // "092" is Dewey's standard subdivision for persons: biographies of a saint, a soldier…
-  if (n >= 100 && /092/.test(dec) && out.indexOf('Biografie') < 0) out.push('Biografie');
+  // "092" is Dewey's standard subdivision for persons: biographies of a saint,
+  // a soldier… In 900-999 a decimal starting "09" is a period instead (945.092
+  // is Italy from 1945), so there it counts only further along (940.54217092).
+  const persons = n >= 900 ? /^\d+092/.test(dec) && !/^09/.test(dec) : /092/.test(dec);
+  if (n >= 100 && persons && out.indexOf('Biografie') < 0) out.push('Biografie');
   return out;
 }
 
