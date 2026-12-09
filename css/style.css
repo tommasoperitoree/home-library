@@ -489,6 +489,7 @@ h3.yr small { font: 400 13px var(--sys); color: var(--label2); }
 .rstate button[aria-pressed="true"] { background: var(--tint); color: var(--on-tint); }
 .rstate button:active { transform: scale(.97); }
 .rnote { margin: -8px 4px 18px; }
+.linkbtn { padding: 0; border: 0; background: none; color: var(--tint); font: inherit; cursor: pointer; }
 @media (max-width: 420px) { .year { grid-template-columns: 1fr; } .year-n { grid-row: auto; display: flex; align-items: baseline; gap: 10px; } .year-n span { max-width: none; } }
 
 @media (prefers-contrast: more) {

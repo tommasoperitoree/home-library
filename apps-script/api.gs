@@ -21,9 +21,10 @@
 //   Loans     LoanID, BookID, Book Title, Library, Lent By (family member),
 //             Borrowed By (external), Date Lent, Expected Return,
 //             Date Returned, Notes
-//   ReadLog   BookID, Reader, Finished — one row each time someone finishes a book
+//   ReadLog   BookID, Reader, Started, Finished — one row per reading: Started
+//             and no Finished while it's being read, Finished alone for old
+//             reads with no known start
 //   ToRead    BookID, Reader, Added — each person's "Da leggere" list
-//   Reading   BookID, Reader, Started — what each person is reading now
 //   ToReview  scanned ISBNs no catalogue knows, until someone fills in the title
 // BookID ("B0001") never changes and is never reused: loans and reads point
 // at it. Every row added by the app or the scripts gets one; rows typed by
@@ -328,7 +329,7 @@ function _maxBookNumber_(t) {
   };
   scan(t.values, t.col('bookid'));
   if (!props.getProperty('BOOKID_MAX')) {
-    ['Loans', 'ReadLog', 'ToRead', 'Reading'].forEach((name) => {
+    ['Loans', 'ReadLog', 'ToRead'].forEach((name) => {
       const sh = t.sheet.getParent ? t.sheet.getParent().getSheetByName(name) : null;
       if (sh) { const v = sh.getDataRange().getValues(); scan(v, v[0].map(normalizeHeaderKey).indexOf('bookid')); }
     });
@@ -475,7 +476,7 @@ function handleDeleteBook(ss, p) {
     const onLoan = loans.some((l) => (l.bookId ? l.bookId === id : l.book === title && !others));
     if (onLoan) return jsonResponse({ error: 'Il libro è in prestito: segna prima la restituzione' });
     t.sheet.deleteRow(i + 1);
-    if (id) { _deleteReads_(ss, id, null); _deleteToRead_(ss, id, null); _deleteReading_(ss, id, null); }
+    if (id) { _deleteReads_(ss, id, null); _deleteToRead_(ss, id, null); }
     return jsonResponse({ ok: true, deletedRow: i + 1 });
   });
 }
@@ -568,70 +569,112 @@ function formatReadBy_(names) {
   return unique.join(', ');
 }
 
-// ReadLog, ToRead and Reading have the same shape: BookID | Reader | a date
-// (Finished, Added, Started). `c.finished` is that date column in all three.
-const PERSON_LOGS = { ReadLog: 'Finished', ToRead: 'Added', Reading: 'Started' };
+// ReadLog and ToRead: BookID | Reader | a date (Finished, Added); `c.finished`
+// is that date column in both. ReadLog may also have Started: a row with
+// Started and no Finished is a book being read now; Finished alone is an old
+// read with no known start. New ReadLogs get BookID | Reader | Started | Finished.
+const PERSON_LOGS = { ReadLog: 'Finished', ToRead: 'Added' };
 function _personLog_(ss, name, create) {
   let sheet = ss.getSheetByName(name);
   if (!sheet && create) {
     sheet = ss.insertSheet(name);
-    sheet.getRange(1, 1, 1, 3).setValues([['BookID', 'Reader', PERSON_LOGS[name]]]);
+    const head = name === 'ReadLog' ? ['BookID', 'Reader', 'Started', 'Finished'] : ['BookID', 'Reader', PERSON_LOGS[name]];
+    sheet.getRange(1, 1, 1, head.length).setValues([head]);
     sheet.setFrozenRows(1);
   }
   if (!sheet) return null;
   const values = sheet.getDataRange().getValues();
   const header = values[0].map(normalizeHeaderKey);
-  return { sheet, values, c: { id: header.indexOf('bookid'), reader: header.indexOf('reader'), finished: header.indexOf(normalizeHeaderKey(PERSON_LOGS[name])) } };
+  return { sheet, values, c: { id: header.indexOf('bookid'), reader: header.indexOf('reader'), finished: header.indexOf(normalizeHeaderKey(PERSON_LOGS[name])), started: header.indexOf('started') } };
 }
 const _readLog_ = (ss, create) => _personLog_(ss, 'ReadLog', create);
+// The ReadLog with a Started column (added at the end of an older one).
+function _readLogWithStart_(ss) {
+  let log = _readLog_(ss, true);
+  if (log.c.started < 0) {
+    log.sheet.getRange(1, log.values[0].length + 1).setValue('Started');
+    log = _readLog_(ss, false);
+  }
+  return log;
+}
+const _has_ = (v) => isDate_(v) || String(v === null || v === undefined ? '' : v).trim() !== '';
+const _isOpen_ = (log, row) => log.c.started >= 0 && _has_(row[log.c.started]) && !(log.c.finished >= 0 && _has_(row[log.c.finished]));
 
-// { BookID: { reader: 'yyyy-mm-dd' or '' } }, the latest date when there are two.
-function _byBook_(log) {
+// { BookID: { reader: 'yyyy-mm-dd' or '' } }, the latest date when there are
+// two. `col` is the date column; `keep(row)` picks the rows (all by default).
+function _byBook_(log, col, keep) {
   const out = {};
   if (!log || log.c.id < 0 || log.c.reader < 0) return out;
   const tz = Session.getScriptTimeZone();
+  const c = log.c[col || 'finished'];
   for (let r = 1; r < log.values.length; r++) {
-    const id = String(log.values[r][log.c.id] || '').trim();
-    const who = String(log.values[r][log.c.reader] || '').trim();
-    if (!id || !who) continue;
-    const f = log.c.finished >= 0 ? log.values[r][log.c.finished] : '';
+    const row = log.values[r];
+    const id = String(row[log.c.id] || '').trim();
+    const who = String(row[log.c.reader] || '').trim();
+    if (!id || !who || (keep && !keep(row))) continue;
+    const f = c >= 0 ? row[c] : '';
     const d = isDate_(f) ? Utilities.formatDate(f, tz, 'yyyy-MM-dd') : '';
     const m = (out[id] = out[id] || {});
     if (!(who in m) || d > m[who]) m[who] = d;
   }
   return out;
 }
-/** Who read what: { BookID: { reader: 'yyyy-mm-dd' finished, or '' } }. */
-const readsByBook_ = (ss) => _byBook_(_readLog_(ss, false));
+/** Who read what: { BookID: { reader: 'yyyy-mm-dd' finished, or '' } }. Rows still open don't count. */
+const readsByBook_ = (ss) => { const log = _readLog_(ss, false); return _byBook_(log, 'finished', (row) => !_isOpen_(log, row)); };
 /** Each person's Da leggere: { BookID: { reader: 'yyyy-mm-dd' added, or '' } }. */
 const toReadByBook_ = (ss) => _byBook_(_personLog_(ss, 'ToRead', false));
-/** What each person is reading now: { BookID: { reader: 'yyyy-mm-dd' started, or '' } }. */
-const readingByBook_ = (ss) => _byBook_(_personLog_(ss, 'Reading', false));
+/** What each person is reading now (ReadLog rows with Started, no Finished): { BookID: { reader: 'yyyy-mm-dd' } }. */
+const readingByBook_ = (ss) => { const log = _readLog_(ss, false); return _byBook_(log, 'started', (row) => _isOpen_(log, row)); };
 
-// Deletes a log's rows of a book (of one reader, or all with reader null).
-function _deleteFromLog_(log, id, reader) {
+// Deletes a log's rows of a book (of one reader, or all with reader null);
+// `keep(row)`, if given, spares the rows it says yes to.
+function _deleteFromLog_(log, id, reader, keep) {
   if (!log || log.c.id < 0) return;
   for (let r = log.values.length - 1; r >= 1; r--) {
     if (String(log.values[r][log.c.id] || '').trim() !== id) continue;
     if (reader !== null && String(log.values[r][log.c.reader] || '').trim() !== reader) continue;
+    if (keep && keep(log.values[r])) continue;
     log.sheet.deleteRow(r + 1);
   }
 }
+/** All of a book's ReadLog rows (reads and reading now). */
 const _deleteReads_ = (ss, id, reader) => _deleteFromLog_(_readLog_(ss, false), id, reader);
+/** Its finished reads only: "Letto" undone, while a re-read in progress stays. */
+const _deleteFinished_ = (ss, id, reader) => { const log = _readLog_(ss, false); _deleteFromLog_(log, id, reader, (row) => _isOpen_(log, row)); };
+/** Its reading-now row only: "Sto leggendo" undone, the past reads stay. */
+const _deleteOpen_ = (ss, id, reader) => { const log = _readLog_(ss, false); _deleteFromLog_(log, id, reader, (row) => !_isOpen_(log, row)); };
 const _deleteToRead_ = (ss, id, reader) => _deleteFromLog_(_personLog_(ss, 'ToRead', false), id, reader);
-const _deleteReading_ = (ss, id, reader) => _deleteFromLog_(_personLog_(ss, 'Reading', false), id, reader);
 
-// Appends BookID | Reader | date ('yyyy-mm-dd', '' for none, or a Date).
-function _appendToLog_(log, id, reader, date) {
+const _asDate_ = (date) => {
+  if (date instanceof Date) return date;
   const m = String(date || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12) : '';
+};
+const _dayParam_ = (v) => (/^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? v : new Date());
+
+// Appends BookID | Reader | date ('yyyy-mm-dd', '' for none, or a Date) in
+// the `col` date column (Finished/Added by default, or 'started').
+function _appendToLog_(log, id, reader, date, col) {
   const row = new Array(log.values[0].length).fill('');
   row[log.c.id] = id;
   row[log.c.reader] = reader;
-  if (log.c.finished >= 0) row[log.c.finished] = date instanceof Date ? date : m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12) : '';
+  const c = log.c[col || 'finished'];
+  if (c >= 0) row[c] = _asDate_(date);
   log.sheet.appendRow(row);
+}
+// The member's open row for the book (Started, no Finished), or -1.
+function _openRow_(log, id, reader) {
+  for (let r = log.values.length - 1; r >= 1; r--) {
+    const row = log.values[r];
+    if (String(row[log.c.id] || '').trim() === id && String(row[log.c.reader] || '').trim() === reader && _isOpen_(log, row)) return r;
+  }
+  return -1;
 }
 
 // { id/row/title, member, read (default true), date: 'yyyy-mm-dd' (default today) }
+// Finishing a book being read closes its ReadLog row (Started stays);
+// otherwise a row with Finished only is added. Earlier reads are kept, so a
+// re-read is a second row. read:false removes the finished reads.
 function handleSetRead(ss, p) {
   const member = String(p.member || '').trim();
   if (!member) return jsonResponse({ error: 'member is required' });
@@ -649,12 +692,13 @@ function handleSetRead(ss, p) {
       const old = _bookAt_(ss, i + 1);
       return jsonResponse({ ok: true, row: i + 1, book: old, readBy: old.rb || [] });
     }
-    _deleteReads_(ss, id, member);
     if (p.read !== false) {
-      _appendToLog_(_readLog_(ss, true), id, member, /^\d{4}-\d{2}-\d{2}/.test(String(p.date || '')) ? p.date : new Date());
+      const log = _readLog_(ss, true);
+      const open = _openRow_(log, id, member);
+      if (open > 0) log.sheet.getRange(open + 1, log.c.finished + 1).setValue(_asDate_(_dayParam_(p.date)));
+      else _appendToLog_(log, id, member, _dayParam_(p.date));
       _deleteToRead_(ss, id, member); // finished: off their Da leggere
-      _deleteReading_(ss, id, member); // and no longer reading it
-    }
+    } else _deleteFinished_(ss, id, member);
     // A name left in the old ReadBy column would bring the book back as read.
     if (rbC >= 0 && p.read === false) t.sheet.getRange(i + 1, rbC + 1).setValue(formatReadBy_(parseReadBy_(t.values[i][rbC]).filter((n) => n !== member)));
     const book = _bookAt_(ss, i + 1);
@@ -679,7 +723,9 @@ function handleSetToRead(ss, p) {
 }
 
 // { id/row/title, member, on (default true), date: 'yyyy-mm-dd' (default today) }:
-// the member starts (or stops) reading the book. Starting takes it off their Da leggere.
+// the member starts reading the book (a ReadLog row with Started and no
+// Finished), moves the start to another day if already reading it, or stops
+// (on: false: that row goes). Starting takes it off their Da leggere.
 function handleSetReading(ss, p) {
   const member = String(p.member || '').trim();
   if (!member) return jsonResponse({ error: 'member is required' });
@@ -688,9 +734,12 @@ function handleSetReading(ss, p) {
     const i = _needBookIndex_(t, p);
     const id = _ensureBookId_(t, i);
     if (!id) return jsonResponse({ error: 'Prepara il foglio per l\'app prima (serve la colonna BookID)' });
-    _deleteReading_(ss, id, member);
-    if (p.on !== false) {
-      _appendToLog_(_personLog_(ss, 'Reading', true), id, member, /^\d{4}-\d{2}-\d{2}/.test(String(p.date || '')) ? p.date : new Date());
+    if (p.on === false) _deleteOpen_(ss, id, member);
+    else {
+      const log = _readLogWithStart_(ss);
+      const open = _openRow_(log, id, member);
+      if (open > 0) log.sheet.getRange(open + 1, log.c.started + 1).setValue(_asDate_(_dayParam_(p.date)));
+      else _appendToLog_(log, id, member, _dayParam_(p.date), 'started');
       _deleteToRead_(ss, id, member);
     }
     return _bookResponse_(ss, i + 1);
