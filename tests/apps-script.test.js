@@ -255,11 +255,23 @@ t('scanIsbn: duplicate, then a found book with cover and subjects', () => {
   assert.equal(R2.get({ action: 'lookup', isbn: '9788845292613' }).error, 'unauthorized');
 });
 
-t('scanIsbn: not found goes to ToReview', () => {
+t('scanIsbn: not found goes to ToReview, the app lists it, typing it in clears it', () => {
   const R3 = makeRuntime({ fetch: (url) => (url.includes('opac.sbn.it') ? { code: 200, body: { briefRecords: [] } } : url.includes('openlibrary.org/api') ? { code: 200, body: {} } : { code: 404, body: '' }) });
-  const r = R3.post({ action: 'scanIsbn', token: T, isbn: '9791255022077', library: 'Libreria - scala' });
+  let r = R3.post({ action: 'scanIsbn', token: T, isbn: '9791255022077', library: 'Libreria - scala' });
   assert.equal(r.status, 'notFound');
   assert.equal(R3.sheets.ToReview.getLastRow(), 2);
+  const review = R3.get({ action: 'books' }).review;
+  assert.equal(review.length, 1);
+  assert.equal(review[0].isbn, '9791255022077');
+  assert.equal(review[0].library, 'Libreria - scala');
+  assert.equal(review[0].status, 'Manca Titolo');
+  assert.match(review[0].added, /^\d{4}-\d\d-\d\d$/);
+  r = R3.post({ action: 'addBook', token: T, title: 'Scritto a mano', isbn: '979-12-5502-207-7', shelf: 'Libreria - scala' });
+  assert.equal(r.book.t, 'Scritto a mano');
+  assert.equal(R3.get({ action: 'books' }).review.length, 0, 'the ISBN left ToReview');
+  R3.post({ action: 'scanIsbn', token: T, isbn: '9780000000002', library: '' });
+  assert.equal(R3.post({ action: 'dismissReview', token: T, isbn: '9780000000002' }).removed, 1);
+  assert.equal(R3.get({ action: 'books' }).review.length, 0);
 });
 
 t('backfill: covers and subjects, only the same book by title, resumes, then pauses', () => {

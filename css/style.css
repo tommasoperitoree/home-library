@@ -215,6 +215,8 @@ button.row.strong { font-weight: 600; }
 .brow .rt > span { font-size: 14px; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brow .rt .rs { font-size: 13px; color: var(--label3); }
 .brow .rt .note { white-space: normal; font-style: italic; }
+.brow > svg.i { width: 26px; height: 26px; flex: none; color: var(--orange); }
+.tip .rt > span { white-space: normal; }
 .brow .who { display: flex; align-items: center; gap: 6px; color: var(--label) !important; }
 .brow .who .arrow { color: var(--label3); }
 .brow + .brow::before { left: 72px; }

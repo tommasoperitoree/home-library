@@ -16,7 +16,7 @@ The family's books, on the phone, like Apple Books: every book with its cover, w
 
 **I miei libri** (the Io tab) is your own shelf: the books in your hands, those you lent, those you read this year and before, the latest arrivals in the house and the series we own. Tap your face next to the title to switch person. **Prestiti** lists every book that is out of the house, overdue ones first. **Famiglia** shows what each of us has, lent and read, plus totals and the books on each shelf.
 
-**Adding books** takes a few seconds. Pick the shelf, then hold barcodes up to the camera one after another, or photograph the back cover, type the ISBN, or read it out loud. Title, author, publisher, year and language come from SBN (the Italian union catalogue), Open Library or Google Books, and the cover from the web. A book without an ISBN is typed in by hand, and the app still finds its cover by title and author. Scanning a book we already have shows every shelf it's on, with a counter for copies.
+**Adding books** takes a few seconds. Pick the shelf, then hold barcodes up to the camera one after another, or photograph the back cover, type the ISBN, or read it out loud. Title, author, publisher, year and language come from SBN (the Italian union catalogue), Open Library or Google Books, and the cover from the web. A book without an ISBN is typed in by hand, and the app still finds its cover by title and author. Scanning a book we already have shows every shelf it's on, with a counter for copies. An ISBN no catalogue knows waits at the top of Libreria, under "libri da completare", for someone to type in its title and author.
 
 **Covers and subjects** for the books already in the sheet are filled in automatically (see [Covers](#covers) and [Subjects](#subjects)). A book with no cover anywhere gets a cloth-bound one drawn from its title and author.
 
@@ -117,7 +117,7 @@ The sheet can still be edited by hand. Columns are found by their header, so the
 - **Copies**: copies on the same shelf are one row with Copies > 1; a copy on another shelf is its own row, with its own BookID.
 - **Held By** is who has the book in hand at home; **Loans** is for books that left the house. A loan is open while **Date Returned** is empty.
 - **Subjects** holds up to three names from the list, separated by commas.
-- **ToReview** only holds scanned ISBNs no catalogue knows. Fill in the title and set ReviewStatus to "Pronto": the next run moves it to Books.
+- **ToReview** only holds scanned ISBNs no catalogue knows. The app shows them at the top of Libreria ("N libri da completare"): tap one, type title and author, and it moves to Books (or "togli dalla lista" for a wrong scan). In the sheet, filling in the title and setting ReviewStatus to "Pronto" does the same on the next run.
 
 ## The iOS Shortcut
 
