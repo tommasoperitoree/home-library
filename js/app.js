@@ -292,6 +292,10 @@ function renderLocked() {
 function renderAll() {
   if (S.locked && !api.demo) return renderLocked();
   ({ io: renderIo, libreria: renderLib, prestiti: renderLoans, famiglia: renderFamily })[S.tab]();
+  // Your face lives in the top bar, next to ⋯ +, on every tab and when scrolled.
+  const me = $('#barMe');
+  me.hidden = !S.me;
+  if (S.me) { me.innerHTML = face(S.me, 40); me.setAttribute('aria-label', `Sei ${S.me}: cambia persona`); me.onclick = () => openChooser(); }
   const big = $('.view.on .large');
   largeObs?.disconnect();
   if (big) {
@@ -340,7 +344,7 @@ function renderLib() {
         <button type="button" class="ibs" id="sortBtn" data-menu aria-label="Ordina e visualizza">${ICON.sort}</button></div>
       <div id="libNotice"></div><div id="libBody"></div>`;
     let qt;
-    $('#q').addEventListener('input', (e) => { S.q = e.target.value; $('#qClear').hidden = !S.q; clearTimeout(qt); qt = setTimeout(renderLib, 90); });
+    $('#q').addEventListener('input', (e) => { S.q = e.target.value; $('#qClear').hidden = !S.q; clearTimeout(qt); qt = setTimeout(() => S.tab === 'libreria' && renderLib(), 90); });
     $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
     $('#qClear').onclick = () => { S.q = ''; $('#q').value = ''; $('#qClear').hidden = true; renderLib(); $('#q').focus(); };
     $('#availSeg').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) { S.avail = b.dataset.v; setSeg($('#availSeg'), S.avail); renderLib(); } };
@@ -396,7 +400,8 @@ function renderLib() {
   S.firsts = new Map();
   if (S.sort !== 'recent') for (const b of list) { const L = letterOf(b); if (!S.firsts.has(L)) S.firsts.set(L, b.id); }
   idx.innerHTML = [...S.firsts.keys()].map((L) => `<span data-l="${L}">${L}</span>`).join('');
-  idx.hidden = S.firsts.size < 5;
+  // a search that lands after a switch to another tab doesn't bring the index there
+  idx.hidden = S.firsts.size < 5 || S.tab !== 'libreria';
   document.body.classList.toggle('has-index', !idx.hidden);
 }
 
@@ -507,12 +512,14 @@ function readHTML(readYear, readBefore) {
   const cap = (b) => (readOn(b, S.me) ? fmtDay(readOn(b, S.me)) : '');
   const seg = readBefore.length && readYear.length ? `<div class="seg mini" role="radiogroup" aria-label="Letti" style="--n:2;--i:${all ? 1 : 0}"><span class="thumb"></span><button type="button" role="radio" aria-checked="${!all}" data-readall="0">${YEAR}</button><button type="button" role="radio" aria-checked="${all}" data-readall="1">Sempre</button></div>` : '';
   let body;
-  if (!all) body = `<div class="grid">${readYear.map((b) => cellHTML(b, `finito il ${fmtDay(readOn(b, S.me))}`, true)).join('')}</div>`;
+  if (!all) body = `<div class="strip">${readYear.map((b) => cellHTML(b, `finito il ${fmtDay(readOn(b, S.me))}`, true)).join('')}</div>`;
   else {
     const years = new Map();
     readYear.concat(readBefore).forEach((b) => { const y = readOn(b, S.me).slice(0, 4) || ''; if (!years.has(y)) years.set(y, []); years.get(y).push(b); });
     const keys = [...years.keys()].sort((a, b) => (a ? (b ? b.localeCompare(a) : -1) : 1));
-    body = keys.map((y) => `<h3 class="yr">${y || 'Senza data'}<small>${plural(years.get(y).length, 'libro', 'libri')}</small></h3><div class="strip">${years.get(y).map((b) => cellHTML(b, y ? cap(b) : '', true)).join('')}</div>`).join('');
+    // One row for every year: each year's heading stays put while its books
+    // scroll under it, until the next year's books push it away.
+    body = `<div class="ystrip">${keys.map((y) => `<div class="ygrp"><h3 class="yr">${y || 'Senza data'}<small>${plural(years.get(y).length, 'libro', 'libri')}</small></h3><div class="yrow">${years.get(y).map((b) => cellHTML(b, y ? cap(b) : '', true)).join('')}</div></div>`).join('')}</div>`;
   }
   return `<section class="shelf-s" id="s-read"><div class="shelf-h"><h2>Letti</h2>${seg}</div>${body}</section>`;
 }
@@ -544,7 +551,7 @@ function renderIo() {
     lent.length ? `<button type="button" class="ipill" data-go="s-lent"><b>${lent.length}</b> ${lent.length === 1 ? 'prestato' : 'prestati'}</button>` : '',
   ].join('');
   const nothing = !held.length && !lent.length && !read.length && !next.length && !reading.length;
-  v.innerHTML = `<div class="lt"><h1 class="large">I miei libri</h1><button type="button" class="ib me" id="meFace" aria-label="Sei ${esc(S.me)}: cambia persona">${face(S.me, 44)}</button></div>${notice()}
+  v.innerHTML = `<h1 class="large">I miei libri</h1>${notice()}
     ${pills ? `<div class="pills">${pills}</div>` : ''}
     ${reading.length || next.length || read.length ? `<div class="io-top">${reading.length || next.length ? `<section class="shelf-s" id="s-now">${reading.length ? `<div class="nows${reading.length > 1 ? ' many' : ''}">${reading.map(nowCardHTML).join('')}</div>${reading.length > 1 ? `<div class="ndots" role="tablist" aria-label="Libri che stai leggendo">${reading.map((b, i) => `<button type="button" role="tab" class="ndot${i ? '' : ' on'}" data-dot="${i}" aria-label="${esc(b.title)}"${i ? '' : ' aria-selected="true"'}></button>`).join('')}</div>` : ''}` : nextUpHTML(next[0])}</section>` : ''}
     ${read.length ? yearCardHTML(readYear, read.length) : ''}</div>` : ''}
@@ -555,7 +562,6 @@ function renderIo() {
     ${nothing ? '<p class="hint">Qui compariranno il libro che stai leggendo, quelli che vuoi leggere, quelli che hai in mano o hai prestato e quelli che hai letto: apri un libro dalla Libreria e scegli Da leggere, Sto leggendo o Letto.</p>' : ''}
     ${stripHTML('s-recent', 'Aggiunti di recente', recent, (b) => (b.added ? fmtDay(b.added) : ''))}
     ${series.length ? `<section class="shelf-s"><div class="shelf-h"><h2>Serie</h2></div><div class="strip">${series.map((s) => `<button type="button" class="cell" data-series="${esc(s.name)}"><span class="cbox">${coverHTML(s.list[0])}</span><span class="ct">${esc(s.name)}</span><span class="ca">${plural(s.list.length, 'volume', 'volumi')}</span></button>`).join('')}</div></section>` : ''}`;
-  $('#meFace').onclick = () => openChooser();
   const go = (id) => $('#' + id)?.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' });
   $$('[data-go]', v).forEach((s) => (s.onclick = () => {
     if (s.dataset.all && !S.ioReadAll) { S.ioReadAll = true; renderIo(); }
