@@ -3,19 +3,16 @@
 // the plain database the app needs. Replaces HomeLibrary_v2.gs,
 // EnrichISBNBooks_v2.gs and Code_v2.gs: delete those from the project.
 
+// One-time jobs, no longer in the menu (run them from the Apps Script editor if needed):
+// prepareSheet, tidyTitles (sheet.gs), upgradeCovers (covers.gs), cleanSubjects (subjects.gs).
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('📚 Libreria')
     .addItem('Link per collegare l\'app', 'showConnectLink')        // api.gs
     .addItem('Cerca copertine e argomenti mancanti', 'backfillNow')  // covers.gs
-    .addItem('Migliora le copertine', 'upgradeCovers')  // covers.gs
-    .addItem('Riordina gli argomenti', 'cleanSubjects')              // subjects.gs
     .addItem('Rifai i menu a tendina', 'setupDropdowns')
     .addItem('Unisci i doppioni', 'mergeDuplicates')
-    .addItem('Sistema i titoli (Titolo. Sottotitolo)', 'tidyTitles')
     .addItem('Importa letture (da Goodreads e altre app)', 'importReadings')
-    .addSeparator()
-    .addItem('Prepara il foglio per l\'app (una volta)', 'prepareSheet')
     .addToUi();
 }
 
