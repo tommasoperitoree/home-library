@@ -8,8 +8,9 @@
 //                        every Italian ISBN
 //   Open Library, Google Books, Amazon (by ISBN-10), Libraccio
 // then, for books without an ISBN or without a hit:
-//   Google Books search (intitle + inauthor) and Open Library search,
+//   Google Books, Open Library and Apple Books searches (title + author),
 //   accepted only when title and author match the book.
+// A sharp cover (300 px wide or more) beats a thumbnail from an earlier source.
 // Every image is downloaded and measured: a cover is book-shaped (taller
 // than wide). That throws out the shops' "Copertina in arrivo" squares,
 // Amazon's 1×1 pixel and Google's 128×170 "image not available".
@@ -20,7 +21,11 @@
 //                      has been tried once; then it waits a week before
 //                      trying the misses again
 //   uninstallBackfill  stops it
-// From the sheet: menu 📚 Libreria → Cerca copertine e argomenti (one run now).
+// From the sheet: menu 📚 Libreria → Cerca copertine e argomenti (one run now)
+// and → Migliora le copertine: one pass that also checks the covers already
+// there, replacing a dead link or a placeholder (from any source, or clearing
+// it when there's none) and a blurry one (under 300 px wide, only by the same
+// ISBN), then goes back to the usual rhythm.
 
 const BACKFILL_BATCH = 30;
 const BACKFILL_RETRY_DAYS = 7;
@@ -59,8 +64,29 @@ function coverCandidates_(isbn) {
 function coverByIsbn_(isbn) {
   const urls = coverCandidates_(isbn);
   const res = fetchAllSafe_(urls.map((url) => ({ url, muteHttpExceptions: true, followRedirects: true })));
-  for (let i = 0; i < urls.length; i++) if (isCoverResponse_(res[i])) return urls[i];
-  return null;
+  return bestCover_(urls, res.map(coverSize_));
+}
+
+// The first sharp cover (300 px wide or more) in source order, else the
+// largest real one, else null. Same rule as bestFirst() in js/covers.js.
+const SHARP_COVER = 300;
+function bestCover_(urls, sizes) {
+  let soft = null, softW = 0;
+  for (let i = 0; i < urls.length; i++) {
+    const s = sizes[i];
+    if (!looksLikeCover_(s)) continue;
+    if (s.w >= SHARP_COVER) return urls[i];
+    if (s.w > softW) { soft = urls[i]; softW = s.w; }
+  }
+  return soft;
+}
+
+/** { w, h } of a fetched image, or null when it isn't one. */
+function coverSize_(resp) {
+  if (!resp || resp.getResponseCode() !== 200) return null;
+  const h = resp.getHeaders() || {};
+  if (!/^image\//.test(String(h['Content-Type'] || h['content-type'] || ''))) return null;
+  return imageSize_(resp.getContent());
 }
 
 // UrlFetchApp.fetchAll throws when any single request fails at the network
@@ -77,15 +103,13 @@ function fetchAllSafe_(requests) {
 }
 
 function isCoverResponse_(resp) {
-  if (!resp || resp.getResponseCode() !== 200) return false;
-  const h = resp.getHeaders() || {};
-  if (!/^image\//.test(String(h['Content-Type'] || h['content-type'] || ''))) return false;
-  return looksLikeCover_(imageSize_(resp.getContent()));
+  return looksLikeCover_(coverSize_(resp));
 }
 
-// Book-shaped and big enough. Google's "image not available" is exactly 128×170.
+// Book-shaped and big enough. Google's two portrait placeholders are exactly
+// 128×170 ("image not available") and 128×184 (a grey blank book).
 function looksLikeCover_(size) {
-  return !!size && size.w >= 70 && size.h >= 110 && size.h > size.w * 1.15 && !(size.w === 128 && size.h === 170);
+  return !!size && size.w >= 70 && size.h >= 110 && size.h > size.w * 1.15 && !(size.w === 128 && (size.h === 170 || size.h === 184));
 }
 
 /** { w, h } of a JPEG, PNG or GIF from its bytes (Apps Script bytes are signed), or null. */
@@ -114,18 +138,28 @@ function coverBySearch_(book) {
   const author = String(book.author || '').split(/[,;]/)[0].trim();
   const q = 'intitle:' + title + (author ? '+inauthor:' + author : '');
   const ol = 'https://openlibrary.org/search.json?title=' + encodeURIComponent(title) + (author ? '&author=' + encodeURIComponent(author) : '') + '&limit=10&fields=title,author_name,cover_i';
-  const res = fetchAllSafe_([{ url: googleBooksUrl_(q, 'items(volumeInfo(title,authors,imageLinks))'), muteHttpExceptions: true }, { url: ol, muteHttpExceptions: true }]);
+  const apple = 'https://itunes.apple.com/search?term=' + encodeURIComponent(title + ' ' + author) + '&country=it&entity=ebook&limit=10';
+  const res = fetchAllSafe_([googleBooksUrl_(q, 'items(volumeInfo(title,authors,imageLinks))'), ol, apple].map((url) => ({ url, muteHttpExceptions: true })));
+  const found = [];
   const google = parseJson_(res[0]);
   for (const item of (google && google.items) || []) {
     const v = item.volumeInfo || {};
     const u = googleImage_(v.imageLinks);
-    if (u && sameBook_(book, v.title, v.authors)) return u;
+    if (u && sameBook_(book, v.title, v.authors)) found.push(u);
   }
   const open = parseJson_(res[1]);
   for (const d of (open && open.docs) || []) {
-    if (d.cover_i && sameBook_(book, d.title, d.author_name)) return 'https://covers.openlibrary.org/b/id/' + d.cover_i + '-L.jpg';
+    if (d.cover_i && sameBook_(book, d.title, d.author_name)) found.push('https://covers.openlibrary.org/b/id/' + d.cover_i + '-L.jpg');
   }
-  return null;
+  // Apple Books: the ebook's cover, usually the paper edition's.
+  const itunes = parseJson_(res[2]);
+  for (const r of (itunes && itunes.results) || []) {
+    if (r.artworkUrl100 && sameBook_(book, r.trackName, [r.artistName])) found.push(String(r.artworkUrl100).replace(/\/\d+x\d+bb\./, '/600x600bb.'));
+  }
+  const urls = found.slice(0, 6);
+  if (!urls.length) return null;
+  const imgs = fetchAllSafe_(urls.map((url) => ({ url, muteHttpExceptions: true, followRedirects: true })));
+  return bestCover_(urls, imgs.map(coverSize_));
 }
 
 /** Google Books' categories for an ISBN ("Juvenile Fiction; Religion"), or ''. */
@@ -187,6 +221,68 @@ function uninstallBackfill() {
 }
 
 // Menu item: one batch now, even during the weekly pause.
+function upgradeCovers() {
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('COVER_UPGRADE', '1');
+  props.setProperty('BACKFILL_CURSOR', '2');
+  props.deleteProperty('BACKFILL_NEXT_PASS');
+  const running = ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'backfillBooks');
+  if (!running) ScriptApp.newTrigger('backfillBooks').timeBased().everyMinutes(10).create();
+  const r = backfillBooks();
+  try {
+    SpreadsheetApp.getActive().toast((r ? `Primo giro: ${r.tried} libri controllati, ${r.covers} copertine nuove. ` : '') + 'Continua da solo ogni 10 minuti finché non ha visto tutti i libri.', 'Libreria', 8);
+  } catch (e) { /* run from the editor */ }
+}
+
+// The cover in the sheet: 'ok' (sharp, or an image we can't judge, like a
+// square picture book someone chose), 'soft' (a book-shaped image under
+// 300 px wide), 'dead' (gone, not an image, or a known placeholder).
+// Network trouble counts as ok: never replace a cover because a shop was slow.
+function coverState_(url) {
+  let resp;
+  try {
+    resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+  } catch (e) {
+    return { state: 'ok' };
+  }
+  const code = resp.getResponseCode();
+  if (code === 404 || code === 410) return { state: 'dead' };
+  if (code !== 200) return { state: 'ok' };
+  const size = coverSize_(resp);
+  if (isPlaceholder_(size, resp.getContent().length)) return { state: 'dead' };
+  if (!looksLikeCover_(size)) return { state: 'ok' };
+  return size.w >= SHARP_COVER ? { state: 'ok' } : { state: 'soft', w: size.w };
+}
+
+// Images that are never a cover: not an image, a pixel, Google's two
+// placeholders, and the shops' square "Copertina in arrivo" (recognised by
+// size and byte count, since a real square cover has the same size).
+function isPlaceholder_(size, bytes) {
+  if (!size || size.w < 70 || size.h < 110) return true;
+  if (size.w === 128 && (size.h === 170 || size.h === 184)) return true;
+  return (size.w === 536 && size.h === 536 && bytes === 15264) || (size.w === 1080 && size.h === 1080 && bytes === 49744);
+}
+
+/**
+ * For the upgrade pass: the cover to write instead of the one at `url`
+ * ('' to clear a dead one, so the drawn cover shows and the backfill tries
+ * again later), or null to leave it.
+ */
+function betterCover_(book, url) {
+  const now = coverState_(url);
+  if (now.state === 'ok') return null;
+  if (now.state === 'dead') return findCoverForBook_(book) || '';
+  // Blurry: only the same ISBN, and only if it really is wider.
+  const isbn = isbnKey_(book.isbn);
+  if (isbn.length !== 13) return null;
+  const urls = coverCandidates_(isbn).filter((u) => u !== url);
+  const res = fetchAllSafe_(urls.map((u) => ({ url: u, muteHttpExceptions: true, followRedirects: true })));
+  const sizes = res.map(coverSize_);
+  const best = bestCover_(urls, sizes);
+  const w = best ? sizes[urls.indexOf(best)].w : 0;
+  return w > now.w * 1.3 ? best : null;
+}
+
 function backfillNow() {
   PropertiesService.getScriptProperties().deleteProperty('BACKFILL_NEXT_PASS');
   const r = backfillBooks();
@@ -210,17 +306,19 @@ function backfillBooks() {
     const C = { id: t.col('bookid'), title: t.col('title'), author: t.col('author'), isbn: t.col('isbn'), cover: t.col('coverurl'), subjects: t.col('subjects') };
     if (C.title < 0) return { tried: 0, covers: 0, subjects: 0 };
     const deadline = Date.now() + 4 * 60 * 1000;
+    const upgrade = props.getProperty('COVER_UPGRADE') === '1';
     let tried = 0, covers = 0, subjects = 0, i = Math.max(1, cursor - 1);
-    for (; i < t.values.length && tried < BACKFILL_BATCH && Date.now() < deadline; i++) {
+    for (; i < t.values.length && tried < (upgrade ? 80 : BACKFILL_BATCH) && Date.now() < deadline; i++) {
       const row = t.values[i];
       const get = (k) => (C[k] >= 0 ? String(row[C[k]] || '').trim() : '');
       const book = { title: get('title'), author: get('author'), isbn: get('isbn'), subjects: get('subjects') };
       if (!book.title) continue;
       const needCover = C.cover >= 0 && !get('cover');
+      const checkCover = upgrade && C.cover >= 0 && !needCover;
       const needSubjects = C.subjects >= 0 && !isClassified_(book.subjects) && (book.isbn || book.subjects);
-      if (!needCover && !needSubjects) continue;
+      if (!needCover && !needSubjects && !checkCover) continue;
       tried++;
-      const url = needCover ? findCoverForBook_(book) : null;
+      const url = needCover ? findCoverForBook_(book) : checkCover ? betterCover_(book, get('cover')) : null;
       const found = needSubjects ? formatSubjects_(classifyBook_(book)) : ''; // subjects.gs
       // Rows can move while we search: write only if this row is still that book.
       const still = C.id >= 0 && get('id')
@@ -228,6 +326,7 @@ function backfillBooks() {
         : String(t.sheet.getRange(i + 1, C.title + 1).getValue()).trim() === book.title;
       if (!still) continue;
       if (url) { t.sheet.getRange(i + 1, C.cover + 1).setValue(url); covers++; }
+      else if (url === '' && checkCover) t.sheet.getRange(i + 1, C.cover + 1).setValue('');
       if (found) { t.sheet.getRange(i + 1, C.subjects + 1).setValue(found); subjects++; }
       // Nothing from the list: an old free-text heading (an author, "Sublime") goes.
       else if (needSubjects && book.subjects) t.sheet.getRange(i + 1, C.subjects + 1).setValue('');
@@ -235,6 +334,7 @@ function backfillBooks() {
     }
     if (i >= t.values.length) {
       props.setProperty('BACKFILL_CURSOR', '2');
+      props.deleteProperty('COVER_UPGRADE');
       props.setProperty('BACKFILL_NEXT_PASS', String(Date.now() + BACKFILL_RETRY_DAYS * 864e5));
     } else {
       props.setProperty('BACKFILL_CURSOR', String(i + 1));

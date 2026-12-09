@@ -8,6 +8,7 @@ function onOpen() {
     .createMenu('📚 Libreria')
     .addItem('Link per collegare l\'app', 'showConnectLink')        // api.gs
     .addItem('Cerca copertine e argomenti mancanti', 'backfillNow')  // covers.gs
+    .addItem('Migliora le copertine', 'upgradeCovers')  // covers.gs
     .addItem('Riordina gli argomenti', 'cleanSubjects')              // subjects.gs
     .addItem('Rifai i menu a tendina', 'setupDropdowns')
     .addItem('Unisci i doppioni', 'mergeDuplicates')
