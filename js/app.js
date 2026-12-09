@@ -1,1604 +1,1185 @@
+// Home Library — the family's books, on the phone, like Apple Books.
+//
+// One module per concern: api.js (the sheet), covers.js (artwork),
+// scanner.js (barcodes), ui.js (helpers and app chrome), family.js (who and
+// where). This file holds the state and every screen.
+
+import * as api from './api.js';
+import { MEMBERS, SHELVES, LANGUAGES, shelfShort, langLabel } from './family.js';
+import { coverHTML, coverInner, clothOf, safeCover, findCover, coverChoices, fillMissing, applyFound, missingCount } from './covers.js';
+import * as scanner from './scanner.js';
 import {
-  MEMBERS,
-  SHELVES,
-  LANGUAGES,
-  loadLibraryData,
-  getSelectedMember,
-  setSelectedMember,
-  getLastTab,
-  setLastTab,
-  bookLangCode,
-  addBook,
-  setHeldBy,
-  lendBook,
-  returnBook,
-  setLibrary,
-  scanIsbn,
-  setCopies,
-  addCopyToShelf,
-  isbnKey,
-  getScanShelf,
-  setScanShelf,
-  setRead,
-} from './data.js';
-import {
-  renderMemberGrid,
-  memberFaceEl,
-  renderBookList,
-  renderGroupedBookList,
-  renderChipRow,
-  languageChips,
-  shelfChips,
-  makeExpandableCard,
-  openBottomSheet,
-  closeBottomSheet,
-  renderStatsGrid,
-  timeGreeting,
-  formatDateDMY,
-  shelfLabel,
-  shelfName,
-  el,
+  $, $$, esc, fold, plural, isPhone, RM, LS, ICON, face, SPRING, EXIT, lock, unlock,
+  todayISO, fmtDay, daysSince, segHTML, setSeg, popMenu, closeMenu,
+  openModal, setModal, closeModal, modalBody, modalOpen, toast, tick,
 } from './ui.js';
 
-const state = {
-  user: null,
-  books: [],
-  loans: [],
-  updatedAt: null,
-  activeTab: 'catalogo',
-  prestiti: {
-    lender: 'Tutti',
-  },
-  catalogo: {
-    search: '',
-    lang: 'Tutti',
-    shelf: 'Tutti',
-    page: 1,
-    pageSize: 50,
-  },
+/* =====================================================================
+   State
+   ===================================================================== */
+
+function legacy(key) { try { return localStorage.getItem(key) || ''; } catch { return ''; } }
+const OLD_TAB = { catalogo: 'libreria', io: 'io', prestiti: 'prestiti', famiglia: 'famiglia' };
+
+const S = {
+  books: [], loans: [], byId: new Map(), loanOf: new Map(),
+  me: LS.get('hl.me', '') || legacy('hl_selected_member'),
+  tab: LS.get('hl.tab', '') || OLD_TAB[legacy('hl_last_tab')] || 'libreria',
+  q: '', avail: 'all', shelfF: '', langF: '',
+  sort: LS.get('hl.sort', 'title'), view: LS.get('hl.view', 'grid'),
+  loanF: '', addShelf: LS.get('hl.addShelf', '') || legacy('hl_scan_shelf'),
+  loaded: false, offline: false, lastLoad: 0, updatedAt: null, firsts: new Map(),
 };
 
-const tabTitle = document.getElementById('tab-title');
-const panels = {
-  io: document.getElementById('tab-io'),
-  catalogo: document.getElementById('tab-catalogo'),
-  prestiti: document.getElementById('tab-prestiti'),
-  famiglia: document.getElementById('tab-famiglia'),
+/* ---------- sorting keys ---------- */
+const PART = /^(de|di|da|del|della|dei|degli|delle|dal|dalla|lo|la|le|van|von|der|du)$/i;
+function surname(n) {
+  n = String(n || '').split(/\s*[,;]\s*/)[0].trim();
+  const w = n.split(/\s+/);
+  if (w.length < 2) return n;
+  let i = w.length - 1;
+  if (PART.test(w[i - 1])) i--;
+  return w.slice(i).join(' ');
+}
+const ART = /^(il|lo|la|i|gli|le|un|uno|una|the|a|an|el|los|las)\s+|^(l|un|dell|nell|all)['’]\s*/i;
+const titleKey = (t) => fold(String(t || '').replace(ART, '')).replace(/^[^a-z0-9]+/, '');
+
+function prep(b) {
+  b._t = titleKey(b.title);
+  b._a = fold(surname(b.author)) || '\uffff'; // no author: last
+  b._s = b.series ? fold(b.series) + '\u0001' + String(b.seriesNo).padStart(4, '0') : '';
+  b._hay = fold([b.title, b.author, b.publisher, b.isbn, b.series, b.subjects, b.shelf, shelfShort(b.shelf), b.year, b.notes].join(' '));
+  return b;
+}
+function setData(d) {
+  S.books = d.books.map(prep);
+  S.loans = d.loans;
+  S.updatedAt = d.updatedAt || S.updatedAt;
+  applyFound(S.books);
+  derive();
+}
+// Loans point at books by title; the copy lent is the one on the loan's shelf when there are several.
+function derive() {
+  S.byId = new Map(S.books.map((b) => [b.id, b]));
+  S.loanOf = new Map();
+  for (const l of S.loans) {
+    const same = S.books.filter((b) => b.title === l.title);
+    const b = same.find((x) => x.shelf === l.shelf && !S.loanOf.has(x.id)) || same.find((x) => !S.loanOf.has(x.id));
+    if (b) { S.loanOf.set(b.id, l); l.bookId = b.id; } else l.bookId = '';
+  }
+}
+// Rows are matched by the id the action was made on, else by row + title.
+// Row numbers shift when the sheet deletes a row, so a clash with a
+// different book means the local copy is stale: take a fresh one.
+function mergeBook(nb, oldId) {
+  if (!nb) return null;
+  prep(nb);
+  let i = oldId ? S.books.findIndex((x) => x.id === oldId) : -1;
+  if (i < 0) i = S.books.findIndex((x) => x.row && x.row === nb.row && x.title === nb.title);
+  if (i >= 0) S.books[i] = nb;
+  else {
+    if (S.byId.has(nb.id)) { nb.id += ':' + Date.now(); setTimeout(() => refresh(true), 1500); }
+    S.books.push(nb);
+  }
+  derive();
+  return nb;
+}
+const stubBook = (l) => prep({ id: 'stub:' + l.id, row: 0, title: l.title, author: '', shelf: l.shelf, lang: 'Italian', heldBy: '', series: '', seriesNo: '', isbn: '', publisher: '', year: '', cover: '', subjects: '', notes: '', copies: 1, readBy: [], added: '', stub: true });
+const bookOfLoan = (l) => S.byId.get(l.bookId) || stubBook(l);
+const ref = (b) => ({ row: b.row, title: b.title });
+const lateBy = (l) => (l.due ? daysSince(l.due) : 0);
+
+function statusOf(b) {
+  const l = S.loanOf.get(b.id) || (b.stub ? S.loans.find((x) => 'stub:' + x.id === b.id) : null);
+  if (l) return { k: 'loan', text: `Prestato a ${l.borrowedBy}`, short: `Prestato a ${l.borrowedBy}`, late: lateBy(l), l };
+  if (b.heldBy) { const t = b.heldBy === S.me ? 'Ce l\'hai tu' : `Ce l'ha ${b.heldBy}`; return { k: 'held', text: t, short: t }; }
+  return { k: 'shelf', text: b.shelf ? `In libreria · ${shelfShort(b.shelf)}` : 'In libreria', short: '' };
+}
+const shelvesAll = () => {
+  const known = SHELVES.map((s) => s.key);
+  const extra = [...new Set(S.books.map((b) => b.shelf).filter((s) => s && !known.includes(s)))].sort();
+  return [...known, ...extra];
 };
-const navButtons = document.querySelectorAll('.nav-btn');
-const sheetBackdrop = document.getElementById('sheet-backdrop');
-const bottomSheet = document.getElementById('bottom-sheet');
-const sheetContent = document.getElementById('sheet-content');
+const seriesAll = () => {
+  const m = new Map();
+  for (const b of S.books) if (b.series) (m.get(b.series) || m.set(b.series, []).get(b.series)).push(b);
+  return [...m.entries()].map(([name, list]) => ({ name, list: list.sort((a, b) => a._s.localeCompare(b._s) || a._t.localeCompare(b._t)) })).sort((a, b) => fold(a.name).localeCompare(fold(b.name)));
+};
 
-const TAB_TITLES = { io: 'Io', catalogo: 'Catalogo', prestiti: 'Prestiti', famiglia: 'Famiglia' };
+/* =====================================================================
+   Talking to the sheet
+   ===================================================================== */
 
-function loanedTitlesSet() {
-  return new Set(state.loans.map((l) => l.book));
-}
-
-// Picking a member is only ever prompted from within the Io tab (or, if
-// needed, from a lending action elsewhere — see ensureUser below); there is
-// no separate full-screen gate blocking the rest of the app anymore.
-function selectMember(name) {
-  state.user = name;
-  setSelectedMember(name);
-  renderActiveTab();
-}
-
-function switchTab(tab) {
-  stopActiveScanner();
-  state.activeTab = tab;
-  setLastTab(tab);
-  tabTitle.textContent = TAB_TITLES[tab];
-  for (const [key, panel] of Object.entries(panels)) {
-    panel.classList.toggle('hidden', key !== tab);
-  }
-  navButtons.forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tab));
-  renderActiveTab();
-}
-
-// Used by lending actions (which need to know who's acting) when they're
-// triggered from Catalogo/Famiglia before any member has ever been picked.
-// Renders the same chooser inline in place of `container`'s contents and
-// calls onPicked once a member is chosen, instead of leaving e.g. "Tieni tu
-// (null)" on screen.
-function ensureUser(container, onPicked) {
-  if (state.user) {
-    onPicked();
-    return;
-  }
-  renderChooser(container, onPicked);
-}
-
-// Unconditionally renders the "Chi sei?" member chooser into `container`,
-// calling onPicked once a member is chosen. Used both by ensureUser (only
-// when no identity is set yet) and directly by the Io header's face button
-// (to let someone switch identity any time, overwriting whoever's active).
-function renderChooser(container, onPicked) {
-  container.innerHTML = '';
-  container.appendChild(
-    el('div', { className: 'io-chooser' }, [
-      el('h2', { className: 'selector-title', text: 'Chi sei?' }),
-      el('p', { className: 'selector-subtitle', text: 'Dicci chi sei per continuare.' }),
-      el('div', { className: 'member-grid' }),
-    ])
-  );
-  const grid = container.querySelector('.member-grid');
-  renderMemberGrid(grid, MEMBERS, (name) => {
-    selectMember(name);
-    onPicked();
-  });
-}
-
-function renderActiveTab() {
-  if (state.activeTab === 'io') renderTabIo();
-  if (state.activeTab === 'catalogo') renderTabCatalogo();
-  if (state.activeTab === 'prestiti') renderTabPrestiti();
-  if (state.activeTab === 'famiglia') renderTabFamiglia();
-}
-
-// ---------- Tab: Io ----------
-
-function renderTabIo() {
-  const panel = panels.io;
-  panel.innerHTML = '';
-
-  if (!state.user) {
-    ensureUser(panel, () => renderTabIo());
-    return;
-  }
-
-  const heldBooks = state.books.filter((b) => b.h === state.user);
-  const myLoans = state.loans.filter((l) => l.lentBy === state.user);
-  const loaned = loanedTitlesSet();
-
-  const currentMember = MEMBERS.find((m) => m.name === state.user);
-  panel.appendChild(
-    el('div', { className: 'io-header' }, [
-      el(
-        'button',
-        {
-          className: 'io-switch-user',
-          onClick: () => renderChooser(panel, () => renderTabIo()),
-        },
-        currentMember ? [memberFaceEl(currentMember, 'io-switch-user-face')] : []
-      ),
-      el('div', { className: 'greeting', text: `${timeGreeting()}, ${state.user}!` }),
-    ])
-  );
-
-  panel.appendChild(
-    makeExpandableCard(
-      '📚 I tuoi libri',
-      heldBooks.length,
-      (body) => {
-        const list = el('div');
-        renderBookList(list, heldBooks, { loanedTitles: loaned, onOpen: openBookDetailSheet });
-        body.appendChild(list);
-      },
-      { autoOpen: true }
-    )
-  );
-
-  panel.appendChild(
-    makeExpandableCard(
-      '📤 Prestiti attivi',
-      myLoans.length,
-      (body) => {
-        if (!myLoans.length) {
-          body.appendChild(el('div', { className: 'card-empty', text: 'Nessun prestito attivo.' }));
-          return;
-        }
-        for (const loan of myLoans) {
-          body.appendChild(
-            el('div', { className: 'book-row' }, [
-              el('div', { className: 'book-info' }, [
-                el('div', { className: 'book-title', text: loan.book }),
-                el('div', {
-                  className: 'book-author',
-                  text: `a ${loan.borrowedBy} · dal ${formatDateDMY(loan.dateLent)}`,
-                }),
-              ]),
-            ])
-          );
-        }
-      },
-      { autoOpen: true }
-    )
-  );
-}
-
-// ---------- Tab: Catalogo ----------
-
-function filteredCatalogBooks() {
-  const { search, lang, shelf } = state.catalogo;
-  const term = search.trim().toLowerCase();
-  const filtered = state.books.filter((b) => {
-    if (term && !(b.t.toLowerCase().includes(term) || (b.a || '').toLowerCase().includes(term))) {
-      return false;
-    }
-    if (lang !== 'Tutti' && bookLangCode(b) !== lang) return false;
-    if (shelf !== 'Tutti' && b.l !== shelf) return false;
-    return true;
-  });
-  return sortCatalogBooks(filtered);
-}
-
-// Leading articles ignored when alphabetizing (and for the A/B/C.. letter
-// headers), so e.g. "Il senso religioso" files under S, not I — standard
-// library-catalog convention, since without it "I"/"L" would swallow a huge
-// share of the Italian titles here.
-const LEADING_ARTICLES = ["l'", 'il ', 'lo ', 'la ', 'gli ', 'le ', 'i ', 'un ', 'uno ', 'una ', 'the ', 'a ', 'an '];
-
-function titleSortKey(title) {
-  const t = (title || '').trim();
-  const lower = t.toLowerCase();
-  for (const art of LEADING_ARTICLES) {
-    if (lower.startsWith(art)) return t.slice(art.length).trimStart();
-  }
-  return t;
-}
-
-// Letter-header bucket for a title: first letter of its sort key, accents
-// folded to the base letter (so È/E group together), '#' for anything that
-// doesn't start with a letter.
-function groupLetter(title) {
-  const key = titleSortKey(title);
-  const first = key.charAt(0).toUpperCase();
-  const base = first.normalize('NFD').replace(/[̀-ͯ]/g, '');
-  return /[A-Z]/.test(base) ? base : '#';
-}
-
-// Primary: alphabetical letter bucket. Secondary (within a letter):
-// library/shelf, so each shelf's books cluster together and share a spine
-// color. Tertiary: title itself, for a stable order within a shelf cluster.
-// Books with no Library sort after every shelf within their letter.
-function sortCatalogBooks(books) {
-  return [...books].sort((a, b) => {
-    const la = groupLetter(a.t);
-    const lb = groupLetter(b.t);
-    if (la !== lb) return la.localeCompare(lb, 'it');
-
-    const libA = a.l ? shelfLabel(a.l) : '￿';
-    const libB = b.l ? shelfLabel(b.l) : '￿';
-    const libCompare = libA.localeCompare(libB, 'it');
-    if (libCompare !== 0) return libCompare;
-
-    return titleSortKey(a.t).localeCompare(titleSortKey(b.t), 'it');
-  });
-}
-
-const LANG_CODE_TO_NAME = { EN: 'English', ES: 'Spanish', DE: 'German' };
-
-function renderTabCatalogo() {
-  const panel = panels.catalogo;
-  panel.innerHTML = '';
-
-  const addBookSection = el('div');
-  panel.appendChild(addBookSection);
-  renderAddBookToggle(addBookSection);
-
-  const searchBox = el('div', { className: 'search-box' });
-  const searchInput = el('input', {
-    className: 'search-input',
-    attrs: { type: 'search', placeholder: 'Cerca per titolo o autore…' },
-  });
-  searchInput.value = state.catalogo.search;
-  searchInput.addEventListener('input', (e) => {
-    state.catalogo.search = e.target.value;
-    state.catalogo.page = 1;
-    renderCatalogResults();
-  });
-  searchBox.appendChild(searchInput);
-  panel.appendChild(searchBox);
-
-  const langRow = el('div', { className: 'chip-row' });
-  panel.appendChild(langRow);
-  const onLangSelect = (key) => {
-    state.catalogo.lang = key;
-    state.catalogo.page = 1;
-    renderChipRow(langRow, languageChips(), state.catalogo.lang, onLangSelect);
-    renderCatalogResults();
-  };
-  renderChipRow(langRow, languageChips(), state.catalogo.lang, onLangSelect);
-
-  const shelfRow = el('div', { className: 'chip-row' });
-  panel.appendChild(shelfRow);
-  const onShelfSelect = (key) => {
-    state.catalogo.shelf = key;
-    state.catalogo.page = 1;
-    renderChipRow(shelfRow, shelfChips(), state.catalogo.shelf, onShelfSelect);
-    renderCatalogResults();
-  };
-  renderChipRow(shelfRow, shelfChips(), state.catalogo.shelf, onShelfSelect);
-
-  panel.appendChild(el('div', { className: 'result-count', attrs: { id: 'result-count' } }));
-  panel.appendChild(el('div', { attrs: { id: 'catalog-list' } }));
-  panel.appendChild(el('div', { attrs: { id: 'catalog-load-more' } }));
-
-  renderCatalogResults();
-}
-
-function renderAddBookToggle(container) {
-  container.innerHTML = '';
-  container.appendChild(
-    el('div', { className: 'catalogo-actions' }, [
-      el('button', {
-        className: 'add-book-toggle',
-        text: '+ Aggiungi libro',
-        onClick: () => renderAddBookForm(container),
-      }),
-      el('button', {
-        className: 'scan-isbn-btn',
-        text: '📷 Scansiona ISBN',
-        onClick: () => openIsbnScanner(),
-      }),
-    ])
-  );
-}
-
-let activeScanner = null;
-let activeScanCleanup = null;
-
-function stopActiveScanner() {
-  if (activeScanCleanup) {
-    const cleanup = activeScanCleanup;
-    activeScanCleanup = null;
-    cleanup();
-  }
-  if (!activeScanner) return;
-  const scanner = activeScanner;
-  activeScanner = null;
-  scanner.stop().catch(() => {});
-}
-
-// Beep + vibration on each scan, so it's obvious a barcode was read even
-// without looking at the screen. The AudioContext has to be created from a
-// tap (iOS), hence unlockScanAudio() on the "Inizia" button.
-let scanAudioCtx = null;
-
-function unlockScanAudio() {
+async function refresh(quiet) {
   try {
-    scanAudioCtx = scanAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (scanAudioCtx.state === 'suspended') scanAudioCtx.resume();
-  } catch {
-    scanAudioCtx = null;
+    setData(await api.load());
+    S.loaded = true; S.offline = false; S.lastLoad = Date.now();
+    api.saveCache(S);
+    renderAll(); refreshDetail();
+    setTimeout(backgroundCovers, 2500);
+  } catch (e) {
+    console.warn(e);
+    S.offline = true;
+    if (!S.loaded) { setData(await api.bundled()); S.loaded = true; }
+    renderAll();
+    if (!quiet) toast('Il foglio non risponde: vedi l\'ultima copia', 4200);
   }
 }
 
-function scanFeedback(ok) {
+// Every write goes through here: it updates the state from the script's
+// answer, re-renders and reports. Rejects (after telling the person) on failure.
+async function act(action, payload, okMsg) {
+  if (!api.canWrite()) { openConnect(true); throw new Error('NO_TOKEN'); }
   try {
-    if (navigator.vibrate) navigator.vibrate(ok ? 60 : [60, 60, 60]);
-  } catch { /* ignore */ }
-  if (!scanAudioCtx) return;
-  try {
-    const osc = scanAudioCtx.createOscillator();
-    const gain = scanAudioCtx.createGain();
-    osc.frequency.value = ok ? 880 : 300;
-    gain.gain.value = 0.06;
-    osc.connect(gain).connect(scanAudioCtx.destination);
-    osc.start();
-    osc.stop(scanAudioCtx.currentTime + 0.12);
-  } catch { /* ignore */ }
-}
-
-// Scanner flow: pick the shelf first (remembered for next time), then scan.
-// Each barcode calls scanIsbn, which looks the book up and files it straight
-// on that shelf in Books (or in ToReview if the ISBN isn't found anywhere).
-// An ISBN that's already catalogued opens a popup instead (see
-// showDuplicate) — scanning pauses until it's closed.
-function openIsbnScanner() {
-  openBottomSheet(sheetBackdrop, bottomSheet, sheetContent, renderScanSetup);
-}
-
-function renderScanSetup(container) {
-  container.innerHTML = '';
-  const select = shelfSelectEl(getScanShelf(), 'Scegli scaffale…');
-  const message = el('div', { className: 'form-message' });
-  const startBtn = el('button', { className: 'btn-primary', text: '📷 Inizia a scansionare' });
-  startBtn.addEventListener('click', () => {
-    if (!select.value) {
-      message.textContent = 'Scegli prima lo scaffale.';
-      message.className = 'form-message error';
-      return;
-    }
-    setScanShelf(select.value);
-    unlockScanAudio();
-    renderScanSession(container, select.value);
-  });
-
-  container.appendChild(el('h2', { text: '📷 Scansiona ISBN' }));
-  container.appendChild(el('div', { className: 'book-author', text: 'In quale scaffale metti i libri che scansioni?' }));
-  container.appendChild(el('div', { className: 'form-row scan-setup-select' }, [select]));
-  container.appendChild(message);
-  container.appendChild(
-    el('div', { className: 'form-actions' }, [
-      startBtn,
-      el('button', { className: 'btn-secondary', text: 'Chiudi', onClick: () => closeBottomSheet(sheetBackdrop, bottomSheet) }),
-    ])
-  );
-}
-
-function renderScanSession(container, initialShelf) {
-  let shelf = initialShelf;
-  let scanner = null;
-  let paused = false;
-  let lastCode = '';
-  let ignoreUntil = 0;
-  let addedCount = 0;
-  let booksChanged = false;
-  let overlay = null;
-  const inFlight = new Set();
-  const dupQueue = [];
-
-  container.innerHTML = '';
-
-  // --- Shelf bar ("Scaffale: Scala  [Cambia]") ---
-  const shelfBar = el('div', { className: 'scan-shelf-bar' });
-  const renderShelfBar = () => {
-    shelfBar.innerHTML = '';
-    shelfBar.appendChild(el('span', { text: 'Scaffale:' }));
-    shelfBar.appendChild(el('strong', { text: shelfName(shelf) }));
-    shelfBar.appendChild(
-      el('button', {
-        className: 'scan-shelf-change',
-        text: 'Cambia',
-        onClick: () => {
-          shelfBar.innerHTML = '';
-          const sel = shelfSelectEl(shelf, 'Scegli scaffale…');
-          sel.addEventListener('change', () => {
-            if (sel.value) {
-              shelf = sel.value;
-              setScanShelf(shelf);
-            }
-            renderShelfBar();
-          });
-          shelfBar.appendChild(sel);
-          shelfBar.appendChild(el('button', { className: 'scan-shelf-change', text: '✕', onClick: renderShelfBar }));
-        },
-      })
-    );
-  };
-  renderShelfBar();
-
-  // --- Status banner, counter, log ---
-  const banner = el('div', { className: 'scan-banner info', text: 'Inquadra il codice a barre del libro.' });
-  const setBanner = (kind, text) => {
-    banner.className = `scan-banner ${kind}`;
-    banner.textContent = text;
-  };
-  const counter = el('div', { className: 'scan-counter', text: '0 libri aggiunti in questa sessione' });
-  const bumpCounter = () => {
-    addedCount += 1;
-    counter.textContent = `${addedCount} ${addedCount === 1 ? 'libro aggiunto' : 'libri aggiunti'} in questa sessione`;
-  };
-  const log = el('div', { className: 'scan-log' });
-  const addLogEntry = (text) => {
-    const entry = el('div', { className: 'scan-log-entry pending', text });
-    log.prepend(entry);
-    while (log.children.length > 30) log.lastChild.remove();
-    return (kind, newText) => {
-      entry.className = `scan-log-entry ${kind}`;
-      entry.textContent = newText;
-    };
-  };
-
-  const pauseScanner = () => {
-    paused = true;
-    try { if (scanner) scanner.pause(true); } catch { /* not scanning */ }
-  };
-  const resumeScanner = () => {
-    paused = false;
-    try { if (scanner) scanner.resume(); } catch { /* not paused */ }
-  };
-
-  // Books from state.books with this ISBN, in the same shape scanIsbn's
-  // 'duplicate' response uses — lets the popup open instantly, without a
-  // round-trip, for anything the app already knows about.
-  const localMatches = (key) =>
-    state.books
-      .filter((b) => b.isbn && isbnKey(b.isbn) === key)
-      .map((b) => ({ title: b.t, author: b.a || '', library: b.l || '', copies: b.copies || 1, cover: b.cover || '', heldBy: b.h || '' }));
-
-  const updateLocalCopies = (isbn, library, copies) => {
-    const key = isbnKey(isbn);
-    const book = state.books.find((b) => b.isbn && isbnKey(b.isbn) === key && (b.l || '') === library);
-    if (book) book.copies = copies > 1 ? copies : undefined;
-    booksChanged = true;
-  };
-
-  // --- "Già in libreria" popup ---
-  const showDuplicate = (res) => {
-    if (overlay) {
-      dupQueue.push(res);
-      return;
-    }
-    pauseScanner();
-    const matches = res.matches;
-    overlay = el('div', { className: 'scan-dup-overlay' });
-    const card = el('div', { className: 'scan-dup-card' });
-    overlay.appendChild(card);
-    document.body.appendChild(overlay);
-
-    const close = () => {
-      overlay.remove();
-      overlay = null;
-      // The book is probably still in front of the camera: don't reopen the
-      // popup for it straight away.
-      lastCode = isbnKey(res.isbn);
-      ignoreUntil = Date.now() + 5000;
-      if (dupQueue.length) {
-        showDuplicate(dupQueue.shift());
-        return;
-      }
-      resumeScanner();
-      setBanner('info', 'Inquadra il codice a barre del libro.');
-    };
-
-    const renderCard = (note, noteKind) => {
-      card.innerHTML = '';
-      const first = matches[0];
-      card.appendChild(
-        el('div', { className: 'scan-dup-header' }, [
-          first.cover ? el('img', { className: 'scan-dup-cover', attrs: { src: first.cover, alt: '' } }) : null,
-          el('div', {}, [
-            el('div', { className: 'scan-dup-kicker', text: '🔁 Già in libreria' }),
-            el('div', { className: 'book-title', text: first.title || `ISBN ${res.isbn} (dettagli in arrivo)` }),
-            first.author ? el('div', { className: 'book-author', text: first.author }) : null,
-          ]),
-        ])
-      );
-
-      card.appendChild(el('div', { className: 'sheet-section-title', text: 'Dove si trova' }));
-      for (const m of matches) {
-        let count = m.copies;
-        const countEl = el('span', { className: 'scan-dup-count', text: String(count) });
-        const saveBtn = el('button', { className: 'scan-dup-save hidden', text: 'Salva' });
-        const refresh = () => {
-          countEl.textContent = String(count);
-          saveBtn.classList.toggle('hidden', count === m.copies);
-        };
-        saveBtn.addEventListener('click', async () => {
-          saveBtn.disabled = true;
-          try {
-            await setCopies({ isbn: res.isbn, library: m.library, copies: count });
-            m.copies = count;
-            updateLocalCopies(res.isbn, m.library, count);
-            renderCard(`Copie in ${m.library ? shelfName(m.library) : 'senza scaffale'}: ${count}.`, 'success');
-          } catch (err) {
-            saveBtn.disabled = false;
-            renderCard(`Errore: ${err.message}`, 'error');
-          }
-        });
-        card.appendChild(
-          el('div', { className: 'scan-dup-row' }, [
-            el('div', { className: 'scan-dup-where' }, [
-              el('div', { className: 'scan-dup-shelf', text: m.library ? shelfName(m.library) : 'Senza scaffale' }),
-              m.heldBy ? el('div', { className: 'book-author', text: `con ${m.heldBy}` }) : null,
-            ]),
-            el('div', { className: 'scan-dup-stepper' }, [
-              el('button', { className: 'scan-dup-step', text: '−', attrs: { 'aria-label': 'Una copia in meno' }, onClick: () => { if (count > 1) { count -= 1; refresh(); } } }),
-              countEl,
-              el('button', { className: 'scan-dup-step', text: '+', attrs: { 'aria-label': 'Una copia in più' }, onClick: () => { count += 1; refresh(); } }),
-            ]),
-            saveBtn,
-          ])
-        );
-      }
-
-      card.appendChild(el('div', { className: 'sheet-section-title', text: 'Aggiungi una copia in un altro scaffale' }));
-      const defaultOther = matches.some((m) => m.library === shelf) ? '' : shelf;
-      const otherSelect = shelfSelectEl(defaultOther, 'Scegli scaffale…');
-      const addBtn = el('button', { className: 'btn-secondary', text: '➕ Aggiungi' });
-      addBtn.addEventListener('click', async () => {
-        const library = otherSelect.value;
-        if (!library) {
-          renderCard('Scegli uno scaffale.', 'error');
-          return;
-        }
-        addBtn.disabled = true;
-        try {
-          const out = await addCopyToShelf({ isbn: res.isbn, library });
-          const existing = matches.find((m) => m.library === library);
-          if (existing) {
-            existing.copies = out.copies;
-            updateLocalCopies(res.isbn, library, out.copies);
-          } else {
-            matches.push({ ...matches[0], library, copies: 1, heldBy: '' });
-            const key = isbnKey(res.isbn);
-            const source = state.books.find((b) => b.isbn && isbnKey(b.isbn) === key);
-            if (source) {
-              state.books.push({ ...source, l: library, copies: undefined, h: undefined, notes: undefined });
-              booksChanged = true;
-            }
-            bumpCounter();
-          }
-          renderCard(`Aggiunta una copia in ${shelfName(library)}.`, 'success');
-        } catch (err) {
-          addBtn.disabled = false;
-          renderCard(`Errore: ${err.message}`, 'error');
-        }
-      });
-      card.appendChild(el('div', { className: 'scan-dup-add' }, [otherSelect, addBtn]));
-
-      if (note) card.appendChild(el('div', { className: `form-message ${noteKind || ''}`, text: note }));
-      card.appendChild(
-        el('div', { className: 'form-actions' }, [
-          el('button', { className: 'btn-primary', text: 'Chiudi e continua', onClick: close }),
-        ])
-      );
-    };
-    renderCard();
-  };
-
-  // --- Scan handling ---
-  const handleScanResult = (res, code, targetShelf, update) => {
-    const where = shelfName(targetShelf);
-    if (res.status === 'added') {
-      state.books.push(res.book);
-      booksChanged = true;
-      bumpCounter();
-      const msg = `✅ ${res.book.t}${res.book.a ? ` — ${res.book.a}` : ''} · in ${where}`;
-      update('success', msg);
-      setBanner('success', msg);
-    } else if (res.status === 'queued') {
-      bumpCounter();
-      const msg = `✅ ISBN ${code} aggiunto in ${where} — titolo in arrivo tra 1-2 minuti`;
-      update('success', msg);
-      setBanner('success', msg);
-    } else if (res.status === 'notFound') {
-      const msg = `❓ ISBN ${code} non trovato — messo in ToReview (${where})`;
-      update('warn', msg);
-      setBanner('warn', msg);
-      scanFeedback(false);
-    } else if (res.status === 'pendingReview') {
-      const msg = `❓ ISBN ${code} è già in ToReview, in attesa di revisione`;
-      update('warn', msg);
-      setBanner('warn', msg);
-    } else if (res.status === 'duplicate') {
-      update('info', `🔁 ${(res.matches[0] && res.matches[0].title) || code} — già in libreria`);
-      showDuplicate(res);
-    }
-  };
-
-  const onScan = (decodedText) => {
-    if (paused) return;
-    const code = decodedText.replace(/[^0-9Xx]/g, '').toUpperCase();
-    const key = isbnKey(code);
-    const now = Date.now();
-    if (key === lastCode && now < ignoreUntil) return;
-    lastCode = key;
-    ignoreUntil = now + 3000;
-
-    const isIsbn = (code.length === 13 && /^97[89]/.test(code)) || code.length === 10;
-    if (!isIsbn) {
-      setBanner('warn', `Il codice ${decodedText} non è un ISBN — cerca il codice a barre che inizia con 978 o 979.`);
-      scanFeedback(false);
-      return;
-    }
-    if (inFlight.has(key)) {
-      setBanner('info', `⏳ ISBN ${code} già in elaborazione…`);
-      return;
-    }
-    scanFeedback(true);
-
-    const local = localMatches(key);
-    if (local.length) {
-      addLogEntry('')('info', `🔁 ${local[0].title} — già in libreria`);
-      showDuplicate({ isbn: code, matches: local });
-      return;
-    }
-
-    inFlight.add(key);
-    const targetShelf = shelf;
-    const update = addLogEntry(`⏳ ${code} — cerco il libro…`);
-    setBanner('info', `⏳ ISBN ${code} letto, cerco il libro…`);
-    scanIsbn({ isbn: code, library: targetShelf })
-      .then((res) => handleScanResult(res, code, targetShelf, update))
-      .catch((err) => {
-        const msg = `⚠️ ISBN ${code} — errore: ${err.message}`;
-        update('error', msg);
-        setBanner('error', msg);
-        scanFeedback(false);
-      })
-      .finally(() => inFlight.delete(key));
-  };
-
-  const closeSession = () => {
-    stopActiveScanner();
-    closeBottomSheet(sheetBackdrop, bottomSheet);
-  };
-
-  // Controls and feedback sit above the camera (sticky), so the video can
-  // never push "Chiudi" or the latest result out of view.
-  container.appendChild(
-    el('div', { className: 'scan-top' }, [
-      el('div', { className: 'scan-title-row' }, [
-        el('h2', { text: '📷 Scansiona ISBN' }),
-        el('button', { className: 'scan-close', text: 'Chiudi', onClick: closeSession }),
-      ]),
-      shelfBar,
-      banner,
-    ])
-  );
-  container.appendChild(el('div', { attrs: { id: 'isbn-reader' } }));
-  container.appendChild(counter);
-  container.appendChild(log);
-
-  activeScanCleanup = () => {
-    if (overlay) overlay.remove();
-    overlay = null;
-    if (booksChanged) renderActiveTab();
-  };
-
-  if (!window.Html5Qrcode) {
-    setBanner('error', 'Libreria di scansione non disponibile.');
-    return;
-  }
-  // Book barcodes are EAN-13; restricting the formats makes detection faster
-  // and more reliable than the library's default (which includes QR etc.).
-  const F = window.Html5QrcodeSupportedFormats;
-  const config = { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: true } };
-  if (F) config.formatsToSupport = [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128].filter((f) => f !== undefined);
-  scanner = new window.Html5Qrcode('isbn-reader', config);
-  activeScanner = scanner;
-  scanner
-    .start(
-      { facingMode: 'environment' },
-      {
-        fps: 10,
-        aspectRatio: 1.6,
-        qrbox: (w, h) => ({ width: Math.floor(Math.min(280, w * 0.85)), height: Math.floor(Math.min(110, h * 0.5)) }),
-      },
-      onScan
-    )
-    .catch((err) => setBanner('error', `Impossibile avviare la fotocamera: ${err}`));
-}
-
-function renderAddBookForm(container) {
-  container.innerHTML = '';
-
-  const titleInput = el('input', { className: 'form-input', attrs: { type: 'text', placeholder: 'Titolo *' } });
-  const authorInput = el('input', { className: 'form-input', attrs: { type: 'text', placeholder: 'Autore' } });
-  const isbnInput = el('input', { className: 'form-input', attrs: { type: 'text', placeholder: 'ISBN (opzionale)' } });
-
-  const shelfSelect = el('select', { className: 'form-select' }, [
-    el('option', { text: 'Scaffale (opzionale)', attrs: { value: '' } }),
-    ...SHELVES.map((s) => el('option', { text: s.key, attrs: { value: s.key } })),
-  ]);
-
-  const langSelect = el('select', { className: 'form-select' }, [
-    el('option', { text: 'Italiano (default)', attrs: { value: '' } }),
-    ...LANGUAGES.filter((l) => l.key !== 'IT').map((l) => el('option', { text: l.label, attrs: { value: l.key } })),
-  ]);
-
-  const message = el('div', { className: 'form-message' });
-
-  const cancelBtn = el('button', {
-    className: 'btn-secondary',
-    text: 'Annulla',
-    onClick: () => renderAddBookToggle(container),
-  });
-
-  const submitBtn = el('button', { className: 'btn-primary', text: 'Aggiungi' });
-  submitBtn.addEventListener('click', async () => {
-    const title = titleInput.value.trim();
-    if (!title) {
-      message.textContent = 'Il titolo è obbligatorio.';
-      message.className = 'form-message error';
-      return;
-    }
-
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Aggiungo…';
-    message.textContent = '';
-
-    const author = authorInput.value.trim();
-    const shelf = shelfSelect.value;
-    const langCode = langSelect.value;
-    const langName = LANG_CODE_TO_NAME[langCode] || '';
-
-    try {
-      await addBook({
-        title,
-        author,
-        shelf,
-        language: langName,
-        isbn: isbnInput.value.trim(),
-      });
-
-      // Optimistic local update so it shows up in Catalogo immediately,
-      // ahead of the next full refetch from the sheet.
-      const newBook = { t: title, a: author };
-      if (shelf) newBook.l = shelf;
-      if (langName) newBook.lang = langName;
-      state.books.push(newBook);
-
-      message.textContent = `"${title}" aggiunto.`;
-      message.className = 'form-message success';
-      setTimeout(() => {
-        renderAddBookToggle(container);
-        renderCatalogResults();
-      }, 900);
-    } catch (err) {
-      message.textContent = `Errore: ${err.message}`;
-      message.className = 'form-message error';
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Aggiungi';
-    }
-  });
-
-  container.appendChild(
-    el('div', { className: 'add-book-form' }, [
-      el('h3', { text: 'Nuovo libro' }),
-      el('div', { className: 'form-row' }, [titleInput]),
-      el('div', { className: 'form-row' }, [authorInput]),
-      el('div', { className: 'form-row' }, [shelfSelect]),
-      el('div', { className: 'form-row' }, [langSelect]),
-      el('div', { className: 'form-row' }, [isbnInput]),
-      message,
-      el('div', { className: 'form-actions' }, [submitBtn, cancelBtn]),
-    ])
-  );
-  titleInput.focus();
-}
-
-function renderCatalogResults() {
-  const panel = panels.catalogo;
-  const resultCount = panel.querySelector('#result-count');
-  const listEl = panel.querySelector('#catalog-list');
-  const loadMoreEl = panel.querySelector('#catalog-load-more');
-  const loaned = loanedTitlesSet();
-
-  const results = filteredCatalogBooks();
-  resultCount.textContent = `${results.length} ${results.length === 1 ? 'libro trovato' : 'libri trovati'}`;
-
-  const visibleCount = Math.min(results.length, state.catalogo.page * state.catalogo.pageSize);
-  renderGroupedBookList(listEl, results.slice(0, visibleCount), (b) => groupLetter(b.t), { loanedTitles: loaned, onOpen: openBookDetailSheet });
-
-  loadMoreEl.innerHTML = '';
-  if (visibleCount < results.length) {
-    loadMoreEl.appendChild(
-      el('button', {
-        className: 'load-more-btn',
-        text: `Carica altri (${results.length - visibleCount})`,
-        onClick: () => {
-          state.catalogo.page += 1;
-          renderCatalogResults();
-        },
-      })
-    );
+    const r = await api.call(action, payload);
+    if (r.book) mergeBook(r.book, payload.__id);
+    if (r.loan) { S.loans.push(r.loan); derive(); }
+    api.saveCache(S);
+    renderAll(); refreshDetail();
+    if (okMsg) toast(typeof okMsg === 'function' ? okMsg(r) : okMsg);
+    tick(true);
+    return r;
+  } catch (e) {
+    console.error(e);
+    tick(false);
+    if (e.message === 'UNAUTHORIZED') { toast('Il collegamento di questo dispositivo non è più valido', 4200); openConnect(true); }
+    else toast(navigator.onLine === false ? 'Sei offline: riprova quando torna la connessione' : humanError(e.message), 4200);
+    throw e;
   }
 }
+function humanError(m) {
+  if (/book not found/.test(m || '')) return 'Nel foglio non trovo più questo libro: aggiorna e riprova';
+  if (/loan not found/.test(m || '')) return 'Questo prestito non è più nel foglio: aggiorna e riprova';
+  return m || 'Operazione non riuscita';
+}
+const withId = (b, extra) => ({ ...ref(b), ...extra, __id: b.id });
 
-// ---------- Tab: Prestiti ----------
-//
-// Every active loan in the house (not just the current user's): which book,
-// which family member lent it, who has it, since when, and whether it's past
-// its expected return date. Filterable by who lent it; tapping a loan opens
-// the usual book detail sheet (where "Segna restituito" lives).
-
-// 'dd/mm/yyyy' (as parseLoans sends dates) -> Date at local midnight, or null.
-function parseDMY(value) {
-  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(value || '').trim());
-  if (!m) return null;
-  const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
-  return isNaN(d) ? null : d;
+/* ---------- covers in the background ---------- */
+async function backgroundCovers(force) {
+  if (S.offline || !S.loaded) return 0;
+  const save = async (b, url) => {
+    paintCover(b);
+    if (api.canWrite() && b.row) await api.call('setCover', { ...ref(b), cover: url }).catch(() => {});
+  };
+  const hits = await fillMissing(S.books, { save, limit: force ? 400 : 60, force, progress: force ? coverProgress : null });
+  if (hits) api.saveCache(S);
+  return hits;
+}
+function paintCover(b) {
+  for (const cv of $$(`[data-id="${CSS.escape(b.id)}"] .cv`)) cv.innerHTML = coverInner(b);
+  if (D.open?.id === b.id) refreshDetail();
 }
 
-// Whole days a loan is past its expected return (0 if not overdue / no date).
-function daysOverdue(loan) {
-  const due = parseDMY(loan.expectedReturn);
-  if (!due) return 0;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.max(0, Math.round((today - due) / 86400000));
+/* =====================================================================
+   Building blocks
+   ===================================================================== */
+
+function cellHTML(b, cap) {
+  const st = statusOf(b);
+  const caption = cap !== undefined ? cap : st.short;
+  const label = b.title + (b.author ? ', di ' + b.author : '') + (st.short ? ', ' + st.short : '');
+  return `<button type="button" class="cell${D.open?.id === b.id ? ' held' : ''}" data-id="${esc(b.id)}" aria-label="${esc(label)}"><span class="cbox">${coverHTML(b)}</span><span class="ct">${esc(b.title)}</span><span class="ca">${esc(b.author || ' ')}</span>${caption ? `<span class="cs ${st.k}${st.late > 0 ? ' late' : ''}">${esc(caption)}</span>` : ''}</button>`;
+}
+function badgesOf(b, st) {
+  return [
+    b.series ? `<span class="badge series">${esc(b.series)}${b.seriesNo ? ' · ' + esc(b.seriesNo) : ''}</span>` : '',
+    st.k === 'loan' ? `<span class="badge ${st.late > 0 ? 'late' : 'loan'}">${esc(st.short)}${st.late > 0 ? ' · in ritardo' : ''}</span>` : st.k === 'held' ? `<span class="badge held">${esc(st.short)}</span>` : '',
+    b.copies > 1 ? `<span class="badge">${b.copies} copie</span>` : '',
+  ].join('');
+}
+function rowHTML(b, sub, opts = {}) {
+  const st = statusOf(b);
+  const badges = opts.noBadges ? '' : badgesOf(b, st);
+  const shelf = !opts.noShelf && b.shelf && st.k === 'shelf' ? `<span class="rs">${esc(shelfShort(b.shelf))}</span>` : '';
+  return `<button type="button" class="row brow${D.open?.id === b.id ? ' held' : ''}" data-id="${esc(b.id)}"${opts.loan ? ` data-loan="${esc(opts.loan)}"` : ''}><span class="cbox">${coverHTML(b)}</span><span class="rt"><b>${esc(b.title)}</b>${sub === '' ? '' : `<span>${esc(sub ?? (b.author || 'Autore non indicato'))}</span>`}${shelf}${badges ? `<span class="badges">${badges}</span>` : ''}${opts.extra || ''}</span>${ICON.chev}</button>`;
+}
+function stripHTML(id, title, items, cap) {
+  if (!items.length) return '';
+  return `<section class="shelf-s" id="${id}"><div class="shelf-h"><h2>${esc(title)}</h2></div><div class="strip">${items.map((x) => cellHTML(x.b || x, cap ? cap(x) : undefined)).join('')}</div></section>`;
+}
+const notice = () => (api.demo
+  ? '<p class="warn">Modalità prova: stai guardando una copia della libreria e le modifiche non vengono salvate.</p>'
+  : S.offline ? '<p class="warn">Sei offline o il foglio non risponde: vedi l\'ultima copia salvata.</p>' : '');
+
+/* =====================================================================
+   Tabs and chrome
+   ===================================================================== */
+
+// Page titles (the tab bar keeps its short labels in index.html).
+const TABS = { io: 'I miei libri', libreria: 'Libreria', prestiti: 'Prestiti', famiglia: 'Famiglia' };
+let largeObs;
+
+function setTab(t, keepScroll) {
+  if (!TABS[t]) t = 'libreria';
+  S.tab = t;
+  LS.set('hl.tab', t);
+  $$('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+  const i = Object.keys(TABS).indexOf(t);
+  $('.tabbar-in').style.setProperty('--i', i);
+  $$('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + t));
+  $('#barTitle').textContent = TABS[t];
+  renderAll();
+  if (!keepScroll) scrollTo(0, 0);
+}
+$$('.tab').forEach((b) => (b.onclick = () => (S.tab === b.dataset.tab ? scrollTo({ top: 0, behavior: RM.matches ? 'auto' : 'smooth' }) : setTab(b.dataset.tab))));
+// Focus in the same tap, or iOS won't bring up the keyboard.
+$('#searchTab').onclick = () => { if (S.tab !== 'libreria') setTab('libreria'); $('#q').focus({ preventScroll: true }); $('#q').scrollIntoView({ block: 'center', behavior: RM.matches ? 'auto' : 'smooth' }); };
+
+function renderAll() {
+  ({ io: renderIo, libreria: renderLib, prestiti: renderLoans, famiglia: renderFamily })[S.tab]();
+  const big = $('.view.on .large');
+  largeObs?.disconnect();
+  if (big) {
+    const top = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--top')) || 0;
+    largeObs = new IntersectionObserver(([e]) => $('#bar').classList.toggle('scrolled', !e.isIntersecting), { rootMargin: `-${56 + top}px 0px 0px 0px` });
+    largeObs.observe(big);
+  }
+  if (S.tab !== 'libreria') { $('#index').hidden = true; document.body.classList.remove('has-index'); }
 }
 
-function renderTabPrestiti() {
-  const panel = panels.prestiti;
-  panel.innerHTML = '';
+/* =====================================================================
+   Libreria
+   ===================================================================== */
 
-  panel.appendChild(
-    el('button', { className: 'new-loan-btn', text: '+ Nuovo prestito', onClick: openNewLoanPicker })
-  );
-
-  const loans = state.loans;
-  const overdueCount = loans.filter((l) => daysOverdue(l) > 0).length;
-
-  panel.appendChild(
-    el('div', { className: 'loans-summary' }, [
-      el('div', { className: 'loans-summary-count', text: String(loans.length) }),
-      el('div', {}, [
-        el('div', { className: 'loans-summary-label', text: loans.length === 1 ? 'libro in prestito' : 'libri in prestito' }),
-        overdueCount
-          ? el('div', { className: 'loans-summary-overdue', text: `${overdueCount} in ritardo` })
-          : null,
-      ]),
-    ])
-  );
-
-  if (!loans.length) {
-    panel.appendChild(el('div', { className: 'card-empty', text: 'Nessun libro in prestito al momento.' }));
-    return;
+function libList() {
+  let l = S.books;
+  if (S.avail === 'home') l = l.filter((b) => !S.loanOf.has(b.id));
+  else if (S.avail === 'out') l = l.filter((b) => S.loanOf.has(b.id) || b.heldBy);
+  if (S.shelfF) l = l.filter((b) => (b.shelf || '—') === S.shelfF);
+  if (S.langF) l = l.filter((b) => b.lang === S.langF);
+  const isbn = /\d{9}/.test(S.q.replace(/[\s-]/g, '')) && scanner.normIsbn(S.q);
+  if (isbn) l = l.filter((b) => scanner.normIsbn(b.isbn) === isbn);
+  else {
+    const terms = fold(S.q).trim().split(/\s+/).filter(Boolean);
+    if (terms.length) l = l.filter((b) => terms.every((t) => b._hay.includes(t)));
   }
+  const by = {
+    title: (a, b) => a._t.localeCompare(b._t) || a._a.localeCompare(b._a),
+    author: (a, b) => a._a.localeCompare(b._a) || a._s.localeCompare(b._s) || a._t.localeCompare(b._t),
+    recent: (a, b) => (b.added || '').localeCompare(a.added || '') || a._t.localeCompare(b._t),
+    shelf: (a, b) => shelfRank(a.shelf) - shelfRank(b.shelf) || a._t.localeCompare(b._t),
+  }[S.sort] || ((a, b) => a._t.localeCompare(b._t));
+  return l.slice().sort(by);
+}
+const shelfRank = (s) => { const i = shelvesAll().indexOf(s); return i < 0 ? 999 : i; };
+const letterOf = (b) => { const c = ((S.sort === 'author' ? b._a : b._t)[0] || '').toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
 
-  // Lender chips: family members who currently have something lent out (in
-  // MEMBERS order), then any other lender name the sheet has.
-  const lenders = new Set(loans.map((l) => l.lentBy || ''));
-  if (state.prestiti.lender !== 'Tutti' && !lenders.has(state.prestiti.lender)) state.prestiti.lender = 'Tutti';
-  const chips = [{ key: 'Tutti', label: 'Tutti' }];
-  for (const m of MEMBERS) if (lenders.has(m.name)) chips.push({ key: m.name, label: m.name });
-  for (const name of lenders) {
-    if (!MEMBERS.some((m) => m.name === name)) chips.push({ key: name, label: name || 'Sconosciuto' });
+function renderLib() {
+  const v = $('#v-libreria');
+  if (!v.dataset.built) {
+    v.dataset.built = '1';
+    v.innerHTML = `<h1 class="large">Libreria</h1><p class="sub" id="libSub"></p>
+      <label class="sf">${ICON.search}<input id="q" type="search" enterkeyhint="search" placeholder="Titolo, autore, serie, ISBN, scaffale" autocomplete="off" aria-label="Cerca nella libreria"><button type="button" class="sclear" id="qClear" aria-label="Cancella" hidden>${ICON.clear}</button></label>
+      <div class="tools">${segHTML('availSeg', [['all', 'Tutti'], ['home', 'In casa'], ['out', 'Fuori posto']], S.avail, 'Dove sono')}
+        <button type="button" class="pd" id="shelfPd" data-menu></button><button type="button" class="pd" id="langPd" data-menu></button>
+        <button type="button" class="ibs" id="sortBtn" data-menu aria-label="Ordina e visualizza">${ICON.sort}</button></div>
+      <div id="libNotice"></div><div id="libBody"></div>`;
+    let qt;
+    $('#q').addEventListener('input', (e) => { S.q = e.target.value; $('#qClear').hidden = !S.q; clearTimeout(qt); qt = setTimeout(renderLib, 90); });
+    $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+    $('#qClear').onclick = () => { S.q = ''; $('#q').value = ''; $('#qClear').hidden = true; renderLib(); $('#q').focus(); };
+    $('#availSeg').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) { S.avail = b.dataset.v; setSeg($('#availSeg'), S.avail); renderLib(); } };
+    $('#shelfPd').onclick = (e) => popMenu(e.currentTarget, [
+      { label: 'Tutti gli scaffali', on: !S.shelfF, fn: () => { S.shelfF = ''; renderLib(); } },
+      ...shelvesAll().map((s) => ({ label: `${shelfShort(s)} · ${S.books.filter((b) => b.shelf === s).length}`, on: S.shelfF === s, fn: () => { S.shelfF = s; renderLib(); } })),
+      ...(S.books.some((b) => !b.shelf) ? [{ label: `Senza scaffale · ${S.books.filter((b) => !b.shelf).length}`, on: S.shelfF === '—', fn: () => { S.shelfF = '—'; renderLib(); } }] : []),
+    ]);
+    $('#langPd').onclick = (e) => popMenu(e.currentTarget, [
+      { label: 'Tutte le lingue', on: !S.langF, fn: () => { S.langF = ''; renderLib(); } },
+      ...[...new Set(S.books.map((b) => b.lang))].sort((a, b) => (a === 'Italian' ? -1 : b === 'Italian' ? 1 : langLabel(a).localeCompare(langLabel(b))))
+        .map((l) => ({ label: `${langLabel(l)} · ${S.books.filter((b) => b.lang === l).length}`, on: S.langF === l, fn: () => { S.langF = l; renderLib(); } })),
+    ]);
+    $('#sortBtn').onclick = (e) => popMenu(e.currentTarget, [
+      { head: 'Ordina per' },
+      ...[['title', 'Titolo'], ['author', 'Autore'], ['recent', 'Aggiunti di recente'], ['shelf', 'Scaffale']].map(([k, l]) => ({ label: l, on: S.sort === k, fn: () => { S.sort = k; LS.set('hl.sort', k); renderLib(); } })),
+      { head: 'Mostra' },
+      ...[['grid', 'Copertine'], ['list', 'Elenco']].map(([k, l]) => ({ label: l, on: S.view === k, fn: () => { S.view = k; LS.set('hl.view', k); renderLib(); } })),
+    ]);
   }
+  const list = S.loaded ? libList() : [];
+  const n = S.books.length;
+  $('#libSub').textContent = !S.loaded ? 'Apro la libreria…' : `${plural(n, 'libro', 'libri')}${list.length !== n ? ` · ${list.length} mostrati` : ''}`;
+  const pd = (el, on, text) => { el.className = 'pd' + (on ? ' on' : ''); el.innerHTML = `<span>${esc(text)}</span>${ICON.down}`; };
+  pd($('#shelfPd'), S.shelfF, S.shelfF ? (S.shelfF === '—' ? 'Senza scaffale' : shelfShort(S.shelfF)) : 'Scaffale');
+  pd($('#langPd'), S.langF, S.langF ? langLabel(S.langF) : 'Lingua');
+  $('#langPd').hidden = new Set(S.books.map((b) => b.lang)).size < 2 && !S.langF;
+  $('#libNotice').innerHTML = notice();
+  const body = $('#libBody'), idx = $('#index');
+  const noIndex = () => { idx.hidden = true; document.body.classList.remove('has-index'); };
+  if (!S.loaded) { body.innerHTML = `<div class="grid">${'<div class="sk"></div>'.repeat(12)}</div>`; return noIndex(); }
+  if (!n) { body.innerHTML = '<div class="empty"><b>La libreria è vuota</b>Tocca + per aggiungere il primo libro.</div>'; return noIndex(); }
+  if (!list.length) { body.innerHTML = `<div class="empty"><b>Nessun risultato</b>${S.q ? `Nessun libro corrisponde a «${esc(S.q)}».` : 'Nessun libro con questi filtri.'}</div>`; return noIndex(); }
 
-  const chipRow = el('div', { className: 'chip-row' });
-  panel.appendChild(chipRow);
-  const list = el('div', { className: 'card' });
-  panel.appendChild(list);
+  const block = (books) => (S.view === 'list' ? `<div class="group">${books.map((b) => rowHTML(b)).join('')}</div>` : `<div class="grid">${books.map((b) => cellHTML(b)).join('')}</div>`);
+  if (S.sort === 'shelf') {
+    const groups = new Map();
+    for (const b of list) (groups.get(b.shelf) || groups.set(b.shelf, []).get(b.shelf)).push(b);
+    body.innerHTML = [...groups.entries()].map(([s, bs]) => `<h2 class="sect">${esc(s || 'Senza scaffale')}<small>${plural(bs.length, 'libro', 'libri')}</small></h2>${block(bs)}`).join('');
+    return noIndex();
+  }
+  body.innerHTML = block(list);
+  S.firsts = new Map();
+  if (S.sort !== 'recent') for (const b of list) { const L = letterOf(b); if (!S.firsts.has(L)) S.firsts.set(L, b.id); }
+  idx.innerHTML = [...S.firsts.keys()].map((L) => `<span data-l="${L}">${L}</span>`).join('');
+  idx.hidden = S.firsts.size < 5;
+  document.body.classList.toggle('has-index', !idx.hidden);
+}
 
-  const renderList = () => {
-    renderChipRow(chipRow, chips, state.prestiti.lender, (key) => {
-      state.prestiti.lender = key;
-      renderList();
+// A–Z index on the right edge: tap or slide a finger along it.
+let lastL = '';
+function scrub(e) {
+  const ix = $('#index'), r = ix.getBoundingClientRect();
+  const el = document.elementFromPoint(r.left + r.width / 2, Math.min(r.bottom - 2, Math.max(r.top + 2, e.clientY)))?.closest('[data-l]');
+  if (!el || el.dataset.l === lastL) return;
+  lastL = el.dataset.l;
+  tick();
+  const id = S.firsts.get(lastL);
+  if (id) $(`#libBody [data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' });
+}
+$('#index').addEventListener('pointerdown', (e) => { e.preventDefault(); $('#index').setPointerCapture(e.pointerId); lastL = ''; scrub(e); $('#index').onpointermove = scrub; });
+['pointerup', 'pointercancel'].forEach((t) => $('#index').addEventListener(t, () => { $('#index').onpointermove = null; }));
+
+/* =====================================================================
+   Io
+   ===================================================================== */
+
+function chooserHTML() {
+  return `<div class="faces">${MEMBERS.map((m) => `<button type="button" class="facebtn${m.name === S.me ? ' on' : ''}" data-pick="${esc(m.name)}">${face(m.name, 72)}<span>${esc(m.name)}</span></button>`).join('')}</div>`;
+}
+function bindChooser(root, done) {
+  $$('[data-pick]', root).forEach((b) => (b.onclick = () => { S.me = b.dataset.pick; LS.set('hl.me', S.me); tick(); done(S.me); }));
+}
+function openChooser(then) {
+  openModal({ title: 'Chi sei?', left: { label: 'Chiudi', fn: closeModal }, body: `<p class="lead">Serve per sapere chi prende, presta o legge un libro. Resta ricordato su questo dispositivo.</p>${chooserHTML()}` });
+  bindChooser(modalBody(), (n) => { closeModal(); renderAll(); refreshDetail(); toast(`Ciao, ${n}`); then?.(n); });
+}
+
+function renderIo() {
+  const v = $('#v-io');
+  if (!S.me) {
+    v.innerHTML = `<h1 class="large">I miei libri</h1><p class="sub">Chi sei? Scegli la tua faccia per vedere i tuoi libri.</p>${notice()}${chooserHTML()}`;
+    return bindChooser(v, () => renderAll());
+  }
+  const held = S.books.filter((b) => b.heldBy === S.me);
+  const lent = S.loans.filter((l) => l.lentBy === S.me);
+  const read = S.books.filter((b) => b.readBy.includes(S.me));
+  const recent = S.books.filter((b) => b.added).sort((a, b) => b.added.localeCompare(a.added)).slice(0, 18);
+  const series = seriesAll().filter((s) => s.list.length > 1);
+  v.innerHTML = `<div class="lt"><h1 class="large">I miei libri</h1><button type="button" class="ib me" id="meFace" aria-label="Sei ${esc(S.me)}: cambia persona">${face(S.me, 44)}</button></div>${notice()}
+    <div class="stats">
+      <button type="button" class="stat" data-go="s-held"><b>${held.length}</b><span>Con te</span></button>
+      <button type="button" class="stat" data-go="s-lent"><b>${lent.length}</b><span>Hai prestato</span></button>
+      <button type="button" class="stat" data-go="s-read"><b>${read.length}</b><span>Letti</span></button>
+    </div>
+    ${stripHTML('s-held', 'Con te', held, () => '')}
+    ${stripHTML('s-lent', 'Hai prestato', lent.map((l) => ({ b: bookOfLoan(l), l })), (x) => `a ${x.l.borrowedBy}${lateBy(x.l) > 0 ? ' · in ritardo' : ''}`)}
+    ${stripHTML('s-read', 'Letti da te', read, () => '')}
+    ${!held.length && !lent.length && !read.length ? '<p class="hint">Qui compariranno i libri che hai in mano, quelli che hai prestato e quelli che hai letto: apri un libro dalla Libreria per segnarlo.</p>' : ''}
+    ${stripHTML('s-recent', 'Aggiunti di recente', recent, (b) => (b.added ? fmtDay(b.added) : ''))}
+    ${series.length ? `<section class="shelf-s"><div class="shelf-h"><h2>Serie</h2></div><div class="strip">${series.map((s) => `<button type="button" class="cell" data-series="${esc(s.name)}"><span class="cbox">${coverHTML(s.list[0])}</span><span class="ct">${esc(s.name)}</span><span class="ca">${plural(s.list.length, 'volume', 'volumi')}</span></button>`).join('')}</div></section>` : ''}`;
+  $('#meFace').onclick = () => openChooser();
+  $$('.stat', v).forEach((s) => (s.onclick = () => $('#' + s.dataset.go)?.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' })));
+  $$('[data-series]', v).forEach((s) => (s.onclick = () => openSeries(s.dataset.series)));
+}
+
+function openSeries(name) {
+  const s = seriesAll().find((x) => x.name === name);
+  if (!s) return;
+  openModal({ title: name, left: { label: 'Chiudi', fn: closeModal }, body: `<p class="lead">${plural(s.list.length, 'volume', 'volumi')} in casa</p><div class="group">${s.list.map((b) => rowHTML(b, `${b.seriesNo ? 'Volume ' + b.seriesNo + ' · ' : ''}${b.author || ''}`, { noBadges: false })).join('')}</div>` });
+  bindModalBooks();
+}
+function bindModalBooks() {
+  modalBody().onclick = (e) => {
+    const r = e.target.closest('[data-id]');
+    if (!r) return;
+    const b = S.byId.get(r.dataset.id) || (r.dataset.loan && stubBook(S.loans.find((l) => l.id === r.dataset.loan)));
+    if (b) closeModal().then(() => openDetail(b, null));
+  };
+}
+
+/* =====================================================================
+   Prestiti
+   ===================================================================== */
+
+function renderLoans() {
+  const v = $('#v-prestiti');
+  const late = S.loans.filter((l) => lateBy(l) > 0);
+  const lenders = MEMBERS.map((m) => m.name).filter((n) => S.loans.some((l) => l.lentBy === n));
+  if (S.loanF && !lenders.includes(S.loanF)) S.loanF = '';
+  const shown = S.loans.filter((l) => !S.loanF || l.lentBy === S.loanF)
+    .sort((a, b) => (lateBy(b) > 0) - (lateBy(a) > 0) || lateBy(b) - lateBy(a) || (a.date || '').localeCompare(b.date || ''));
+  const lrow = (l) => {
+    const b = bookOfLoan(l), d = lateBy(l);
+    const when = `dal ${fmtDay(l.date) || '—'}${l.due ? ` · rientro ${fmtDay(l.due)}` : ''}`;
+    return rowHTML(b, '', {
+      loan: l.id, noBadges: true, noShelf: true,
+      extra: `<span class="who">${face(l.lentBy, 20)}<span>${esc(l.lentBy || '—')}</span><span class="arrow">→</span><span>${esc(l.borrowedBy)}</span></span><span>${when}</span>${d > 0 ? `<span class="badges"><span class="badge late">In ritardo di ${plural(d, 'giorno', 'giorni')}</span></span>` : ''}${l.notes ? `<span class="note">${esc(l.notes)}</span>` : ''}`,
     });
-
-    // Overdue first (most overdue on top), then oldest loan first.
-    const visible = loans
-      .filter((l) => state.prestiti.lender === 'Tutti' || (l.lentBy || '') === state.prestiti.lender)
-      .map((l) => ({ loan: l, overdue: daysOverdue(l), lent: parseDMY(l.dateLent) }))
-      .sort((a, b) => b.overdue - a.overdue || (a.lent || 0) - (b.lent || 0));
-
-    list.innerHTML = '';
-    for (const { loan, overdue } of visible) {
-      const book = state.books.find((b) => b.t === loan.book);
-      const lender = MEMBERS.find((m) => m.name === loan.lentBy);
-      const dates = [`dal ${formatDateDMY(loan.dateLent)}`];
-      if (loan.expectedReturn) dates.push(`rientro ${loan.expectedReturn}`);
-
-      const badges = [];
-      if (overdue > 0) {
-        badges.push(el('span', { className: 'badge-overdue', text: `in ritardo da ${overdue} ${overdue === 1 ? 'giorno' : 'giorni'}` }));
-      }
-      const shelf = loan.library || (book && book.l);
-      if (shelf) badges.push(el('span', { className: 'book-shelf', text: shelfLabel(shelf) }));
-
-      list.appendChild(
-        el(
-          'div',
-          {
-            className: 'book-row loan-row book-row-clickable',
-            // A loan whose title isn't in Books still opens, with a stub
-            // book, so it can be marked returned (and get a shelf).
-            onClick: () => openBookDetailSheet(book || { t: loan.book, notInCatalog: true }),
-          },
-          [
-            lender
-              ? memberFaceEl(lender, 'loan-row-face')
-              : el('span', { className: 'loan-row-face loan-row-face-empty', text: '👤' }),
-            el('div', { className: 'book-info' }, [
-              el('div', { className: 'book-title', text: loan.book }),
-              el('div', { className: 'loan-who' }, [
-                el('strong', { text: loan.lentBy || 'Sconosciuto' }),
-                el('span', { className: 'loan-arrow', text: ' → ' }),
-                el('strong', { text: loan.borrowedBy || '—' }),
-              ]),
-              el('div', { className: 'book-author', text: dates.join(' · ') }),
-              loan.notes ? el('div', { className: 'book-author', text: loan.notes }) : null,
-              badges.length ? el('div', { className: 'book-meta' }, badges) : null,
-            ]),
-          ]
-        )
-      );
-    }
   };
-  renderList();
+  v.innerHTML = `<h1 class="large">Prestiti</h1><p class="sub">${S.loans.length ? `${plural(S.loans.length, 'libro fuori casa', 'libri fuori casa')}${late.length ? ` · ${late.length} in ritardo` : ''}` : 'Nessun libro in prestito'}</p>${notice()}
+    <div class="btns left"><button type="button" class="bt tinted sm" id="newLoan">${ICON.plus}Nuovo prestito</button></div>
+    ${lenders.length > 1 ? `<div class="chips"><button type="button" class="chip${!S.loanF ? ' on' : ''}" data-f="">Tutti</button>${lenders.map((n) => `<button type="button" class="chip${S.loanF === n ? ' on' : ''}" data-f="${esc(n)}">${face(n, 22)}${esc(n)}</button>`).join('')}</div>` : ''}
+    ${shown.length ? `<div class="group">${shown.map(lrow).join('')}</div>` : S.loans.length ? '' : '<div class="empty"><b>Tutto in casa</b>Quando presti un libro a qualcuno fuori casa lo trovi qui, con la data di rientro.</div>'}`;
+  $$('.chip', v).forEach((b) => (b.onclick = () => { S.loanF = b.dataset.f; renderLoans(); }));
+  $('#newLoan').onclick = openLoanPicker;
+}
+function openLoanPicker() {
+  const draw = (q) => {
+    const t = fold(q).trim();
+    const l = S.books.filter((b) => !S.loanOf.has(b.id) && (!t || t.split(/\s+/).every((w) => b._hay.includes(w)))).sort((a, b) => a._t.localeCompare(b._t)).slice(0, 60);
+    $('#pickList').innerHTML = l.length ? `<div class="group">${l.map((b) => rowHTML(b)).join('')}</div>` : '<p class="empty">Nessun libro disponibile.</p>';
+  };
+  openModal({ title: 'Nuovo prestito', left: { label: 'Annulla', fn: closeModal }, body: `<label class="sf">${ICON.search}<input id="pickQ" type="search" placeholder="Cerca il libro da prestare" autocomplete="off"></label><div id="pickList" style="margin-top:16px"></div>` });
+  draw('');
+  $('#pickQ').oninput = (e) => draw(e.target.value);
+  $('#pickList').onclick = (e) => {
+    const r = e.target.closest('[data-id]');
+    const b = r && S.byId.get(r.dataset.id);
+    if (b) closeModal().then(() => openDetail(b, null, 'lend'));
+  };
+  if (!isPhone()) setTimeout(() => $('#pickQ')?.focus(), 60);
 }
 
-// ---------- Tab: Famiglia ----------
+/* =====================================================================
+   Famiglia
+   ===================================================================== */
 
-function renderTabFamiglia() {
-  const panel = panels.famiglia;
-  panel.innerHTML = '';
-
-  const list = el('div', { className: 'card' });
-  panel.appendChild(list);
-
-  for (const member of MEMBERS) {
-    const heldCount = state.books.filter((b) => b.h === member.name).length;
-    const loanCount = state.loans.filter((l) => l.lentBy === member.name).length;
-    const row = el(
-      'div',
-      { className: 'member-row', onClick: () => openMemberSheet(member) },
-      [
-        memberFaceEl(member, 'member-row-face'),
-        el('span', { className: 'member-row-name', text: member.name }),
-        el('span', {
-          className: 'member-row-stats',
-          html: `${heldCount} libri<br>${loanCount} prestiti`,
-        }),
-      ]
-    );
-    list.appendChild(row);
-  }
-
-  const totalCopies = state.books.length;
-  const uniqueTitles = new Set(state.books.map((b) => `${b.t}|${b.a || ''}`)).size;
-  const uniqueAuthors = new Set(state.books.map((b) => b.a).filter(Boolean)).size;
-  const activeLoans = state.loans.length;
-
-  const statsGrid = el('div', { className: 'stats-grid' });
-  panel.appendChild(statsGrid);
-  renderStatsGrid(statsGrid, [
-    { value: uniqueTitles, label: 'Titoli' },
-    { value: totalCopies, label: 'Copie totali' },
-    { value: uniqueAuthors, label: 'Autori unici' },
-    { value: activeLoans, label: 'Prestiti attivi' },
-  ]);
-
-  panel.appendChild(
-    el('div', {
-      className: 'footer-note',
-      text: `Dati aggiornati al ${formatDateDMY(state.updatedAt)}`,
-    })
-  );
+const memberStats = (m) => ({
+  held: S.books.filter((b) => b.heldBy === m).length,
+  lent: S.loans.filter((l) => l.lentBy === m).length,
+  read: S.books.filter((b) => b.readBy.includes(m)).length,
+});
+function renderFamily() {
+  const v = $('#v-famiglia');
+  const copies = S.books.reduce((n, b) => n + (b.copies || 1), 0);
+  const authors = new Set(S.books.flatMap((b) => String(b.author).split(/\s*[,;]\s*/)).map((a) => fold(a).trim()).filter(Boolean)).size;
+  const series = seriesAll().length;
+  const shelves = shelvesAll().map((s) => ({ s, n: S.books.filter((b) => b.shelf === s).length })).filter((x) => x.n);
+  const noShelf = S.books.filter((b) => !b.shelf).length;
+  v.innerHTML = `<h1 class="large">Famiglia</h1><p class="sub">${plural(MEMBERS.length, 'persona', 'persone')} · ${plural(S.books.length, 'libro', 'libri')}</p>${notice()}
+    <div class="group">${MEMBERS.map((m) => {
+      const s = memberStats(m.name);
+      const parts = [s.held && `${s.held} con sé`, s.lent && `${s.lent} prestati`, s.read && `${s.read} letti`].filter(Boolean);
+      return `<button type="button" class="row brow person" data-m="${esc(m.name)}">${face(m.name, 44)}<span class="rt"><b>${esc(m.name)}${m.name === S.me ? ' <span class="badge held">Tu</span>' : ''}</b><span>${parts.join(' · ') || 'Nessun libro fuori posto'}</span></span>${ICON.chev}</button>`;
+    }).join('')}</div>
+    <h2 class="sect">La biblioteca</h2>
+    <div class="stats four">
+      <div class="stat"><b>${S.books.length}</b><span>Titoli</span></div><div class="stat"><b>${copies}</b><span>Copie</span></div>
+      <div class="stat"><b>${authors}</b><span>Autori</span></div><div class="stat"><b>${series}</b><span>Serie</span></div>
+    </div>
+    <h2 class="sect">Scaffali</h2>
+    <div class="group">${shelves.map(({ s, n }) => `<button type="button" class="row plain go" data-shelf="${esc(s)}"><span>${esc(s)}</span><span class="rv">${n}</span>${ICON.chev}</button>`).join('')}${noShelf ? `<button type="button" class="row plain go" data-shelf="—"><span>Senza scaffale</span><span class="rv">${noShelf}</span>${ICON.chev}</button>` : ''}</div>
+    <p class="foot">${S.updatedAt ? `Dati del foglio aggiornati ${fmtDay(S.updatedAt.slice(0, 10), true)}` : ''}</p>`;
+  $$('[data-m]', v).forEach((b) => (b.onclick = () => openMember(b.dataset.m)));
+  $$('[data-shelf]', v).forEach((b) => (b.onclick = () => { S.shelfF = b.dataset.shelf; S.q = ''; const q = $('#q'); if (q) q.value = ''; setTab('libreria'); }));
 }
-
-function openMemberSheet(member) {
-  openBottomSheet(sheetBackdrop, bottomSheet, sheetContent, (container) => {
-    container.appendChild(
-      el('div', { className: 'sheet-member-header' }, [
-        memberFaceEl(member, 'sheet-member-face'),
-        el('h2', { text: member.name }),
-      ])
-    );
-
-    const heldBooks = state.books.filter((b) => b.h === member.name);
-    const memberLoans = state.loans.filter((l) => l.lentBy === member.name);
-
-    container.appendChild(el('div', { className: 'sheet-section-title', text: `Libri (${heldBooks.length})` }));
-    const bookList = el('div');
-    renderBookList(bookList, heldBooks, { loanedTitles: loanedTitlesSet(), onOpen: openBookDetailSheet });
-    container.appendChild(bookList);
-
-    container.appendChild(el('div', { className: 'sheet-section-title', text: `Prestiti (${memberLoans.length})` }));
-    if (!memberLoans.length) {
-      container.appendChild(el('div', { className: 'card-empty', text: 'Nessun prestito attivo.' }));
-    } else {
-      for (const loan of memberLoans) {
-        container.appendChild(
-          el('div', { className: 'book-row' }, [
-            el('div', { className: 'book-info' }, [
-              el('div', { className: 'book-title', text: loan.book }),
-              el('div', {
-                className: 'book-author',
-                text: `a ${loan.borrowedBy} · dal ${formatDateDMY(loan.dateLent)}`,
-              }),
-            ]),
-          ])
-        );
-      }
-    }
+function openMember(m) {
+  const held = S.books.filter((b) => b.heldBy === m);
+  const lent = S.loans.filter((l) => l.lentBy === m);
+  const read = S.books.filter((b) => b.readBy.includes(m));
+  const sec = (t, rows) => (rows.length ? `<p class="gh">${t}</p><div class="group">${rows.join('')}</div>` : '');
+  openModal({
+    title: m, left: { label: 'Chiudi', fn: closeModal },
+    body: `<div class="hello">${face(m, 84)}<b>${esc(m)}</b><p>${held.length} con sé · ${lent.length} prestati · ${read.length} letti</p></div>
+      ${sec('Ha con sé', held.map((b) => rowHTML(b)))}
+      ${sec('Ha prestato', lent.map((l) => rowHTML(bookOfLoan(l), `a ${l.borrowedBy} · dal ${fmtDay(l.date)}`, { loan: l.id })))}
+      ${sec('Ha letto', read.map((b) => rowHTML(b)))}
+      ${m !== S.me ? `<div class="group"><button type="button" class="row" id="beMe">Sono ${esc(m)}</button></div>` : ''}`,
   });
+  bindModalBooks();
+  $('#beMe')?.addEventListener('click', () => { S.me = m; LS.set('hl.me', m); renderAll(); closeModal(); toast(`Ciao, ${m}`); });
 }
 
-// ---------- Book detail sheet ----------
-//
-// Opened by tapping any book row (Catalogo, Io's "I tuoi libri", or a
-// member's book list in Famiglia). Shows everything known about the book
-// (cover, series, shelf, publisher/year/ISBN, subjects, notes) plus the
-// lending actions in one place. Three mutually-exclusive lending states,
-// same precedence as the sheet's own Status formula (In prestito > Con X >
-// available): an active Loans row always wins over the informal Held By
-// marker. Lending/holding never changes Library on its own; it's only
-// written when the user explicitly picks a shelf — "Cambia scaffale", or
-// confirming/choosing where the book goes when putting it back.
-const LANG_FULL_NAME = { IT: 'Italiano', EN: 'Inglese', ES: 'Spagnolo', DE: 'Tedesco' };
-
-// <select> of every known shelf, preselecting `current`. A current value not
-// in SHELVES (a shelf the sheet has but this app's list doesn't) is kept as
-// an option so it isn't silently lost.
-function shelfSelectEl(current, placeholder) {
-  const options = [el('option', { text: placeholder, attrs: { value: '' } })];
-  if (current && !SHELVES.some((s) => s.key === current)) {
-    options.push(el('option', { text: current, attrs: { value: current } }));
-  }
-  for (const s of SHELVES) options.push(el('option', { text: s.key, attrs: { value: s.key } }));
-  const select = el('select', { className: 'form-select' }, options);
-  select.value = current || '';
-  return select;
-}
-
-// Date -> 'YYYY-MM-DD' in local time (what <input type="date"> uses).
-function isoDateLocal(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-// 'YYYY-MM-DD' -> 'dd/mm/yyyy' without going through Date (no timezone shift).
-function isoToDMY(iso) {
-  const [y, m, d] = String(iso).split('-');
-  return `${d}/${m}/${y}`;
-}
-
-// "+ Nuovo prestito": pick the book from the catalog (search just filters
-// the list — no free-typed titles, so the loan always matches a real Books
-// row), then the book's detail sheet opens straight on the lend form.
-// Books already on loan aren't offered.
-function openNewLoanPicker() {
-  openBottomSheet(sheetBackdrop, bottomSheet, sheetContent, (container) => {
-    const LIMIT = 50;
-    const search = el('input', {
-      className: 'search-input',
-      attrs: { type: 'search', placeholder: 'Filtra per titolo o autore…' },
-    });
-    const count = el('div', { className: 'result-count' });
-    const list = el('div');
-
-    const render = () => {
-      const term = search.value.trim().toLowerCase();
-      const loaned = loanedTitlesSet();
-      const available = sortCatalogBooks(
-        state.books.filter(
-          (b) => !loaned.has(b.t) && (!term || b.t.toLowerCase().includes(term) || (b.a || '').toLowerCase().includes(term))
-        )
-      );
-      count.textContent = available.length > LIMIT
-        ? `${available.length} libri disponibili — mostrati i primi ${LIMIT}, filtra per trovarne altri`
-        : `${available.length} ${available.length === 1 ? 'libro disponibile' : 'libri disponibili'}`;
-      renderBookList(list, available.slice(0, LIMIT), {
-        onOpen: (book) => openBookDetailSheet(book, { startMode: 'lend' }),
-      });
-    };
-    search.addEventListener('input', render);
-
-    container.appendChild(el('h2', { text: '📤 Nuovo prestito' }));
-    container.appendChild(el('div', { className: 'book-author', text: 'Scegli il libro da prestare.' }));
-    container.appendChild(el('div', { className: 'search-box new-loan-search' }, [search]));
-    container.appendChild(count);
-    container.appendChild(list);
-    render();
-  });
-}
-
-function openBookDetailSheet(book, { startMode } = {}) {
-  let mode = 'main'; // 'main' | 'lend' | 'chooseUser' | 'changeShelf' | 'putBack' | 'putBackPick'
-  let pendingAfterUser = null; // 'heldBy' | 'lend' | 'read' — which action to resume once a member is picked
-  if (startMode === 'lend') {
-    // Lending needs to know who's lending: ask first if nobody's picked yet.
-    mode = state.user ? 'lend' : 'chooseUser';
-    if (!state.user) pendingAfterUser = 'lend';
-  }
-  let putBackKind = null; // 'loan' | 'held' — which "put back" action the putBack modes complete
-
-  function renderSheetBody(container) {
-    container.innerHTML = '';
-    if (book.cover) {
-      container.appendChild(el('img', { className: 'detail-cover', attrs: { src: book.cover, alt: book.t } }));
-    }
-    container.appendChild(el('h2', { text: book.t }));
-    if (book.a) container.appendChild(el('div', { className: 'book-author', text: book.a }));
-    if (book.notInCatalog) {
-      container.appendChild(
-        el('div', {
-          className: 'detail-warning',
-          text: 'Questo libro non è nel catalogo. Quando lo segni restituito verrà aggiunto nello scaffale che scegli.',
-        })
-      );
-    }
-
-    const activeLoan = state.loans.find((l) => l.book === book.t);
-
-    const metaRows = [];
-    if (book.sn) {
-      const seriesText = book.so !== undefined && book.so !== null && book.so !== ''
-        ? `${book.sn} #${book.so}`
-        : book.sn;
-      metaRows.push(['Serie', seriesText]);
-    }
-    if (book.l) metaRows.push(['Scaffale', shelfName(book.l)]);
-    if (book.copies > 1) metaRows.push(['Copie', String(book.copies)]);
-    if (!book.notInCatalog) metaRows.push(['Lingua', LANG_FULL_NAME[bookLangCode(book)] || bookLangCode(book)]);
-    if (book.pub) metaRows.push(['Editore', book.pub]);
-    if (book.year) metaRows.push(['Anno', String(book.year)]);
-    if (book.isbn) metaRows.push(['ISBN', book.isbn]);
-    if (book.subjects) metaRows.push(['Argomenti', book.subjects]);
-    if (book.rb && book.rb.length) metaRows.push(['Letto da', book.rb.join(', ')]);
-
-    const metaGrid = el('div', { className: 'detail-meta' });
-    for (const [label, value] of metaRows) {
-      metaGrid.appendChild(el('div', { className: 'detail-meta-label', text: label }));
-      metaGrid.appendChild(el('div', { className: 'detail-meta-value', text: value }));
-    }
-    container.appendChild(metaGrid);
-
-    if (book.notes) {
-      container.appendChild(el('div', { className: 'sheet-section-title', text: 'Note' }));
-      container.appendChild(el('div', { className: 'book-author', text: book.notes }));
-    }
-
-    container.appendChild(el('div', { className: 'sheet-section-title', text: 'Stato' }));
-    const statusLines = [];
-    if (activeLoan) {
-      statusLines.push(`In prestito a ${activeLoan.borrowedBy} · dal ${formatDateDMY(activeLoan.dateLent)}`);
-      if (activeLoan.expectedReturn) statusLines.push(`Rientro previsto: ${activeLoan.expectedReturn}`);
-    } else if (book.h) {
-      statusLines.push(`Con: ${book.h}`);
-    } else {
-      statusLines.push(book.l ? `In libreria · ${shelfName(book.l)}` : 'In libreria');
-    }
-    container.appendChild(el('div', { className: 'book-author', html: statusLines.join('<br>') }));
-
-    const message = el('div', { className: 'form-message' });
-
-    const runAction = (successMsg, fn) => {
-      message.textContent = '';
-      return fn()
-        .then(() => {
-          message.textContent = successMsg;
-          message.className = 'form-message success';
-          setTimeout(() => {
-            mode = 'main';
-            renderSheetBody(container);
-            renderActiveTab();
-          }, 700);
-        })
-        .catch((err) => {
-          message.textContent = `Errore: ${err.message}`;
-          message.className = 'form-message error';
-        });
-    };
-
-    if (mode === 'chooseUser') {
-      container.appendChild(el('div', { className: 'sheet-section-title', text: 'Chi sei?' }));
-      const grid = el('div', { className: 'member-grid' });
-      container.appendChild(grid);
-      renderMemberGrid(grid, MEMBERS, (name) => {
-        selectMember(name);
-        // Back to the normal view now that an identity is set — for "Tieni
-        // tu" they'll tap it once more (now it'll work); for "Presta a
-        // qualcuno" go straight into the lend form since nothing further is
-        // needed from them first.
-        mode = pendingAfterUser === 'lend' ? 'lend' : 'main';
-        pendingAfterUser = null;
-        renderSheetBody(container);
-      });
-      return;
-    }
-
-    if (mode === 'changeShelf') {
-      const select = shelfSelectEl(book.l, 'Scegli scaffale…');
-      const saveBtn = el('button', { className: 'btn-primary', text: 'Salva' });
-      saveBtn.addEventListener('click', () => {
-        const library = select.value;
-        if (!library) {
-          message.textContent = 'Scegli uno scaffale.';
-          message.className = 'form-message error';
-          return;
-        }
-        if (library === (book.l || '')) {
-          mode = 'main';
-          renderSheetBody(container);
-          return;
-        }
-        saveBtn.disabled = true;
-        runAction(`Spostato in ${shelfName(library)}.`, async () => {
-          await setLibrary({ title: book.t, library });
-          book.l = library;
-        }).finally(() => {
-          saveBtn.disabled = false;
-        });
-      });
-      container.appendChild(el('div', { className: 'sheet-section-title', text: 'Cambia scaffale' }));
-      container.appendChild(el('div', { className: 'form-row' }, [select]));
-      container.appendChild(message);
-      container.appendChild(
-        el('div', { className: 'form-actions' }, [
-          saveBtn,
-          el('button', { className: 'btn-secondary', text: 'Annulla', onClick: () => { mode = 'main'; renderSheetBody(container); } }),
-        ])
-      );
-      return;
-    }
-
-    if (mode === 'putBack' || mode === 'putBackPick') {
-      // The shelf the book normally lives on. If the Books row's Library is
-      // blank (a known data gap, see FEATURES.md), fall back to the shelf the
-      // loan was recorded as coming from.
-      const home = book.l || (putBackKind === 'loan' && activeLoan ? activeLoan.library : '') || '';
-      const successMsg = putBackKind === 'loan' ? 'Restituito' : 'Rimesso a posto';
-
-      const doPutBack = (library) => {
-        // Only send `library` when it actually changes the Books row.
-        const libraryField = library !== (book.l || '') ? { library } : {};
-        return runAction(`${successMsg} in ${shelfName(library)}.`, async () => {
-          if (putBackKind === 'loan') {
-            // A book not in the catalog always sends its shelf, so the
-            // server creates its Books row there.
-            const field = book.notInCatalog ? { library } : libraryField;
-            await returnBook({ loanId: activeLoan.id, title: book.t, ...field });
-            state.loans = state.loans.filter((l) => l.id !== activeLoan.id);
-            if (book.notInCatalog) {
-              delete book.notInCatalog;
-              state.books.push(book);
-            }
-          } else {
-            await setHeldBy({ title: book.t, heldBy: '', ...libraryField });
-            book.h = undefined;
-          }
-          book.l = library;
-          putBackKind = null;
-        });
-      };
-      const cancel = () => {
-        mode = 'main';
-        putBackKind = null;
-        renderSheetBody(container);
-      };
-
-      if (mode === 'putBack' && home) {
-        container.appendChild(el('div', { className: 'sheet-section-title', text: 'Dove lo rimetti?' }));
-        container.appendChild(el('div', { className: 'book-author', text: `Rimetterlo in ${shelfName(home)}?` }));
-        const yesBtn = el('button', { className: 'btn-primary', text: `✅ Sì, in ${shelfName(home)}` });
-        yesBtn.addEventListener('click', () => {
-          yesBtn.disabled = true;
-          doPutBack(home).finally(() => { yesBtn.disabled = false; });
-        });
-        container.appendChild(
-          el('div', { className: 'form-actions' }, [
-            yesBtn,
-            el('button', { className: 'btn-secondary', text: '🗂️ Altro scaffale', onClick: () => { mode = 'putBackPick'; renderSheetBody(container); } }),
-          ])
-        );
-        container.appendChild(message);
-        container.appendChild(
-          el('div', { className: 'form-actions' }, [
-            el('button', { className: 'btn-secondary', text: 'Annulla', onClick: cancel }),
-          ])
-        );
-        return;
-      }
-
-      // No known home shelf, or the user wants a different one: pick it.
-      const select = shelfSelectEl(mode === 'putBackPick' ? '' : home, 'Scegli scaffale…');
-      const confirmBtn = el('button', { className: 'btn-primary', text: 'Conferma' });
-      confirmBtn.addEventListener('click', () => {
-        const library = select.value;
-        if (!library) {
-          message.textContent = 'Scegli uno scaffale.';
-          message.className = 'form-message error';
-          return;
-        }
-        confirmBtn.disabled = true;
-        doPutBack(library).finally(() => { confirmBtn.disabled = false; });
-      });
-      container.appendChild(el('div', { className: 'sheet-section-title', text: 'In quale scaffale lo rimetti?' }));
-      if (!home) {
-        container.appendChild(el('div', { className: 'book-author', text: 'Questo libro non ha ancora uno scaffale.' }));
-      }
-      container.appendChild(el('div', { className: 'form-row' }, [select]));
-      container.appendChild(message);
-      container.appendChild(
-        el('div', { className: 'form-actions' }, [
-          confirmBtn,
-          el('button', { className: 'btn-secondary', text: 'Annulla', onClick: cancel }),
-        ])
-      );
-      return;
-    }
-
-    if (mode === 'lend') {
-      const borrowedByInput = el('input', {
-        className: 'form-input',
-        attrs: { type: 'text', placeholder: 'A chi presti? *' },
-      });
-      // Both dates as <input type="date"> values (YYYY-MM-DD, local). "Prestato
-      // il" defaults to today but can be backdated for a loan registered late;
-      // it can't be in the future, and the return can't be before it.
-      const today = isoDateLocal(new Date());
-      const dateLentInput = el('input', { className: 'form-input', attrs: { type: 'date', max: today } });
-      dateLentInput.value = today;
-      const expectedReturnInput = el('input', { className: 'form-input', attrs: { type: 'date', min: today } });
-      dateLentInput.addEventListener('change', () => {
-        expectedReturnInput.min = dateLentInput.value || today;
-      });
-      const submitBtn = el('button', { className: 'btn-primary', text: 'Registra prestito' });
-
-      submitBtn.addEventListener('click', () => {
-        const borrowedBy = borrowedByInput.value.trim();
-        const dateLent = dateLentInput.value;
-        const expectedReturn = expectedReturnInput.value;
-        const fail = (text) => {
-          message.textContent = text;
-          message.className = 'form-message error';
-        };
-        if (!borrowedBy) return fail('Indica a chi presti il libro.');
-        if (!dateLent) return fail('Indica quando l\'hai prestato.');
-        if (dateLent > today) return fail('La data del prestito non può essere nel futuro.');
-        if (expectedReturn && expectedReturn < dateLent) return fail('Il rientro previsto non può essere prima del prestito.');
-        submitBtn.disabled = true;
-        runAction('Prestito registrato.', async () => {
-          const res = await lendBook({
-            title: book.t,
-            library: book.l || '',
-            lentBy: state.user,
-            borrowedBy,
-            dateLent,
-            expectedReturn: expectedReturn || undefined,
-          });
-          state.loans.push({
-            id: res.loanId,
-            book: book.t,
-            library: book.l || '',
-            lentBy: state.user,
-            borrowedBy,
-            dateLent: isoToDMY(dateLent),
-            expectedReturn: expectedReturn ? isoToDMY(expectedReturn) : '',
-            notes: '',
-          });
-        }).finally(() => {
-          submitBtn.disabled = false;
-        });
-      });
-
-      const cancelBtn = el('button', {
-        className: 'btn-secondary',
-        text: 'Annulla',
-        onClick: () => {
-          mode = 'main';
-          renderSheetBody(container);
-        },
-      });
-
-      container.appendChild(el('div', { className: 'sheet-section-title', text: 'Nuovo prestito' }));
-      container.appendChild(el('div', { className: 'form-row' }, [borrowedByInput]));
-      container.appendChild(
-        el('div', { className: 'form-row-pair' }, [
-          el('div', { className: 'form-row' }, [el('label', { text: 'Prestato il *' }), dateLentInput]),
-          el('div', { className: 'form-row' }, [el('label', { text: 'Rientro previsto' }), expectedReturnInput]),
-        ])
-      );
-      container.appendChild(message);
-      container.appendChild(el('div', { className: 'form-actions' }, [submitBtn, cancelBtn]));
-      return;
-    }
-
-    const actions = el('div', { className: 'form-actions' });
-
-    if (activeLoan) {
-      actions.appendChild(
-        el('button', {
-          className: 'btn-primary',
-          text: '✅ Segna restituito',
-          onClick: () => {
-            putBackKind = 'loan';
-            mode = 'putBack';
-            renderSheetBody(container);
-          },
-        })
-      );
-    } else if (book.h) {
-      actions.appendChild(
-        el('button', {
-          className: 'btn-primary',
-          text: '↩️ Rimetti a posto',
-          onClick: () => {
-            putBackKind = 'held';
-            mode = 'putBack';
-            renderSheetBody(container);
-          },
-        })
-      );
-    } else {
-      actions.appendChild(
-        el('button', {
-          className: 'btn-primary',
-          text: state.user ? `📍 Tieni tu (${state.user})` : '📍 Tieni tu',
-          onClick: () => {
-            if (!state.user) {
-              pendingAfterUser = 'heldBy';
-              mode = 'chooseUser';
-              renderSheetBody(container);
-              return;
-            }
-            runAction('Segnato: lo tieni tu.', async () => {
-              await setHeldBy({ title: book.t, heldBy: state.user });
-              book.h = state.user;
-            });
-          },
-        })
-      );
-      actions.appendChild(
-        el('button', {
-          className: 'btn-secondary',
-          text: '📤 Presta a qualcuno',
-          onClick: () => {
-            if (!state.user) {
-              pendingAfterUser = 'lend';
-              mode = 'chooseUser';
-              renderSheetBody(container);
-              return;
-            }
-            mode = 'lend';
-            renderSheetBody(container);
-          },
-        })
-      );
-    }
-
-    container.appendChild(actions);
-    if (!book.notInCatalog) {
-      // "Segna come letto" adds the current member to ReadBy; tapping again
-      // ("Letto ✓") takes them off.
-      const readByMe = !!(state.user && book.rb && book.rb.includes(state.user));
-      const readBtn = el('button', {
-        className: readByMe ? 'btn-secondary btn-read-done' : 'btn-secondary',
-        text: readByMe ? '✓ Letto — togli' : '📖 Segna come letto',
-      });
-      readBtn.addEventListener('click', () => {
-        if (!state.user) {
-          pendingAfterUser = 'read';
-          mode = 'chooseUser';
-          renderSheetBody(container);
-          return;
-        }
-        readBtn.disabled = true;
-        const member = state.user;
-        runAction(readByMe ? 'Tolto dai letti.' : `Segnato come letto da ${member}.`, async () => {
-          const res = await setRead({ title: book.t, member, read: !readByMe });
-          book.rb = res.readBy && res.readBy.length ? res.readBy : undefined;
-        }).finally(() => {
-          readBtn.disabled = false;
-        });
-      });
-
-      container.appendChild(
-        el('div', { className: 'form-actions' }, [
-          readBtn,
-          el('button', {
-            className: 'btn-secondary',
-            text: book.l ? '🗂️ Cambia scaffale' : '🗂️ Assegna scaffale',
-            onClick: () => {
-              mode = 'changeShelf';
-              renderSheetBody(container);
-            },
-          }),
-        ])
-      );
-    }
-    container.appendChild(message);
-  }
-
-  openBottomSheet(sheetBackdrop, bottomSheet, sheetContent, renderSheetBody);
-}
-
-sheetBackdrop.addEventListener('click', () => {
-  stopActiveScanner();
-  closeBottomSheet(sheetBackdrop, bottomSheet);
+/* ---------- clicks on books anywhere in the views ---------- */
+document.addEventListener('click', (e) => {
+  const c = e.target.closest('.view [data-id]');
+  if (!c) return;
+  const b = S.byId.get(c.dataset.id) || (c.dataset.loan && stubBook(S.loans.find((x) => x.id === c.dataset.loan)));
+  if (b) openDetail(b, c);
 });
 
-// ---------- Boot ----------
+/* =====================================================================
+   The book page
+   ===================================================================== */
 
-navButtons.forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+const D = { open: null, anims: [], closing: false, mode: 'view', pending: null, after: null };
+const det = $('#detail'), dsheet = $('#dsheet'), scrim = $('#scrim'), fly = $('#fly'), dInfo = $('#dInfo'), dSlot = $('#dSlot'), dbody = $('#dbody');
+const inView = (r) => r && r.bottom > 0 && r.top < innerHeight && r.width > 0;
+const placeFly = (r, b) => {
+  const [c, t] = clothOf(b);
+  fly.innerHTML = coverInner(b);
+  fly.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;--c:${c};--t:${t}`;
+  fly.hidden = false;
+};
+// The page's backdrop: the cover itself, blurred, or the cloth colour.
+function paintHead(b) {
+  const src = safeCover(b.cover);
+  const h = $('#dHead');
+  h.style.setProperty('--hc', clothOf(b)[0]);
+  h.style.setProperty('--hbg', src ? `url("${src.replace(/["\\]/g, '')}")` : 'none');
+}
+const toward = (a, b) => `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})`;
 
-async function boot() {
-  const existingUser = getSelectedMember();
-  if (existingUser && MEMBERS.some((m) => m.name === existingUser)) {
-    state.user = existingUser;
+async function openDetail(b, cell, mode) {
+  if (!b) return;
+  if (D.open) { // another book from inside the page (same author, same series)
+    D.open = { id: b.id, b };
+    D.mode = mode || 'view';
+    dSlot.innerHTML = coverHTML(b);
+    paintHead(b);
+    renderInfo(false);
+    if (!RM.matches) dbody.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 220 });
+    return;
   }
+  closeMenu();
+  D.open = { id: b.id, b }; D.closing = false; D.mode = mode || 'view'; D.pending = null;
+  dSlot.innerHTML = coverHTML(b);
+  paintHead(b);
+  dInfo.innerHTML = infoHTML(b);
+  det.hidden = false;
+  dbody.scrollTop = 0;
+  lock();
+  const src = cell?.querySelector('.cv');
+  const r0 = src?.getBoundingClientRect();
+  const slot = dSlot.querySelector('.cv');
+  const r1 = slot.getBoundingClientRect();
+  const rm = RM.matches;
+  const opt = { duration: rm ? 200 : SPRING.duration, easing: rm ? 'ease' : SPRING.easing, fill: 'both' };
+  const anims = [
+    dsheet.animate(rm ? [{ opacity: 0 }, { opacity: 1 }] : isPhone() ? [{ transform: 'translateY(100%)' }, { transform: 'none' }] : [{ transform: 'translateY(24px) scale(.96)', opacity: 0 }, { transform: 'none', opacity: 1 }], opt),
+    scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out', fill: 'both' }),
+  ];
+  cell?.classList.add('held');
+  if (!rm && inView(r0) && r1.width) {
+    placeFly(r1, b);
+    slot.style.visibility = 'hidden';
+    anims.push(fly.animate([{ transform: toward(r0, r1) }, { transform: 'none' }], opt));
+  }
+  D.anims = anims;
+  await Promise.all(anims.map((a) => a.finished)).catch(() => {});
+  if (D.closing || !D.open) return;
+  anims.forEach((a) => a.cancel());
+  D.anims = [];
+  slot.style.visibility = '';
+  fly.hidden = true;
+  bindInfo();
+  if (D.mode === 'lend') $('#lendWho')?.focus(); else $('#dClose').focus({ preventScroll: true });
+}
 
-  const { books, loans, updatedAt } = await loadLibraryData();
-  state.books = books || [];
-  state.loans = loans || [];
-  state.updatedAt = updatedAt;
+async function closeDetail(fade) {
+  if (!D.open || D.closing) return;
+  D.closing = true;
+  if (D.anims.length) { D.anims.forEach((a) => a.reverse()); await Promise.all(D.anims.map((a) => a.finished)).catch(() => {}); return finishClose(); }
+  const b = D.open.b;
+  const slot = dSlot.querySelector('.cv');
+  const r1 = slot.getBoundingClientRect();
+  const src = $(`.view.on [data-id="${CSS.escape(D.open.id)}"] .cv`);
+  const r0 = src?.getBoundingClientRect();
+  const rm = RM.matches || fade;
+  const cur = getComputedStyle(dsheet).transform, op = getComputedStyle(scrim).opacity;
+  const opt = { duration: rm ? 200 : 440, easing: EXIT, fill: 'both' };
+  const anims = [
+    dsheet.animate(rm ? [{ opacity: 1 }, { opacity: 0 }] : isPhone() ? [{ transform: cur === 'none' ? 'none' : cur }, { transform: 'translateY(100%)' }] : [{ transform: 'none', opacity: 1 }, { transform: 'translateY(24px) scale(.96)', opacity: 0 }], opt),
+    scrim.animate([{ opacity: op }, { opacity: 0 }], { ...opt, easing: 'ease-out' }),
+  ];
+  dsheet.style.transform = ''; scrim.style.opacity = '';
+  if (!rm && inView(r0) && inView(r1)) {
+    placeFly(r1, b);
+    slot.style.visibility = 'hidden';
+    anims.push(fly.animate([{ transform: 'none' }, { transform: toward(r0, r1) }], opt));
+  }
+  await Promise.all(anims.map((a) => a.finished)).catch(() => {});
+  finishClose();
+}
+function finishClose() {
+  [dsheet, scrim, fly].forEach((el) => el.getAnimations().forEach((a) => a.cancel()));
+  dsheet.style.transform = ''; scrim.style.opacity = '';
+  fly.hidden = true; det.hidden = true;
+  const id = D.open?.id;
+  D.open = null; D.anims = []; D.closing = false; D.mode = 'view';
+  unlock();
+  $$('.held').forEach((c) => c.classList.remove('held'));
+  if (id) $(`.view.on [data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+}
+function renderInfo(keep = true) {
+  const st = keep ? dbody.scrollTop : 0;
+  dInfo.innerHTML = infoHTML(D.open.b);
+  dbody.scrollTop = st;
+  bindInfo();
+}
+function refreshDetail() {
+  if (!D.open || D.closing) return;
+  const b = S.byId.get(D.open.id) || S.books.find((x) => x.row && x.row === D.open.b.row && x.title === D.open.b.title);
+  if (!b) { if (!D.open.b.stub) closeDetail(true); else renderInfo(); return; }
+  if (safeCover(b.cover) !== safeCover(D.open.b.cover) && !D.anims.length) { dSlot.innerHTML = coverHTML(b); paintHead(b); }
+  D.open = { id: b.id, b };
+  renderInfo();
+}
+const setMode = (m) => { D.mode = m; if (D.open && !D.closing) renderInfo(); };
+$('#dClose').onclick = () => closeDetail();
+scrim.onclick = () => closeDetail();
 
-  // Land on whatever tab was last used; Catalogo on a first-ever visit.
-  const savedTab = getLastTab();
-  switchTab(savedTab && panels[savedTab] ? savedTab : 'catalogo');
+// Drag the sheet down by its cover to close it (phones), with rubber-banding upwards.
+const project = (v) => ((v / 1000) * 0.998) / (1 - 0.998);
+const rubber = (o, dim) => (o * dim * 0.55) / (dim + 0.55 * Math.abs(o));
+let drag = null;
+$('#dHead').addEventListener('pointerdown', (e) => {
+  if (!isPhone() || !D.open || D.closing || D.anims.length || dbody.scrollTop > 4) return;
+  drag = { y0: e.clientY, dy: 0, on: false, h: [], H: dsheet.offsetHeight };
+  $('#dHead').setPointerCapture(e.pointerId);
+});
+$('#dHead').addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dy = e.clientY - drag.y0;
+  if (!drag.on && Math.abs(dy) < 8) return;
+  drag.on = true; drag.dy = dy;
+  const y = dy >= 0 ? dy : -rubber(-dy, drag.H);
+  dsheet.style.transform = `translateY(${y}px)`;
+  scrim.style.opacity = String(1 - (Math.max(0, y) / drag.H) * 0.9);
+  drag.h.push([performance.now(), e.clientY]);
+  if (drag.h.length > 6) drag.h.shift();
+});
+function endDrag() {
+  const d = drag; drag = null;
+  if (!d || !d.on) return;
+  const a = d.h[0], z = d.h[d.h.length - 1];
+  const vel = a && z && z[0] > a[0] ? ((z[1] - a[1]) / (z[0] - a[0])) * 1000 : 0;
+  if (d.dy + project(vel) > d.H * 0.3) return closeDetail();
+  const cur = dsheet.style.transform, op = scrim.style.opacity;
+  dsheet.style.transform = ''; scrim.style.opacity = '';
+  dsheet.animate([{ transform: cur }, { transform: 'none' }], { duration: SPRING.duration, easing: SPRING.easing });
+  scrim.animate([{ opacity: op }, { opacity: 1 }], { duration: 240 });
+}
+$('#dHead').addEventListener('pointerup', endDrag);
+$('#dHead').addEventListener('pointercancel', endDrag);
 
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+const inforow = (k, v, raw) => (v ? `<div class="row plain"><span>${k}</span><span class="rv">${raw ? v : esc(v)}</span></div>` : '');
+
+function shelfPickerHTML(b, kind) {
+  const title = kind === 'copy' ? 'In quale scaffale va la nuova copia?' : kind === 'move' ? 'Sposta in' : 'Dove lo rimetti?';
+  return `<p class="gh">${title}</p><div class="group">${shelvesAll().filter((s) => !(kind === 'copy' && s === b.shelf)).map((s) => `<button type="button" class="row plain" data-shelf="${esc(s)}"><span>${esc(s)}</span>${s === b.shelf && kind !== 'copy' ? ICON.check : ''}</button>`).join('')}
+    <form class="row" data-newshelf><input name="n" placeholder="Un altro scaffale…" autocomplete="off" class="inl"><button class="tb strong">Usa</button></form></div>
+    <div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`;
+}
+
+function infoHTML(b) {
+  const st = statusOf(b), l = st.l;
+  const mineRead = S.me && b.readBy.includes(S.me);
+  const head = `${b.stub ? '<span class="badge">Non è nel catalogo</span>' : ''}<h2 id="dTitle">${esc(b.title)}</h2>
+    ${b.author ? `<button type="button" class="dau" data-act="author">${esc(b.author)}</button>` : '<p class="dau none">Autore non indicato</p>'}
+    <div class="dbadges">${b.series ? `<button type="button" class="badge series" data-act="series">${esc(b.series)}${b.seriesNo ? ' · ' + esc(b.seriesNo) : ''}</button>` : ''}${b.lang !== 'Italian' ? `<span class="badge">${esc(langLabel(b.lang))}</span>` : ''}${b.year ? `<span class="badge">${esc(b.year)}</span>` : ''}</div>`;
+  const status = `<div class="status ${st.k}${st.late > 0 ? ' late' : ''}"><span class="dotc"></span><span><b>${esc(st.text)}</b>${l
+    ? `<small>${esc(l.lentBy ? `da ${l.lentBy} · ` : '')}dal ${fmtDay(l.date, true)}${l.due ? ` · rientro ${fmtDay(l.due, true)}` : ''}${st.late > 0 ? ` · in ritardo di ${plural(st.late, 'giorno', 'giorni')}` : ''}${l.notes ? ` · ${esc(l.notes)}` : ''}</small>`
+    : st.k === 'held' && b.shelf ? `<small>Il suo posto è ${esc(b.shelf)}</small>` : ''}</span>${st.k === 'held' ? face(b.heldBy, 30) : ''}</div>`;
+
+  if (D.mode === 'who') return head + `<p class="gh">Chi sei?</p>${chooserHTML()}<div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`;
+  if (D.mode === 'lend') {
+    const known = [...new Set(S.loans.map((x) => x.borrowedBy).filter(Boolean))];
+    return head + status + `<p class="gh">Presta a qualcuno fuori casa</p><form id="lendF"><div class="group form">
+      <label class="row"><span>A chi</span><input id="lendWho" name="who" autocomplete="off" placeholder="Nome" required list="borrowers"></label>
+      <label class="row"><span>Rientro</span><input name="due" type="date" min="${todayISO()}"></label>
+      <label class="row"><span>Note</span><input name="notes" autocomplete="off" placeholder="Facoltative"></label></div>
+      <datalist id="borrowers">${known.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+      <p class="foot">Lo presta ${esc(S.me)}.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">Presta</button></div></form>`;
+  }
+  if (D.mode === 'confirm') {
+    const home = b.shelf || l?.shelf || '';
+    return head + status + `<div class="group pad"><b>Rimetterlo in ${esc(home)}?</b></div><div class="btns"><button type="button" class="bt gray" data-act="otherShelf">Altro scaffale</button><button type="button" class="bt fill" data-act="confirmShelf">Sì, lì</button></div><div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`;
+  }
+  if (D.mode === 'shelf') return head + status + shelfPickerHTML(b, D.pending?.kind);
+
+  const acts = [];
+  if (!b.stub) {
+    if (st.k === 'loan') acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
+    else {
+      if (st.k === 'held') acts.push('<button type="button" class="row strong" data-act="putback">Rimetti a posto</button>');
+      if (!S.me || b.heldBy !== S.me) acts.push('<button type="button" class="row" data-act="take">Lo prendo io</button>');
+      acts.push('<button type="button" class="row" data-act="lend">Presta a qualcuno</button>');
+    }
+    acts.push(`<button type="button" class="row" data-act="read">${mineRead ? 'Letto da te · togli' : 'Segna come letto'}</button>`);
+  } else if (l) acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
+
+  const sameAuthor = b.author && !b.stub ? S.books.filter((x) => x.id !== b.id && x.author === b.author && (!b.series || x.series !== b.series)).sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t)) : [];
+  const sameSeries = b.series ? S.books.filter((x) => x.id !== b.id && x.series === b.series).sort((x, y) => x._s.localeCompare(y._s)) : [];
+  const readers = b.readBy.length ? `<span class="faces-inl">${b.readBy.map((n) => `${face(n, 22)}<span>${esc(n)}</span>`).join('')}</span>` : '';
+  const info = b.stub ? '' : `<div class="group">
+      ${inforow('Scaffale', b.shelf || 'Nessuno')}
+      <div class="row plain"><span>Copie</span><span class="stepper"><button type="button" data-act="minus" aria-label="Una copia in meno"${b.copies <= 1 ? ' disabled' : ''}>−</button><output>${b.copies}</output><button type="button" data-act="plus" aria-label="Una copia in più">+</button></span></div>
+      ${inforow('Letto da', readers, true)}${inforow('Editore', b.publisher)}${inforow('Anno', b.year)}${inforow('Lingua', langLabel(b.lang))}${inforow('ISBN', b.isbn)}${inforow('Argomenti', b.subjects)}${inforow('Note', b.notes)}${inforow('Aggiunto', fmtDay(b.added, true))}
+    </div>
+    ${sameSeries.length ? `<div class="shelf-h"><h2>${esc(b.series)}</h2></div><div class="strip in">${sameSeries.map((x) => cellHTML(x, x.seriesNo ? 'Volume ' + x.seriesNo : '')).join('')}</div>` : ''}
+    ${sameAuthor.length ? `<div class="shelf-h"><h2>Altri di ${esc(surname(b.author))}</h2></div><div class="strip in">${sameAuthor.slice(0, 24).map((x) => cellHTML(x, '')).join('')}</div>` : ''}
+    <div class="group">
+      <button type="button" class="row" data-act="move">Cambia scaffale</button>
+      <button type="button" class="row" data-act="copy">Aggiungi una copia in un altro scaffale</button>
+      <button type="button" class="row" data-act="cover">${safeCover(b.cover) ? 'Cambia copertina' : 'Cerca la copertina'}</button>
+      <button type="button" class="row" data-act="edit">Modifica i dati</button>
+      <button type="button" class="row red" data-act="del">Rimuovi dalla libreria</button>
+    </div>`;
+  const writeBox = api.canWrite() ? `<div class="group">${acts.join('')}</div>` : S.offline ? '<p class="warn">Sei offline: le modifiche tornano disponibili quando il foglio risponde.</p>' : '<div class="group"><button type="button" class="row" data-act="connect">Collega questo dispositivo per modificare</button></div>';
+  return head + status + writeBox + info;
+}
+
+function needMe(then) { if (S.me) return then(); D.after = then; setMode('who'); }
+
+function bindInfo() {
+  if (!D.open) return;
+  const b = D.open.b;
+  if (D.mode === 'who') bindChooser(dInfo, () => { renderAll(); const t = D.after; D.after = null; D.mode = 'view'; refreshDetail(); t?.(); });
+  const lf = $('#lendF', dInfo);
+  if (lf) lf.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, btn = f.querySelector('.fill');
+    btn.disabled = true;
+    try {
+      const v = readForm(f);
+      await act('lendBook', { title: b.title, library: b.shelf, lentBy: S.me, borrowedBy: v.who, expectedReturn: v.due, notes: v.notes }, `Prestato a ${v.who}`);
+      D.mode = 'view'; refreshDetail();
+    } catch { btn.disabled = false; }
+  };
+  const ns = $('[data-newshelf]', dInfo);
+  if (ns) ns.onsubmit = (e) => { e.preventDefault(); const n = ns.n.value.trim(); if (n) chooseShelf(n); };
+  $$('[data-shelf]', dInfo).forEach((x) => (x.onclick = () => chooseShelf(x.dataset.shelf)));
+}
+
+async function chooseShelf(shelf) {
+  const b = D.open.b, p = D.pending || {}, l = statusOf(b).l;
+  D.mode = 'view'; D.pending = null;
+  try {
+    if (p.kind === 'return') {
+      await act('returnBook', { loanId: l.id, title: b.title, library: shelf }, `Restituito · in ${shelfShort(shelf)}`);
+      S.loans = S.loans.filter((x) => x.id !== l.id);
+      derive(); api.saveCache(S); renderAll();
+      if (b.stub) { const nb = S.books.find((x) => x.title === b.title); if (nb) D.open = { id: nb.id, b: nb }; }
+    } else if (p.kind === 'putback') await act('setHeldBy', withId(b, { heldBy: '', ...(shelf !== b.shelf ? { library: shelf } : {}) }), `Rimesso in ${shelfShort(shelf)}`);
+    else if (p.kind === 'copy') await act('addCopyToShelf', { ...withId(b), isbn: b.isbn, library: shelf, __id: undefined }, `Una copia in più in ${shelfShort(shelf)}`);
+    else await act('setLibrary', withId(b, { library: shelf }), `Spostato in ${shelfShort(shelf)}`);
+  } catch { /* already reported */ }
+  refreshDetail();
+}
+
+dInfo.addEventListener('click', async (e) => {
+  const strip = e.target.closest('.strip [data-id]');
+  if (strip) { const nb = S.byId.get(strip.dataset.id); if (nb) openDetail(nb); return; }
+  const t = e.target.closest('[data-act]');
+  if (!t || !D.open) return;
+  const b = D.open.b, a = t.dataset.act, l = statusOf(b).l;
+  if (a === 'back') { D.mode = 'view'; D.pending = null; return refreshDetail(); }
+  if (a === 'connect') return openConnect(true);
+  if (a === 'author') { await closeDetail(true); return searchFor(b.author); }
+  if (a === 'series') { await closeDetail(true); return openSeries(b.series); }
+  if (!api.canWrite()) return openConnect(true);
+  if (a === 'take') return needMe(() => act('setHeldBy', withId(b, { heldBy: S.me }), 'Ce l\'hai tu').catch(() => {}));
+  if (a === 'lend') return needMe(() => { setMode('lend'); setTimeout(() => $('#lendWho')?.focus(), 40); });
+  if (a === 'putback') { D.pending = { kind: 'putback' }; return setMode(b.shelf ? 'confirm' : 'shelf'); }
+  if (a === 'return') { D.pending = { kind: 'return' }; return setMode(b.shelf || l?.shelf ? 'confirm' : 'shelf'); }
+  if (a === 'confirmShelf') return chooseShelf(b.shelf || l?.shelf);
+  if (a === 'otherShelf') return setMode('shelf');
+  if (a === 'move') { D.pending = { kind: 'move' }; return setMode('shelf'); }
+  if (a === 'copy') { D.pending = { kind: 'copy' }; return setMode('shelf'); }
+  if (a === 'read') return needMe(() => act('setRead', withId(b, { member: S.me, read: !b.readBy.includes(S.me) }), b.readBy.includes(S.me) ? 'Tolto dai letti' : 'Segnato come letto').catch(() => {}));
+  if (a === 'minus' || a === 'plus') return act('updateBook', withId(b, { patch: { copies: Math.max(1, b.copies + (a === 'plus' ? 1 : -1)) } })).catch(() => {});
+  if (a === 'edit') { await closeDetail(true); return openEdit(b); }
+  if (a === 'cover') return openCoverPicker(b);
+  if (a === 'del') {
+    if (l) return toast('Il libro è in prestito: segna prima la restituzione', 3600);
+    if (!t.dataset.armed) { t.dataset.armed = '1'; t.textContent = 'Tocca di nuovo per rimuoverlo'; t.classList.add('strong'); return; }
+    await closeDetail(true);
+    act('deleteBook', withId(b), `«${b.title}» rimosso`).then(() => {
+      S.books = S.books.filter((x) => x.id !== b.id);
+      derive(); api.saveCache(S); renderAll();
+      refresh(true); // the rows below it moved up one
+    }).catch(() => {});
+  }
+});
+
+function searchFor(text) {
+  S.q = text; S.shelfF = ''; S.langF = ''; S.avail = 'all';
+  setTab('libreria');
+  $('#q').value = text; $('#qClear').hidden = false;
+  setSeg($('#availSeg'), 'all');
+  renderLib();
+}
+
+/* =====================================================================
+   Adding books
+   ===================================================================== */
+
+const LANG_OPTIONS = (cur) => Object.entries(LANGUAGES).map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`).join('');
+const shelfOptions = (cur) => `<option value="">Nessuno</option>${shelvesAll().map((s) => `<option value="${esc(s)}"${s === cur ? ' selected' : ''}>${esc(s)}</option>`).join('')}`;
+const rememberShelf = (s) => { S.addShelf = s; LS.set('hl.addShelf', s); };
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+function openAdd() {
+  if (!api.canWrite()) return openConnect(true);
+  const ok = !S.addShelf || shelvesAll().includes(S.addShelf);
+  openModal({
+    title: 'Aggiungi libri', left: { label: 'Chiudi', fn: closeModal },
+    onClose: stopDictation,
+    body: `<div class="group form"><label class="row"><span>Scaffale</span><select id="addShelfSel">${shelfOptions(ok ? S.addShelf : '')}</select></label></div>
+      <p class="foot up">I libri che aggiungi adesso vanno in questo scaffale.</p>
+      <div class="hero">${ICON.barcode}<b>Scansiona il codice a barre</b><span>Passa un libro dopo l'altro davanti alla fotocamera: ogni codice letto viene cercato nei cataloghi e aggiunto subito, con la copertina.</span></div>
+      <div class="btns"><button type="button" class="bt fill" id="goScan">${ICON.cam}Scansiona</button><button type="button" class="bt gray" id="goPhoto">${ICON.photo}Da una foto</button></div>
+      <p class="gh">Oppure scrivi${SR ? ' o detta' : ''} l'ISBN</p>
+      <form class="group isbn" id="isbnF"><input id="isbnIn" inputmode="numeric" autocomplete="off" placeholder="978 88 …" aria-label="ISBN"><button type="button" class="mic" id="micBtn" aria-label="Detta l'ISBN" aria-pressed="false"${SR ? '' : ' hidden'}>${ICON.mic}</button><button class="tb strong">Cerca</button></form>
+      <p class="heard" id="heard" hidden></p><p class="ferr" id="isbnErr" hidden></p>
+      <div class="group"><button type="button" class="row" id="goManual">Senza ISBN: inserisci a mano</button></div>`,
+  });
+  $('#addShelfSel').onchange = (e) => rememberShelf(e.target.value);
+  $('#goScan').onclick = () => { rememberShelf($('#addShelfSel').value); closeModal().then(openScan); };
+  $('#goPhoto').onclick = () => $('#photoIn').click();
+  $('#goManual').onclick = () => openReview({ shelf: $('#addShelfSel').value }, null);
+  $('#isbnF').onsubmit = (e) => {
+    e.preventDefault();
+    const n = scanner.normIsbn($('#isbnIn').value) || scanner.normIsbn(spokenDigits($('#isbnIn').value));
+    if (!n) return isbnErr('Non sembra un ISBN valido: controlla le 13 (o 10) cifre.');
+    findIsbn(n);
+  };
+  $('#micBtn').onclick = toggleDictation;
+}
+$('#addBtn').onclick = () => openAdd();
+const isbnErr = (m) => { const e = $('#isbnErr'); if (e) { e.textContent = m; e.hidden = !m; } };
+
+$('#photoIn').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  setModal({ body: `<div class="work">${ICON.spin}<p>Leggo il codice a barre…</p></div>` });
+  const n = await scanner.isbnFromPhoto(f).catch(() => null);
+  if (!n) { openAdd(); return isbnErr('In questa foto non trovo un ISBN leggibile: prova più da vicino o scrivilo.'); }
+  findIsbn(n);
+});
+
+async function findIsbn(isbn) {
+  const shelf = $('#addShelfSel')?.value ?? S.addShelf;
+  rememberShelf(shelf);
+  stopDictation();
+  const dup = S.books.filter((b) => scanner.normIsbn(b.isbn) === isbn);
+  setModal({ title: 'Aggiungi libri', right: null, body: `<div class="work">${ICON.spin}<p>Cerco ${isbn} nei cataloghi…</p></div>` });
+  const coverP = findCover({ isbn, title: '' }).catch(() => '');
+  let info = null, failed = false;
+  try { info = await api.lookup(isbn); } catch (e) { console.warn(e); failed = true; }
+  const cover = (info && safeCover(info.coverUrl)) || (await coverP);
+  const base = info ? { title: info.title || '', author: info.author || '', publisher: info.publisher || '', year: info.year ? String(info.year).match(/\d{4}/)?.[0] || '' : '', lang: info.language || 'Italian', subjects: info.subjects || '' } : {};
+  openReview({ ...base, isbn, shelf, cover }, info ? 'found' : failed ? 'failed' : 'notfound', dup);
+}
+
+const FIELDS = [
+  ['title', 'Titolo', 'Obbligatorio'], ['author', 'Autore', 'Nome Cognome'],
+  ['series', 'Serie', ''], ['seriesNo', 'N. nella serie', ''],
+  ['publisher', 'Editore', ''], ['year', 'Anno', ''], ['isbn', 'ISBN', ''], ['notes', 'Note', ''],
+];
+function formHTML(b) {
+  const val = (k) => esc(b[k] ?? '');
+  const row = ([k, l, ph]) => `<label class="row"><span>${l}</span><input name="${k}" value="${val(k)}" placeholder="${esc(ph)}" autocomplete="off"${['year', 'isbn', 'seriesNo'].includes(k) ? ' inputmode="numeric"' : ''}></label>`;
+  return `<div class="rvcov"><button type="button" class="cbox" id="fCov" aria-label="Scegli la copertina">${coverHTML(b)}</button><button type="button" class="tb" id="fCovBtn">Scegli la copertina</button><input type="hidden" name="cover" value="${val('cover')}"></div>
+    <div id="covPick"></div>
+    <div class="group form">${FIELDS.slice(0, 2).map(row).join('')}</div>
+    <div class="group form"><label class="row"><span>Scaffale</span><select name="shelf">${shelfOptions(b.shelf || '')}</select></label><label class="row"><span>Lingua</span><select name="lang">${LANG_OPTIONS(b.lang || 'Italian')}</select></label></div>
+    <div class="group form">${FIELDS.slice(2).map(row).join('')}</div>`;
+}
+const readForm = (root) => Object.fromEntries($$('input[name],select[name]', root).map((i) => [i.name, i.value.trim()]));
+function bindForm(f, base) {
+  const preview = () => { const v = readForm(f); $('#fCov', f).innerHTML = coverHTML({ ...base, ...v }); };
+  ['title', 'author'].forEach((k) => f.elements[k].addEventListener('input', preview));
+  const pick = () => coverPickerInto($('#covPick', f), () => ({ ...base, ...readForm(f) }), (url) => { f.elements.cover.value = url; preview(); });
+  $('#fCovBtn', f).onclick = pick;
+  $('#fCov', f).onclick = pick;
+}
+
+function openReview(base, how, dup = []) {
+  base = { title: '', author: '', shelf: S.addShelf, lang: 'Italian', ...base };
+  const dupHtml = dup.length ? `<p class="gh">Già in libreria</p><div class="group">${dup.map((b) => `<div class="row plain"><span>${esc(b.shelf || 'Senza scaffale')}</span><span class="rv">${plural(b.copies, 'copia', 'copie')}</span></div>`).join('')}</div><p class="foot">Se lo aggiungi nello stesso scaffale conto una copia in più.</p>` : '';
+  const note = {
+    found: 'Dati trovati nei cataloghi (SBN, Open Library, Google Books): controllali prima di aggiungere.',
+    notfound: 'Questo ISBN non è nei cataloghi: completa i dati a mano.',
+    failed: 'I cataloghi non rispondono adesso: completa i dati a mano o riprova più tardi.',
+  }[how];
+  openModal({
+    title: how ? 'Nuovo libro' : 'Inserisci a mano',
+    left: { label: 'Indietro', fn: () => openAdd() },
+    right: { label: 'Aggiungi', strong: true, fn: () => $('#revF').requestSubmit() },
+    body: `${dupHtml}${note ? `<p class="lead">${note}</p>` : ''}<form id="revF">${formHTML(base)}<p class="ferr" id="revErr" hidden></p><button class="bt fill wide">Aggiungi alla libreria</button></form>`,
+  });
+  const f = $('#revF');
+  bindForm(f, base);
+  if (!base.title) setTimeout(() => f.elements.title.focus(), 60);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = readForm(f);
+    if (!v.title) { const er = $('#revErr'); er.textContent = 'Serve almeno il titolo.'; er.hidden = false; return; }
+    rememberShelf(v.shelf);
+    $$('#mRight, #revF .bt').forEach((x) => (x.disabled = true));
+    const isbn = scanner.normIsbn(v.isbn) || v.isbn;
+    const same = isbn && S.books.find((b) => scanner.normIsbn(b.isbn) === isbn && b.shelf === v.shelf);
+    try {
+      if (same) await act('addCopyToShelf', { isbn: same.isbn, library: v.shelf, row: same.row, title: same.title }, `Una copia in più di «${same.title}»`);
+      else {
+        let cover = v.cover;
+        if (!cover) cover = await Promise.race([findCover({ ...v, isbn }).catch(() => ''), new Promise((r) => setTimeout(() => r(''), 6000))]);
+        await act('addBook', { title: v.title, author: v.author, shelf: v.shelf, language: v.lang, isbn, publisher: v.publisher, year: v.year, coverUrl: cover, seriesName: v.series, seriesOrder: v.seriesNo, notes: v.notes }, `«${v.title}» aggiunto`);
+      }
+      openAdd();
+    } catch { $$('#mRight, #revF .bt').forEach((x) => (x.disabled = false)); }
+  };
+}
+
+function openEdit(b) {
+  openModal({
+    title: 'Modifica', left: { label: 'Annulla', fn: closeModal }, right: { label: 'Salva', strong: true, fn: () => $('#edF').requestSubmit() },
+    body: `<form id="edF">${formHTML(b)}<button class="bt fill wide">Salva le modifiche</button></form>`,
+  });
+  const f = $('#edF');
+  bindForm(f, b);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = readForm(f);
+    if (!v.title) return f.elements.title.focus();
+    const map = { title: 'title', author: 'author', publisher: 'publisher', year: 'year', lang: 'language', isbn: 'isbn', notes: 'notes', series: 'seriesName', seriesNo: 'seriesOrder', cover: 'cover', shelf: 'library' };
+    const patch = {};
+    for (const [k, sk] of Object.entries(map)) if (String(v[k] ?? '') !== String(b[k] ?? '')) patch[sk] = v[k];
+    if (!Object.keys(patch).length) return closeModal();
+    try {
+      await act('updateBook', withId(b, { patch }), 'Modifiche salvate');
+      if (patch.title) { for (const l of S.loans) if (l.title === b.title) l.title = patch.title; derive(); }
+      closeModal();
+    } catch { /* reported */ }
+  };
+}
+
+// Cover choices from the web, shown under the cover in a form.
+async function coverPickerInto(box, getBook, onPick) {
+  const b = getBook();
+  if (!b.title && !b.isbn) { box.innerHTML = '<p class="foot">Scrivi almeno il titolo per cercare la copertina.</p>'; return; }
+  box.innerHTML = `<div class="work sm">${ICON.spin}<p>Cerco copertine per «${esc(b.title || b.isbn)}»…</p></div>`;
+  const urls = await coverChoices(b).catch(() => []);
+  box.innerHTML = `<p class="gh">${urls.length ? 'Tocca la copertina giusta' : 'Non ho trovato copertine'}</p><div class="picks">${urls.map((u) => `<button type="button" class="pick" data-u="${esc(u)}"><img src="${esc(u)}" alt="" referrerpolicy="no-referrer" loading="lazy"></button>`).join('')}<button type="button" class="pick none" data-u="">Disegnata</button></div>
+    <div class="group form"><label class="row"><span>Link</span><input class="inl" id="covUrl" placeholder="https://… (un'immagine dal web)" autocomplete="off" inputmode="url"></label></div>`;
+  $$('.pick', box).forEach((p) => (p.onclick = () => { $$('.pick', box).forEach((x) => x.classList.toggle('on', x === p)); onPick(p.dataset.u); }));
+  $('#covUrl', box).onchange = (e) => { const u = safeCover(e.target.value); if (u) onPick(u); };
+}
+function openCoverPicker(b) {
+  openModal({ title: 'Copertina', left: { label: 'Annulla', fn: closeModal }, right: { label: 'Usa', strong: true, disabled: true, fn: save }, body: `<div class="rvcov"><span class="cbox" id="cpPrev">${coverHTML(b)}</span><p class="cap">${esc(b.title)}</p></div><div id="cpBox"></div>` });
+  let chosen = null;
+  coverPickerInto($('#cpBox'), () => b, (url) => { chosen = url; $('#cpPrev').innerHTML = coverHTML({ ...b, cover: url }); setModal({ right: { label: 'Usa', strong: true, fn: save } }); });
+  async function save() {
+    if (chosen === null) return;
+    try { await act('setCover', withId(b, { cover: chosen }), 'Copertina aggiornata'); closeModal(); } catch { /* reported */ }
   }
 }
 
+/* ---------- dictation of ISBNs ---------- */
+const IT = [['quattordici', 14], ['diciassette', 17], ['diciannove', 19], ['cinquanta', 50], ['quaranta', 40], ['sessanta', 60], ['settanta', 70], ['novanta', 90], ['ottanta', 80], ['diciotto', 18], ['quindici', 15], ['tredici', 13], ['trenta', 30], ['dodici', 12], ['undici', 11], ['sedici', 16], ['venti', 20], ['dieci', 10], ['cinquant', 50], ['quarant', 40], ['sessant', 60], ['settant', 70], ['novant', 90], ['ottant', 80], ['trent', 30], ['vent', 20], ['quattro', 4], ['cinque', 5], ['cento', 100], ['mille', 1000], ['sette', 7], ['nove', 9], ['otto', 8], ['zero', 0], ['cent', 100], ['uno', 1], ['una', 1], ['due', 2], ['tre', 3], ['sei', 6], ['un', 1]];
+function itWord(w) {
+  const parts = [];
+  const go = (i) => { if (i === w.length) return true; for (const [m, v] of IT) if (w.startsWith(m, i)) { parts.push(v); if (go(i + m.length)) return true; parts.pop(); } return false; };
+  if (!w || !go(0)) return null;
+  let total = 0, cur = 0;
+  for (const v of parts) { if (v === 100) cur = (cur || 1) * 100; else if (v === 1000) { total += (cur || 1) * 1000; cur = 0; } else cur += v; }
+  return total + cur;
+}
+function spokenDigits(text) {
+  let out = '';
+  for (const t of fold(text).split(/[^a-z0-9]+|(?<=\d)(?=[a-z])|(?<=[a-z])(?=\d)/).filter(Boolean)) {
+    if (/^\d+$/.test(t)) out += t;
+    else if (t === 'x' || t === 'ics') out += 'X';
+    else if (t !== 'un' && t !== 'una') { const n = itWord(t); if (n != null) out += n; }
+  }
+  return out;
+}
+let rec = null;
+function stopDictation() { if (rec) { try { rec.stop(); } catch { /* already stopped */ } rec = null; } $('#micBtn')?.setAttribute('aria-pressed', 'false'); }
+function toggleDictation() {
+  if (rec) return stopDictation();
+  rec = new SR();
+  rec.lang = 'it-IT'; rec.interimResults = true; rec.continuous = true;
+  let said = '';
+  const mic = $('#micBtn'), inp = $('#isbnIn');
+  const heard = (t) => { const h = $('#heard'); if (h) { h.textContent = t; h.hidden = !t; } };
+  rec.onresult = (e) => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) said += ' ' + r[0].transcript; else interim += ' ' + r[0].transcript; }
+    if (/\b(cancella|ricomincia)\b/.test(fold(said + interim))) { said = ''; inp.value = ''; heard('Ricomincio: dimmi le cifre.'); return; }
+    const all = (said + ' ' + interim).trim(), d = spokenDigits(all).slice(0, 14);
+    inp.value = d;
+    heard(all ? `Sento: «${all}»` : '');
+    const n = (d.length === 13 || d.length === 10) && scanner.normIsbn(d);
+    if (n) { stopDictation(); heard(''); findIsbn(n); }
+    else if (spokenDigits(said).length >= 13) { stopDictation(); isbnErr('Queste cifre non formano un ISBN valido: correggile o ripeti.'); }
+  };
+  rec.onerror = (e) => { if (/not-allowed/.test(e.error)) { isbnErr('Microfono non consentito: scrivi l\'ISBN.'); mic.hidden = true; } };
+  rec.onend = () => { if (rec) { rec = null; mic?.setAttribute('aria-pressed', 'false'); } };
+  try { rec.start(); mic.setAttribute('aria-pressed', 'true'); isbnErr(''); inp.value = ''; heard('Ti ascolto: dimmi le cifre dell\'ISBN.'); } catch { rec = null; }
+}
+
+/* ---------- the scanner ---------- */
+const shelfLabelOf = () => (S.addShelf ? shelfShort(S.addShelf) : 'Nessuno scaffale');
+function openScan() {
+  scanner.openScanner({
+    shelfLabel: shelfLabelOf(),
+    onCode: onScan,
+    onClose: () => renderAll(),
+    onShelf: (anchor) => popMenu(anchor, [
+      ...shelvesAll().map((s) => ({ label: s, on: S.addShelf === s, fn: () => { rememberShelf(s); scanner.setShelfLabel(shelfLabelOf()); } })),
+      { label: 'Nessuno scaffale', on: !S.addShelf, fn: () => { rememberShelf(''); scanner.setShelfLabel(shelfLabelOf()); } },
+    ]),
+  });
+}
+async function onScan(isbn) {
+  const local = S.books.filter((b) => scanner.normIsbn(b.isbn) === isbn);
+  scanner.beep(true);
+  if (local.length) return showDup(isbn);
+  const where = S.addShelf ? ` in ${shelfShort(S.addShelf)}` : '';
+  const row = scanner.log({ title: `Cerco ${isbn}…`, sub: where.trim() });
+  try {
+    const r = await api.call('scanIsbn', { isbn, library: S.addShelf });
+    if (r.status === 'added' && r.book) {
+      const b = mergeBook(r.book);
+      api.saveCache(S);
+      row.replaceWith(scanner.log({ k: 'ok', cover: coverHTML(b), title: b.title, sub: `Aggiunto${where}` }));
+      if (!safeCover(b.cover)) findCover(b).then((url) => url && api.call('setCover', { ...ref(b), cover: url }).then((x) => { if (x.book) mergeBook(x.book); paintCover(S.byId.get(b.id) || b); })).catch(() => {});
+    } else if (r.status === 'queued') row.replaceWith(scanner.log({ k: 'ok', title: `ISBN ${isbn} aggiunto`, sub: 'I cataloghi non rispondono: titolo e autore arrivano tra qualche minuto' }));
+    else if (r.status === 'duplicate') { row.remove(); await refresh(true); showDup(isbn); }
+    else if (r.status === 'pendingReview') row.replaceWith(scanner.log({ k: 'dup', title: `ISBN ${isbn} già in attesa`, sub: 'È nel foglio ToReview, da completare a mano' }));
+    else { row.replaceWith(scanner.log({ k: 'nf', title: `ISBN ${isbn} non trovato`, sub: 'Non è nei cataloghi: l\'ho messo in ToReview nel foglio' })); scanner.beep(false); }
+  } catch (e) {
+    if (e.message === 'NO_TOKEN') return;
+    row.replaceWith(scanner.log({ k: 'nf', title: `Errore con ${isbn}`, sub: humanError(e.message), btn: 'Riprova', fn: () => scanner.rescan(isbn) }));
+  }
+}
+function showDup(isbn) {
+  scanner.pause();
+  const c = $('#dupCard');
+  const draw = () => {
+    const list = S.books.filter((b) => scanner.normIsbn(b.isbn) === isbn);
+    const b0 = list[0];
+    if (!b0) return close();
+    const here = list.find((b) => (b.shelf || '') === (S.addShelf || ''));
+    c.innerHTML = `<div class="duph"><span class="cbox">${coverHTML(b0)}</span><div><h3>Già in libreria</h3><p>${esc(b0.title)}${b0.author ? ' · ' + esc(b0.author) : ''}</p></div></div>
+      <div class="group">${list.map((b) => `<div class="row plain"><span>${esc(b.shelf || 'Senza scaffale')}</span><span class="stepper"><button type="button" data-d="-1" data-id="${esc(b.id)}"${b.copies <= 1 ? ' disabled' : ''} aria-label="Una copia in meno">−</button><output>${b.copies}</output><button type="button" data-d="1" data-id="${esc(b.id)}" aria-label="Una copia in più">+</button></span></div>`).join('')}</div>
+      <div class="btns">${here ? '' : `<button type="button" class="bt gray" id="dupAdd">Aggiungi una copia ${S.addShelf ? 'in ' + esc(shelfShort(S.addShelf)) : 'senza scaffale'}</button>`}<button type="button" class="bt fill" id="dupOk">Continua</button></div>`;
+    $$('[data-d]', c).forEach((x) => (x.onclick = async () => { const b = S.byId.get(x.dataset.id); await act('updateBook', withId(b, { patch: { copies: Math.max(1, b.copies + +x.dataset.d) } })).catch(() => {}); draw(); }));
+    $('#dupAdd', c)?.addEventListener('click', async () => { await act('addCopyToShelf', { isbn: b0.isbn, library: S.addShelf, row: b0.row, title: b0.title }, 'Copia aggiunta').catch(() => {}); close(); });
+    $('#dupOk', c).onclick = close;
+    return b0;
+  };
+  const close = () => { c.hidden = true; scanner.resume(); };
+  const b0 = draw();
+  c.hidden = false;
+  if (b0) scanner.log({ k: 'dup', cover: coverHTML(b0), title: b0.title, sub: 'Già in libreria' });
+}
+
+/* =====================================================================
+   ⋯ menu: refresh, shelves, covers, CSV, connection
+   ===================================================================== */
+
+$('#moreBtn').onclick = (e) => popMenu(e.currentTarget, [
+  { label: 'Aggiorna', icon: ICON.refresh, fn: () => refresh().then(() => !S.offline && toast('Libreria aggiornata')) },
+  { label: 'Scaffali', icon: ICON.shelf, fn: openShelves },
+  { label: 'Copertine', icon: ICON.image, fn: openCovers },
+  { label: 'Copia l\'elenco (CSV)', icon: ICON.copy, fn: copyCsv },
+  { label: 'Collegamento', icon: ICON.link, fn: () => openConnect(false) },
+]);
+
+function openShelves() {
+  openModal({
+    title: 'Scaffali', left: { label: 'Fine', strong: true, fn: closeModal },
+    body: `<p class="lead">Dove stanno i libri di casa. Tocca uno scaffale per vedere i suoi libri.</p><div class="group">${shelvesAll().map((s) => {
+      const n = S.books.filter((b) => b.shelf === s).length;
+      return `<button type="button" class="row plain go" data-s="${esc(s)}"><span>${esc(s)}</span><span class="rv">${plural(n, 'libro', 'libri')}</span>${ICON.chev}</button>`;
+    }).join('')}</div><p class="foot">Per rinominare uno scaffale cambialo nel foglio (colonna Library) e in js/family.js.</p>`,
+  });
+  modalBody().onclick = (e) => { const r = e.target.closest('[data-s]'); if (r) { S.shelfF = r.dataset.s; closeModal().then(() => setTab('libreria')); } };
+}
+
+let coverProgress = null;
+function openCovers() {
+  const draw = (msg) => {
+    const missing = missingCount(S.books);
+    setModal({ body: `<div class="hero">${ICON.image}<b>${S.books.length - missing} copertine su ${S.books.length}</b><span>${missing ? `Mancano ${plural(missing, 'copertina', 'copertine')}. Le cerco su Open Library, Google Books e Amazon per ISBN, oppure per titolo e autore.` : 'Tutti i libri hanno la copertina.'}</span></div>
+      ${missing ? `<div class="btns"><button type="button" class="bt fill" id="covGo"${msg ? ' disabled' : ''}>${msg ? ICON.spin : ''}${msg || 'Cerca le copertine mancanti'}</button></div>` : ''}
+      <p class="foot">${api.canWrite() ? 'Quelle trovate vengono salvate nel foglio, così le vedono tutti.' : 'Collega questo dispositivo per salvarle nel foglio: per ora le vedi solo tu.'} Anche il foglio le cerca da solo, un po' ogni ora (vedi il README).</p>` });
+    $('#covGo')?.addEventListener('click', async () => {
+      draw('Cerco…');
+      coverProgress = (done, total, hits) => draw(`${Math.min(done, total)} di ${total} · ${hits} trovate`);
+      const hits = await backgroundCovers(true);
+      coverProgress = null;
+      renderAll();
+      draw();
+      toast(hits ? `${plural(hits, 'copertina trovata', 'copertine trovate')}` : 'Nessuna nuova copertina trovata');
+    });
+  };
+  openModal({ title: 'Copertine', left: { label: 'Fine', strong: true, fn: closeModal } });
+  draw();
+}
+
+async function copyCsv() {
+  const rows = [['Titolo', 'Autore', 'Serie', 'N.', 'Editore', 'Anno', 'Lingua', 'ISBN', 'Scaffale', 'Copie', "Ce l'ha", 'Prestato a', 'Letto da']]
+    .concat(libList().map((b) => [b.title, b.author, b.series, b.seriesNo, b.publisher, b.year, langLabel(b.lang), b.isbn, b.shelf, b.copies, b.heldBy, S.loanOf.get(b.id)?.borrowedBy || '', b.readBy.join(', ')]));
+  const csv = rows.map((r) => r.map((v) => (/[",\n;]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? ''))).join(',')).join('\n');
+  try { await navigator.clipboard.writeText(csv); toast(`${plural(rows.length - 1, 'libro copiato', 'libri copiati')}: incollali in un foglio di calcolo`); } catch { toast('Copia non riuscita'); }
+}
+
+function openConnect(needed) {
+  const can = api.canWrite();
+  openModal({
+    title: 'Collegamento', left: { label: 'Fine', strong: true, fn: closeModal },
+    body: api.demo ? '<p class="lead">Questa è la modalità prova: niente viene salvato. Apri l\'app senza <code>?demo</code> per usare la libreria vera.</p>' : `
+      ${needed && !can ? '<p class="lead">Per aggiungere libri, prestarli o segnarli come letti questo dispositivo deve essere collegato al foglio. Basta farlo una volta.</p>' : ''}
+      <div class="group"><div class="row plain"><span>Foglio</span><span class="rv ${S.offline ? '' : 'ok'}">${S.offline ? 'Non raggiungibile' : can ? 'Collegato' : 'Solo lettura'}</span></div><div class="row plain"><span>Persona</span><span class="rv">${esc(S.me || '—')}</span></div></div>
+      ${can ? `<div class="group"><button type="button" class="row" id="cCopy">Copia il link per un altro dispositivo</button></div><p class="foot">Il link contiene la chiave per modificare il foglio: mandalo solo a chi vive in casa.</p>
+        <div class="group"><button type="button" class="row red" id="cDisc">Scollega questo dispositivo</button></div>`
+      : `<p class="gh">Il link di collegamento</p><p class="lead">Lo trovi nel foglio, menu 📚 Libreria → Link per collegare l'app, oppure fattelo mandare da qualcuno di casa (⋯ → Collegamento su un dispositivo già collegato). Aprilo su questo dispositivo, o incollalo qui:</p>
+        <form class="group isbn" id="cForm"><input id="cIn" autocomplete="off" placeholder="https://…#connect=…" aria-label="Link di collegamento"><button class="tb strong">Collega</button></form><p class="ferr" id="cErr" hidden></p>`}`,
+  });
+  $('#cCopy')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(api.connectLink()); toast('Link copiato'); } catch { toast('Copia non riuscita'); } });
+  $('#cDisc')?.addEventListener('click', (e) => {
+    const t = e.currentTarget;
+    if (!t.dataset.armed) { t.dataset.armed = '1'; t.textContent = 'Tocca di nuovo per scollegare'; return; }
+    api.disconnect(); closeModal(); renderAll(); refreshDetail(); toast('Dispositivo scollegato: ora è in sola lettura');
+  });
+  $('#cForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!api.connectFromText($('#cIn').value)) { const er = $('#cErr'); er.textContent = 'Non riconosco il link: copialo dal menu del foglio.'; er.hidden = false; return; }
+    closeModal(); renderAll(); refreshDetail(); toast('Dispositivo collegato');
+  });
+}
+
+/* =====================================================================
+   Keyboard, lifecycle, start
+   ===================================================================== */
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!$('#menu').hidden) return closeMenu();
+    if (!$('#scan').hidden) { scanner.closeScanner(); return renderAll(); }
+    if (modalOpen()) return closeModal();
+    if (D.open) return closeDetail();
+  }
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+  if (e.key === '/' && !typing && !modalOpen() && !D.open) { e.preventDefault(); $('#searchTab').click(); }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.loaded && Date.now() - S.lastLoad > 60000) refresh(true);
+});
+addEventListener('online', () => refresh(true));
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !api.demo) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+function boot() {
+  // The previous version's keys: their values are already in S, keep them under the new names.
+  if (S.me) LS.set('hl.me', S.me);
+  if (S.addShelf) LS.set('hl.addShelf', S.addShelf);
+  ['hl_cache_v1', 'hl_selected_member', 'hl_last_tab', 'hl_scan_shelf'].forEach((k) => LS.del(k));
+  if (api.readConnectHash()) setTimeout(() => toast('Dispositivo collegato: ora puoi modificare la libreria'), 500);
+  const cache = !api.demo && api.cached();
+  if (cache) { setData(cache); S.loaded = true; }
+  setTab(S.tab);
+  refresh(!!cache);
+  // Home-screen shortcuts (long press on the icon, Android): manifest.json "shortcuts".
+  const jump = location.hash.slice(1);
+  if (jump === 'aggiungi' || jump === 'cerca') {
+    history.replaceState(null, '', location.pathname + location.search);
+    if (jump === 'aggiungi') setTimeout(openAdd, 300); else $('#searchTab').click();
+  }
+}
 boot();

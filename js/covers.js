@@ -1,0 +1,214 @@
+// Book covers: the real one when we know it, otherwise a cloth-bound cover
+// drawn from the title and author — the way Apple Books shows a book it has
+// no artwork for.
+//
+// Finding covers on the web happens in the browser (fast, parallel, and it
+// doesn't spend the script's URL-fetch quota): Open Library, Google Books and
+// Amazon by ISBN, then Google Books and Open Library searches by title and
+// author for books without one. A cover found for a book without one is
+// saved to the sheet (setCover), so every phone gets it; the Apps Script
+// backfill (apps-script/covers.gs) does the same job from the server side.
+
+import { esc, fold, hash, LS, sleep } from './ui.js';
+
+/* ---------- drawing ---------- */
+
+// [cloth, ink] pairs: muted bookcloth colours with a legible print colour.
+const CLOTH = [
+  ['#8e3b36', '#fbf1ea'], ['#2c4a6e', '#eef2f7'], ['#3d5c4a', '#eef4ef'], ['#d9a441', '#2a2112'],
+  ['#2a6f77', '#eef7f7'], ['#ece6da', '#3a332b'], ['#3a3a3c', '#f2f2f7'], ['#c4643c', '#fff5ee'],
+  ['#d8a7a0', '#3a2420'], ['#5e6f82', '#f3f5f8'], ['#6f5a86', '#f5f0fa'], ['#f2d17a', '#3a2f12'],
+  ['#f5f3ee', '#8e3b36'], ['#a2455e', '#fbeef2'], ['#7b8f5a', '#f6f8ef'], ['#1f3b4d', '#f0d9a8'],
+];
+export const clothOf = (b) => CLOTH[hash(b.title + '\u0001' + b.author) % CLOTH.length];
+
+export function safeCover(url) {
+  const u = String(url || '').trim().replace(/^http:\/\/(books\.google|books\.googleusercontent)/, 'https://$1');
+  return /^https:\/\//.test(u) ? u : '';
+}
+
+// The <img> sits on top of the drawn cover; if it fails to load it removes
+// itself and the drawn one shows through. On load it tells its frame the
+// real aspect ratio, so covers keep their shape (bottom-aligned, like Books).
+const IMG_ONLOAD = "var r=this.naturalWidth/this.naturalHeight;if(r>.45&&r<.95)this.parentNode.style.setProperty('--r',r.toFixed(3));this.parentNode.classList.add('real')";
+export function coverInner(b) {
+  const src = safeCover(b.cover);
+  return `<span class="gc"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span>` +
+    (src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="${IMG_ONLOAD}" onerror="this.remove()">` : '');
+}
+export function coverHTML(b) {
+  const [c, t] = clothOf(b);
+  return `<span class="cv" style="--c:${c};--t:${t}">${coverInner(b)}</span>`;
+}
+
+/* ---------- finding covers on the web ---------- */
+
+function isbn10(i) {
+  if (!/^978\d{10}$/.test(i || '')) return '';
+  const c = i.slice(3, 12);
+  let s = 0;
+  for (let k = 0; k < 9; k++) s += (10 - k) * +c[k];
+  const d = (11 - (s % 11)) % 11;
+  return c + (d === 10 ? 'X' : d);
+}
+const digits = (s) => String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+
+// Loads an image without CORS and reports its size, or null.
+function probe(url, ms = 8000) {
+  return new Promise((res) => {
+    const im = new Image();
+    const t = setTimeout(() => { im.src = ''; res(null); }, ms);
+    im.referrerPolicy = 'no-referrer';
+    im.onload = () => { clearTimeout(t); res({ w: im.naturalWidth, h: im.naturalHeight }); };
+    im.onerror = () => { clearTimeout(t); res(null); };
+    im.src = url;
+  });
+}
+// Amazon answers a missing cover with a 1×1 gif, Google with a wide
+// "image not available" card: a real cover is book-shaped.
+const looksLikeCover = (r) => r && r.w >= 60 && r.h >= 90 && r.h > r.w * 1.15;
+
+async function getJSON(url, ms = 9000) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+const ART = /^(il|lo|la|i|gli|le|un|uno|una|the|a|an|el|los|las|der|die|das)\s+|^(l|un|dell|nell|all)['’]\s*/i;
+const core = (t) => fold(String(t || '').split(/[.:;(]/)[0].replace(ART, '')).replace(/[^a-z0-9]+/g, ' ').trim();
+const surnameOf = (a) => fold(String(a || '').split(/[,;]/)[0].trim().split(/\s+/).pop());
+// Does a search hit plausibly describe this book? Strict, because nobody
+// checks what the background fill saves.
+function sameBook(b, title, authors) {
+  const want = core(b.title), got = core(title);
+  if (!want || !got) return false;
+  const short = want.length < got.length ? want : got;
+  if (!(want.startsWith(got) || got.startsWith(want)) || short.length < Math.min(6, want.length)) return false;
+  const sn = surnameOf(b.author);
+  return !sn || sn.length < 3 || fold((authors || []).join(' ')).includes(sn);
+}
+const gbImage = (links) => {
+  const u = links && (links.thumbnail || links.smallThumbnail);
+  return u ? safeCover(u).replace(/&edge=curl/, '') + '&fife=w600' : '';
+};
+
+async function byIsbn(isbn) {
+  const ten = isbn10(isbn);
+  const urls = [
+    `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`,
+    `https://books.google.com/books/content?vid=ISBN${isbn}&printsec=frontcover&img=1&zoom=1&fife=w600`,
+    ten && `https://images-na.ssl-images-amazon.com/images/P/${ten}.01.LZZZZZZZ.jpg`,
+  ].filter(Boolean);
+  const sizes = await Promise.all(urls.map((u) => probe(u)));
+  return urls.filter((_, i) => looksLikeCover(sizes[i]));
+}
+
+async function bySearch(b, strict) {
+  const q = (s) => encodeURIComponent(String(s).replace(/["']/g, ' ').trim());
+  const title = String(b.title).split(/[.:;(]/)[0];
+  const gq = `intitle:${q(title)}${b.author ? '+inauthor:' + q(String(b.author).split(/[,;]/)[0]) : ''}`;
+  const [g, o] = await Promise.all([
+    getJSON(`https://www.googleapis.com/books/v1/volumes?q=${gq}&maxResults=10&printType=books&fields=items(volumeInfo(title,authors,imageLinks))`),
+    getJSON(`https://openlibrary.org/search.json?title=${q(title)}${b.author ? '&author=' + q(String(b.author).split(/[,;]/)[0]) : ''}&limit=10&fields=title,author_name,cover_i`),
+  ]);
+  const out = [];
+  for (const it of g?.items || []) {
+    const v = it.volumeInfo || {};
+    const u = gbImage(v.imageLinks);
+    if (u && (!strict || sameBook(b, v.title, v.authors))) out.push(u);
+  }
+  for (const d of o?.docs || []) {
+    if (d.cover_i && (!strict || sameBook(b, d.title, d.author_name))) out.push(`https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`);
+  }
+  if (!strict) return out;
+  // Searches can point at images that turn out to be placeholders.
+  for (const u of out) if (looksLikeCover(await probe(u))) return [u];
+  return [];
+}
+
+/** First good cover for a book, or ''. */
+export async function findCover(b) {
+  const isbn = digits(b.isbn);
+  if (isbn.length === 13 || isbn.length === 10) {
+    const hits = await byIsbn(isbn.length === 10 ? to13(isbn) : isbn);
+    if (hits.length) return hits[0];
+  }
+  return b.title ? (await bySearch(b, true))[0] || '' : '';
+}
+
+/** Every plausible cover, for the person to choose from. */
+export async function coverChoices(b) {
+  const isbn = digits(b.isbn);
+  const [a, s] = await Promise.all([
+    isbn.length >= 10 ? byIsbn(isbn.length === 10 ? to13(isbn) : isbn) : [],
+    b.title ? bySearch(b, false) : [],
+  ]);
+  const seen = new Set();
+  const all = [...a, ...s].filter((u) => !seen.has(u) && seen.add(u));
+  const sizes = await Promise.all(all.map((u) => probe(u, 6000)));
+  return all.filter((_, i) => looksLikeCover(sizes[i])).slice(0, 12);
+}
+function to13(ten) {
+  const c = '978' + ten.slice(0, 9);
+  let s = 0;
+  for (let i = 0; i < 12; i++) s += +c[i] * (i % 2 ? 3 : 1);
+  return c + ((10 - (s % 10)) % 10);
+}
+
+/* ---------- filling the gaps in the background ---------- */
+
+// Remembers, per device, what was already looked for (so a book with no
+// cover anywhere isn't searched again for a month) and what was found
+// (so a device that can't write still shows it).
+const TRIED_KEY = 'hl.covTried';
+const FOUND_KEY = 'hl.covFound';
+const keyOf = (b) => digits(b.isbn) || 't:' + core(b.title) + '|' + surnameOf(b.author);
+const MONTH = 30 * 864e5;
+
+export function applyFound(books) {
+  const found = LS.get(FOUND_KEY, {});
+  for (const b of books) if (!b.cover && found[keyOf(b)]) b.cover = found[keyOf(b)];
+}
+export const missingCount = (books) => books.filter((b) => !safeCover(b.cover)).length;
+
+let running = false;
+/**
+ * Looks for covers of books that have none, a few at a time.
+ * `save(book, url)` persists a hit; `progress()` is called after each batch.
+ */
+export async function fillMissing(books, { save, progress, limit = 60, force = false }) {
+  if (running) return 0;
+  running = true;
+  const tried = LS.get(TRIED_KEY, {});
+  const found = LS.get(FOUND_KEY, {});
+  const now = Date.now();
+  const todo = books.filter((b) => !safeCover(b.cover) && (force || !(now - (tried[keyOf(b)] || 0) < MONTH))).slice(0, limit);
+  let hits = 0;
+  try {
+    for (let i = 0; i < todo.length; i += 3) {
+      await Promise.all(todo.slice(i, i + 3).map(async (b) => {
+        const url = await findCover(b).catch(() => '');
+        tried[keyOf(b)] = Date.now();
+        if (!url || b.cover) return;
+        hits++;
+        b.cover = url;
+        found[keyOf(b)] = url;
+        await save(b, url);
+      }));
+      LS.set(TRIED_KEY, tried);
+      LS.set(FOUND_KEY, found);
+      progress?.(i + 3, todo.length, hits);
+      await sleep(150);
+    }
+  } finally {
+    running = false;
+  }
+  return hits;
+}

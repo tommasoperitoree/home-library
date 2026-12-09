@@ -1,0 +1,292 @@
+// Talks to the Google Apps Script web app that sits on top of the family
+// spreadsheet (apps-script/api.gs), and turns its compact JSON into the
+// objects the rest of the app uses.
+//
+// Reading needs nothing: anyone with the app can see the catalogue (the same
+// data is already in data/books.json in this public repo). Writing needs the
+// sheet's WRITE_TOKEN, which never appears in this repository: each device
+// receives it once through a connection link (sheet menu 📚 Libreria → Link
+// per collegare l'app, or ⋯ → Collegamento on a device that already has it)
+// and keeps it in localStorage.
+//
+// `?demo` runs the whole app on the bundled data with an in-memory stand-in
+// for the script, so nothing is ever written to the sheet.
+
+import { LS, toISO, todayISO, sleep } from './ui.js';
+
+export const DEFAULT_URL =
+  'https://script.google.com/macros/s/AKfycbwLQtleZ5vkGoxp9N_3UsejNOIAlzVv6Hw_9u5pY6t4vhKXIWVJ1BX-aZm1ygC-mcJz/exec';
+
+const CFG_KEY = 'hl.cfg';
+const CACHE_KEY = 'hl.cache';
+
+export const demo = new URLSearchParams(location.search).has('demo');
+let cfg = LS.get(CFG_KEY, {}) || {};
+
+/* ---------- connection ---------- */
+
+// #connect=<base64url of {"t": token, "u"?: url}> — what the sheet's menu
+// produces. Read once at startup, stored, and wiped from the address bar.
+export function readConnectHash() {
+  const m = location.hash.match(/#connect=([\w-]+)/);
+  if (!m) return false;
+  const parsed = parseConnect(m[1]);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!parsed) return false;
+  setConfig(parsed);
+  return true;
+}
+function parseConnect(code) {
+  try {
+    const j = JSON.parse(atob(code.replace(/-/g, '+').replace(/_/g, '/')));
+    if (!j.t) return null;
+    if (j.u && !/^https:\/\/script\.google(usercontent)?\.com\//.test(j.u)) return null;
+    return { t: String(j.t), u: j.u || '' };
+  } catch {
+    return null;
+  }
+}
+// Accepts a whole link pasted into the app, or just its code.
+export function connectFromText(text) {
+  const m = String(text).match(/#connect=([\w-]+)/) || String(text).trim().match(/^([\w-]{8,})$/);
+  const parsed = m && parseConnect(m[1]);
+  if (!parsed) return false;
+  setConfig(parsed);
+  return true;
+}
+function setConfig(c) {
+  cfg = c;
+  LS.set(CFG_KEY, c);
+}
+export function disconnect() {
+  cfg = {};
+  LS.del(CFG_KEY);
+}
+export const apiUrl = () => cfg.u || DEFAULT_URL;
+export const canWrite = () => demo || !!cfg.t;
+export function connectLink() {
+  const code = btoa(JSON.stringify(cfg.u ? { t: cfg.t, u: cfg.u } : { t: cfg.t })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return location.origin + location.pathname + '#connect=' + code;
+}
+
+/* ---------- shapes ---------- */
+
+// Server/sync format (see parseBooks in apps-script/api.gs):
+//   { r, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, rb, added }
+export function fromApi(c, i = 0) {
+  return {
+    id: c.r ? 'r' + c.r : 'i' + i + ':' + c.t,
+    row: c.r || 0,
+    title: String(c.t || ''),
+    author: String(c.a || ''),
+    shelf: String(c.l || ''),
+    lang: c.lang || 'Italian',
+    heldBy: String(c.h || ''),
+    series: String(c.sn || ''),
+    seriesNo: c.so === undefined || c.so === null ? '' : String(c.so),
+    isbn: c.isbn ? String(c.isbn).replace(/\.0$/, '') : '',
+    publisher: String(c.pub || ''),
+    year: c.year ? String(c.year).replace(/\.0$/, '') : '',
+    cover: String(c.cover || ''),
+    subjects: String(c.subjects || ''),
+    notes: String(c.notes || ''),
+    copies: Number(c.copies) || 1,
+    readBy: Array.isArray(c.rb) ? c.rb : [],
+    added: toISO(c.added),
+  };
+}
+function loanFromApi(l) {
+  return {
+    id: String(l.id || ''),
+    title: String(l.book || ''),
+    shelf: String(l.library || ''),
+    lentBy: String(l.lentBy || ''),
+    borrowedBy: String(l.borrowedBy || ''),
+    date: toISO(l.dateLent),
+    due: toISO(l.expectedReturn),
+    notes: String(l.notes || ''),
+  };
+}
+function normalize(raw) {
+  return {
+    books: (raw.books || []).map(fromApi),
+    loans: (raw.loans || []).map(loanFromApi),
+    updatedAt: raw.updatedAt || null,
+  };
+}
+
+/* ---------- transport ---------- */
+
+async function fetchJSON(url, opt, ms) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { ...opt, signal: ctl.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const j = await r.json();
+    if (j.error) throw new Error(j.error === 'unauthorized' ? 'UNAUTHORIZED' : j.error);
+    return j;
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('Il foglio non risponde: riprova tra poco');
+    throw e;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** Last copy this device saw, for an instant start and for offline use. */
+export function cached() {
+  const c = LS.get(CACHE_KEY, null);
+  return c ? normalize(c) : null;
+}
+
+/** Fresh data from the sheet. Throws when it can't be reached. */
+export async function load() {
+  if (demo) return normalize(await demoServer.books());
+  const raw = await fetchJSON(`${apiUrl()}?action=books`, { cache: 'no-store' }, 45000);
+  LS.set(CACHE_KEY, raw);
+  return normalize(raw);
+}
+
+/** The copy GitHub Actions commits every night: the last resort offline. */
+export async function bundled() {
+  const get = (u) => fetch(u).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  const [books, loans] = await Promise.all([get('data/books.json'), get('data/loans.json')]);
+  return normalize({ books, loans });
+}
+
+/** Catalogue lookup (SBN → Open Library → Google Books) done by the script. */
+export async function lookup(isbn) {
+  if (demo) return demoServer.lookup(isbn);
+  if (!cfg.t) return null;
+  const j = await fetchJSON(`${apiUrl()}?action=lookup&isbn=${encodeURIComponent(isbn)}&token=${encodeURIComponent(cfg.t)}`, { cache: 'no-store' }, 30000);
+  return j.info || null;
+}
+
+/** A write. Resolves to the script's answer, with `book`/`loan` already converted. */
+export async function call(action, fields) {
+  if (!canWrite()) throw new Error('NO_TOKEN');
+  const payload = Object.fromEntries(Object.entries(fields).filter(([k, v]) => !k.startsWith('__') && v !== undefined));
+  const j = demo
+    ? await demoServer.call(action, payload)
+    : await fetchJSON(apiUrl(), {
+      method: 'POST',
+      // text/plain keeps this a "simple" request: Apps Script can't answer a CORS preflight.
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, token: cfg.t, ...payload }),
+    }, 60000);
+  return { ...j, book: j.book ? fromApi(j.book) : null, loan: j.loan ? loanFromApi(j.loan) : null };
+}
+
+/** Keep the offline copy in step after a successful write. */
+export function saveCache(state) {
+  if (demo) return;
+  const books = state.books.map(toApi);
+  const loans = state.loans.map((l) => ({ id: l.id, book: l.title, library: l.shelf, lentBy: l.lentBy, borrowedBy: l.borrowedBy, dateLent: l.date, expectedReturn: l.due, notes: l.notes }));
+  LS.set(CACHE_KEY, { books, loans, updatedAt: new Date().toISOString() });
+}
+function toApi(b) {
+  const c = { t: b.title, a: b.author };
+  if (b.row) c.r = b.row;
+  if (b.shelf) c.l = b.shelf;
+  if (b.lang && b.lang !== 'Italian') c.lang = b.lang;
+  if (b.heldBy) c.h = b.heldBy;
+  if (b.series) c.sn = b.series;
+  if (b.seriesNo !== '') c.so = b.seriesNo;
+  if (b.isbn) c.isbn = b.isbn;
+  if (b.publisher) c.pub = b.publisher;
+  if (b.year) c.year = b.year;
+  if (b.cover) c.cover = b.cover;
+  if (b.subjects) c.subjects = b.subjects;
+  if (b.notes) c.notes = b.notes;
+  if (b.copies > 1) c.copies = b.copies;
+  if (b.readBy.length) c.rb = b.readBy;
+  if (b.added) c.added = b.added;
+  return c;
+}
+
+/* ---------- demo: the bundled data and an in-memory script ---------- */
+
+const demoServer = (() => {
+  let db = null;
+  const LOOK = {
+    '9788806219352': { title: 'Se questo è un uomo', author: 'Primo Levi', publisher: 'Einaudi', year: '2014', language: 'Italian', coverUrl: '' },
+    '9788845292613': { title: 'Il signore degli anelli', author: 'J. R. R. Tolkien', publisher: 'Bompiani', year: '2020', language: 'Italian', coverUrl: '' },
+  };
+  async function ready() {
+    if (db) return db;
+    const get = (u) => fetch(u).then((r) => r.json()).catch(() => []);
+    const [books, loans] = await Promise.all([get('data/books.json'), get('data/loans.json')]);
+    db = { books: books.map((b, i) => ({ ...b, r: b.r || i + 2 })), loans };
+    return db;
+  }
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const find = (p) => db.books.find((b) => b.r === p.row && b.t === p.title) || db.books.find((b) => b.t === p.title);
+  const need = (p) => { const b = find(p); if (!b) throw new Error('book not found: ' + p.title); return b; };
+  const nextRow = () => Math.max(1, ...db.books.map((b) => b.r)) + 1;
+  const key = (s) => String(s || '').replace(/[^0-9X]/gi, '');
+  const ok = (b, extra) => ({ ok: true, row: b.r, book: clone(b), ...extra });
+  return {
+    async books() { await ready(); await sleep(250); return clone({ ...db, updatedAt: new Date().toISOString() }); },
+    async lookup(isbn) { await sleep(500); return LOOK[isbn] || null; },
+    async call(a, p) {
+      await ready();
+      await sleep(220);
+      if (a === 'addBook') {
+        const b = { r: nextRow(), t: p.title, a: p.author || '', added: todayISO() };
+        if (p.shelf) b.l = p.shelf;
+        if (p.language && p.language !== 'Italian') b.lang = p.language;
+        for (const [k, v] of [['isbn', p.isbn], ['pub', p.publisher], ['year', p.year], ['cover', p.coverUrl], ['sn', p.seriesName], ['so', p.seriesOrder], ['notes', p.notes]]) if (v) b[k] = v;
+        db.books.push(b);
+        return ok(b);
+      }
+      if (a === 'setHeldBy') { const b = need(p); if (p.heldBy) b.h = p.heldBy; else delete b.h; if (p.library !== undefined) b.l = p.library; return ok(b); }
+      if (a === 'setLibrary') { const b = need(p); b.l = p.library; return ok(b); }
+      if (a === 'setRead') { const b = need(p); const rb = (b.rb || []).filter((m) => m !== p.member); if (p.read) rb.push(p.member); b.rb = rb; return ok(b, { readBy: rb }); }
+      if (a === 'setCover') { const b = need(p); b.cover = p.cover; return ok(b); }
+      if (a === 'updateBook') {
+        const b = need(p), q = p.patch || {};
+        const map = { title: 't', author: 'a', publisher: 'pub', year: 'year', language: 'lang', isbn: 'isbn', notes: 'notes', seriesName: 'sn', seriesOrder: 'so', cover: 'cover', copies: 'copies', library: 'l' };
+        for (const k in q) if (map[k]) { if (q[k] === '' || q[k] === null) delete b[map[k]]; else b[map[k]] = q[k]; }
+        if (q.title && q.title !== p.title) db.loans.forEach((l) => { if (l.book === p.title) l.book = q.title; });
+        return ok(b);
+      }
+      if (a === 'deleteBook') { const b = need(p); db.books = db.books.filter((x) => x !== b); return { ok: true }; }
+      if (a === 'lendBook') {
+        const l = { id: 'L' + String(db.loans.length + 10).padStart(3, '0'), book: p.title, library: p.library || '', lentBy: p.lentBy, borrowedBy: p.borrowedBy, dateLent: todayISO(), expectedReturn: p.expectedReturn || '', notes: p.notes || '' };
+        db.loans.push(l);
+        return { ok: true, loanId: l.id, loan: clone(l) };
+      }
+      if (a === 'returnBook') {
+        const l = db.loans.find((x) => x.id === p.loanId);
+        if (!l) throw new Error('loan not found');
+        db.loans = db.loans.filter((x) => x !== l);
+        if (p.library === undefined) return { ok: true };
+        let b = find({ title: p.title });
+        if (!b) { b = { r: nextRow(), t: p.title, a: '', l: p.library, added: todayISO() }; db.books.push(b); return ok(b, { addedToBooks: true }); }
+        b.l = p.library; delete b.h;
+        return ok(b);
+      }
+      if (a === 'scanIsbn') {
+        const ex = db.books.filter((b) => key(b.isbn) === key(p.isbn));
+        if (ex.length) return { ok: true, status: 'duplicate', isbn: p.isbn };
+        const m = LOOK[p.isbn];
+        if (!m) return { ok: true, status: 'notFound', isbn: p.isbn };
+        const b = { r: nextRow(), t: m.title, a: m.author, isbn: p.isbn, pub: m.publisher, year: m.year, l: p.library, added: todayISO() };
+        db.books.push(b);
+        return ok(b, { status: 'added' });
+      }
+      if (a === 'setCopies') { const b = db.books.find((x) => key(x.isbn) === key(p.isbn) && (x.l || '') === p.library); b.copies = p.copies; return ok(b, { copies: p.copies }); }
+      if (a === 'addCopyToShelf') {
+        const src = p.isbn ? db.books.find((x) => key(x.isbn) === key(p.isbn)) : need(p);
+        const same = db.books.find((x) => (p.isbn ? key(x.isbn) === key(p.isbn) : x.t === src.t) && (x.l || '') === p.library);
+        if (same) { same.copies = (same.copies || 1) + 1; return ok(same, { status: 'incremented', copies: same.copies }); }
+        const b = { ...clone(src), r: nextRow(), l: p.library, copies: 1, added: todayISO() };
+        delete b.h; delete b.rb;
+        db.books.push(b);
+        return ok(b, { status: 'added', copies: 1 });
+      }
+      throw new Error('unknown action');
+    },
+  };
+})();

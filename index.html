@@ -1,49 +1,98 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="it">
 <head>
-<meta charset="UTF-8">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#5C3D2E">
-<title>Home Library</title>
+<title>Libreria di casa</title>
+<meta name="description" content="I libri di casa: copertine, scaffali, chi ha in mano cosa, letture e prestiti.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Libreria">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icons/icon-192.svg">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 
-<div id="app" class="app">
-  <header class="topbar">
-    <h1 id="tab-title">Catalogo</h1>
+<div id="app">
+  <header class="bar" id="bar">
+    <div class="bar-in">
+      <span class="bar-t" id="barTitle" aria-hidden="true"></span>
+      <span class="bar-r glass pill">
+        <button type="button" class="ib" id="moreBtn" data-menu aria-label="Altre azioni" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg></button>
+        <button type="button" class="ib" id="addBtn" aria-label="Aggiungi libri"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      </span>
+    </div>
   </header>
 
-  <main id="tab-io" class="tab-panel hidden"></main>
-  <main id="tab-catalogo" class="tab-panel"></main>
-  <main id="tab-prestiti" class="tab-panel hidden"></main>
-  <main id="tab-famiglia" class="tab-panel hidden"></main>
+  <main class="page">
+    <section class="view" id="v-io" aria-label="Io"></section>
+    <section class="view" id="v-libreria" aria-label="Libreria"></section>
+    <section class="view" id="v-prestiti" aria-label="Prestiti"></section>
+    <section class="view" id="v-famiglia" aria-label="Famiglia"></section>
+  </main>
 
-  <nav class="bottom-nav">
-    <button class="nav-btn" data-tab="io">
-      <span class="nav-icon">📖</span><span class="nav-label">Io</span>
-    </button>
-    <button class="nav-btn active" data-tab="catalogo">
-      <span class="nav-icon">🔍</span><span class="nav-label">Catalogo</span>
-    </button>
-    <button class="nav-btn" data-tab="prestiti">
-      <span class="nav-icon">📤</span><span class="nav-label">Prestiti</span>
-    </button>
-    <button class="nav-btn" data-tab="famiglia">
-      <span class="nav-icon">👨‍👩‍👦</span><span class="nav-label">Famiglia</span>
-    </button>
+  <nav class="index" id="index" aria-label="Vai alla lettera" hidden></nav>
+
+  <nav class="dock" aria-label="Sezioni">
+    <div class="tabbar glass">
+      <div class="tabbar-in" role="tablist" style="--i:1">
+        <i class="lens" aria-hidden="true"></i>
+        <button type="button" class="tab" role="tab" data-tab="io" aria-selected="false"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="10" r="3.2"/><path d="M6.2 18.4c1.3-2.3 3.4-3.4 5.8-3.4s4.5 1.1 5.8 3.4"/></svg><span>Io</span></button>
+        <button type="button" class="tab" role="tab" data-tab="libreria" aria-selected="true"><svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="4" width="4" height="16" rx="1"/><rect x="9" y="4" width="4" height="16" rx="1"/><path d="m14.6 5.4 3.8-1 3.6 14.6-3.8 1z"/></svg><span>Libreria</span></button>
+        <button type="button" class="tab" role="tab" data-tab="prestiti" aria-selected="false"><svg class="i" viewBox="0 0 24 24"><path d="M4 8h14M14.5 4.5 18 8l-3.5 3.5M20 16H6M9.5 12.5 6 16l3.5 3.5"/></svg><span>Prestiti</span></button>
+        <button type="button" class="tab" role="tab" data-tab="famiglia" aria-selected="false"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19c.9-3 3.2-4.6 6-4.6s5.1 1.6 6 4.6"/><circle cx="16.8" cy="9.5" r="2.5"/><path d="M16.5 14.3c2.2.1 3.8 1.4 4.5 3.8"/></svg><span>Famiglia</span></button>
+      </div>
+    </div>
+    <button type="button" class="searchtab glass" id="searchTab" aria-label="Cerca"><svg class="i" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/></svg></button>
   </nav>
 </div>
 
-<div id="sheet-backdrop" class="sheet-backdrop hidden"></div>
-<div id="bottom-sheet" class="bottom-sheet hidden">
-  <div class="sheet-handle"></div>
-  <div id="sheet-content" class="sheet-content"></div>
+<div class="detail" id="detail" hidden>
+  <div class="scrim" id="scrim"></div>
+  <article class="dsheet" id="dsheet" role="dialog" aria-modal="true" aria-labelledby="dTitle">
+    <div class="grab" aria-hidden="true"></div>
+    <button type="button" class="dclose glass" id="dClose" aria-label="Chiudi"><svg viewBox="0 0 14 14"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"/></svg></button>
+    <div class="dbody" id="dbody">
+      <div class="dhead" id="dHead"><div class="cbox dslot" id="dSlot"></div></div>
+      <div class="dinfo" id="dInfo"></div>
+    </div>
+  </article>
+  <div class="fly" id="fly" hidden></div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<div class="modal" id="modal" hidden>
+  <div class="scrim"></div>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <div class="grab" aria-hidden="true"></div>
+    <div class="nav"><button type="button" class="tb" id="mLeft"></button><h2 id="mTitle"></h2><button type="button" class="tb strong" id="mRight"></button></div>
+    <div class="mbody" id="mBody"></div>
+  </div>
+</div>
+
+<div class="scan" id="scan" hidden>
+  <video id="video" playsinline muted autoplay></video>
+  <div class="frame" id="frame"></div>
+  <div class="top">
+    <button type="button" class="tb glass pillbtn" id="scanClose">Fine</button>
+    <button type="button" class="shelfpick glass" id="scanShelf" data-menu><span id="scanShelfName"></span><svg viewBox="0 0 12 8" width="12" height="8" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 1.5 6 6.5l5-5"/></svg></button>
+    <button type="button" class="tb glass pillbtn" id="scanPhoto">Foto</button>
+  </div>
+  <p class="hint" id="scanHint">Inquadra il codice a barre sul retro del libro</p>
+  <p class="err" id="scanErr" hidden></p>
+  <div class="log" id="scanLog" aria-live="polite"></div>
+  <div class="dupc" id="dupCard" hidden></div>
+  <input type="file" id="scanFile" accept="image/*" hidden>
+</div>
+
+<div class="menu glass" id="menu" role="menu" hidden></div>
+<div class="toast glass" id="toast" role="status" hidden></div>
+<input type="file" id="photoIn" accept="image/*" hidden>
+
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
