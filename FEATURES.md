@@ -10,7 +10,7 @@ The README explains how to set things up; this file is the backlog.
 - Four tabs (Io, Libreria, Prestiti, Famiglia) in a floating Liquid Glass tab bar, plus a search button; ⋯ and + as glass toolbar buttons; light and dark; respects Reduce Motion, Reduce Transparency and Increase Contrast.
 - Libreria: grid of covers or list; search across title, author, series, ISBN, publisher, subjects, shelf, notes; segmented filter Tutti / In casa / Fuori posto; pull-downs for shelf and language; sort by title (articles ignored), author (surname, then series order), date added, or shelf (with sections); A–Z index for title and author sorts.
 - Book page: shared-element cover animation, blurred-cover backdrop, drag down to close on phones; status card (loan > held > on the shelf); take / put back (asks the shelf) / lend (borrower, return date, notes) / return (asks the shelf) / read; copies stepper; move shelf; copy on another shelf; change cover; edit; remove (refused while on loan); strips with the rest of the series and other books by the author.
-- Io: greeting, counters, strips for books in hand, lent, read, recently added, and the series in the house (tap a series for its volumes in order).
+- Io ("I miei libri"): counters, strips for books in hand, lent, read this year and before, recently added, and the series in the house (tap a series for its volumes in order).
 - Prestiti: every open loan, overdue first with "in ritardo di N giorni", filter by lender, notes; Nuovo prestito picks a book and opens its lend form.
 - Famiglia: each person's counts and a sheet with their books; totals (titles, copies, authors, series); books per shelf, tapping through to Libreria.
 - Adding: shelf first, then continuous camera scanning (BarcodeDetector or ZXing), a photo of the back cover, a typed or dictated ISBN (catalogue lookup → review form), or a manual form with live cover preview and cover picker. Duplicates show every shelf with a copies stepper and "una copia anche qui".
@@ -23,7 +23,7 @@ The README explains how to set things up; this file is the backlog.
 
 - Every write is addressed by row **and** title: the row the app saw is used if its title still matches, otherwise the first row with that title. Writes answer with the updated book, so the app never guesses.
 - New actions: `updateBook` (a new title is carried over to Loans), `deleteBook`, `setCover`; `addBook` takes series and notes; `addCopyToShelf` works without an ISBN; `lookup` (GET, token-gated) for the typed-ISBN flow.
-- `covers.gs`: one cover search for every path (scanner, enrichment, iOS Shortcut, lookup) and an hourly backfill that walks the sheet, then pauses a week.
+- `covers.gs`: one cover search for every path (scanner, enrichment, iOS Shortcut, lookup) and a backfill that walks the sheet, then pauses a week (now every 10 minutes, covers and subjects, see below).
 - `parseBooks` and `scripts/sync.py` produce the same format (row number and date added included); `tests/` checks both against each other.
 - `showConnectLink` (sheet menu) and `rotateWriteToken`.
 - Kept as is: the enrichment trigger and the ToReview sweep.
@@ -37,13 +37,14 @@ The README explains how to set things up; this file is the backlog.
 - One backfill every 10 minutes for covers, subjects and BookIDs.
 - `prepareSheet`: the sheet becomes a database only (no formulas, colours, summary tabs). HomeLibrary_v2.gs, EnrichISBNBooks_v2.gs, Code_v2.gs replaced by `sheet.gs`; the iOS Shortcut runs the app's scan path.
 - Io: one face, beside the title "I miei libri"; no face in the top bar.
+- "Libri da completare" in Libreria: the ToReview rows (scanned ISBNs no catalogue knows) open the manual form with ISBN and shelf filled in; adding the book removes the row, "togli dalla lista" drops a wrong scan (`dismissReview`).
 
 ## Rules we settled on
 
 - **Library is the home shelf.** Lending or holding never changes it; only moving the book or putting it back somewhere else does. Returning a loan to a shelf also clears Held By.
 - **Copies:** same ISBN on the same shelf = one row with Copies > 1; on another shelf = its own row. Same for books without an ISBN, by title.
 - **Loan beats hand:** a book on loan shows as lent even if someone at home is marked as holding it (same order as the sheet's Status formula).
-- **ToReview** only holds scanned ISBNs no catalogue knows. Found books go straight to Books; a confirmed miss is retried at most once a day.
+- **ToReview** only holds scanned ISBNs no catalogue knows. Found books go straight to Books; a confirmed miss is retried at most once a day, and the app lists it as "da completare" until someone types it in.
 - **Reading** lives in ReadLog, one row per person per book; marking it read again moves the date. Names are shown in family order: Papà, Mamma, Tommi, Vitto, Checco, Giachi, Gio, Ale (`js/family.js`, `FAMILY_MEMBERS` in `api.gs`).
 - **BookID** is permanent and never reused; a copy on another shelf is a new BookID.
 - **Subjects**: at most three, only from the list; old free-text headings stay until the backfill or someone replaces them.

@@ -111,10 +111,15 @@ function loanFromApi(l) {
     notes: String(l.notes || ''),
   };
 }
+// Scanned ISBNs no catalogue knew, waiting in the ToReview sheet for someone to type the book in.
+function reviewFromApi(r) {
+  return { isbn: String(r.isbn || ''), shelf: String(r.library || ''), title: String(r.title || ''), author: String(r.author || ''), status: String(r.status || ''), added: toISO(r.added) };
+}
 function normalize(raw) {
   return {
     books: (raw.books || []).map(fromApi),
     loans: (raw.loans || []).map(loanFromApi),
+    review: (raw.review || []).map(reviewFromApi),
     updatedAt: raw.updatedAt || null,
   };
 }
@@ -187,7 +192,8 @@ export function saveCache(state) {
   if (demo) return;
   const books = state.books.map(toApi);
   const loans = state.loans.map((l) => ({ id: l.id, bookId: l.bookId, book: l.title, library: l.shelf, lentBy: l.lentBy, borrowedBy: l.borrowedBy, dateLent: l.date, expectedReturn: l.due, notes: l.notes }));
-  LS.set(CACHE_KEY, { books, loans, updatedAt: new Date().toISOString() });
+  const review = (state.review || []).map((x) => ({ isbn: x.isbn, library: x.shelf, title: x.title, author: x.author, status: x.status, added: x.added }));
+  LS.set(CACHE_KEY, { books, loans, review, updatedAt: new Date().toISOString() });
 }
 function toApi(b) {
   const c = { t: b.title, a: b.author };
@@ -223,7 +229,7 @@ const demoServer = (() => {
     if (db) return db;
     const get = (u) => fetch(u).then((r) => r.json()).catch(() => []);
     const [books, loans] = await Promise.all([get('data/books.json'), get('data/loans.json')]);
-    db = { books: books.map((b, i) => ({ ...b, r: b.r || i + 2, id: b.id || bid(i + 1) })), loans };
+    db = { books: books.map((b, i) => ({ ...b, r: b.r || i + 2, id: b.id || bid(i + 1) })), loans, review: [{ isbn: '9791255022077', library: 'Libreria - scala', status: 'Manca Titolo', added: todayISO() }] };
     return db;
   }
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -246,8 +252,10 @@ const demoServer = (() => {
         if (p.language && p.language !== 'Italian') b.lang = p.language;
         for (const [k, v] of [['isbn', p.isbn], ['pub', p.publisher], ['year', p.year], ['cover', p.coverUrl], ['sn', p.seriesName], ['so', p.seriesOrder], ['notes', p.notes], ['subjects', p.subjects]]) if (v) b[k] = v;
         db.books.push(b);
+        if (p.isbn) db.review = db.review.filter((x) => key(x.isbn) !== key(p.isbn));
         return ok(b);
       }
+      if (a === 'dismissReview') { const n = db.review.length; db.review = db.review.filter((x) => key(x.isbn) !== key(p.isbn)); return { ok: true, removed: n - db.review.length }; }
       if (a === 'setHeldBy') { const b = need(p); if (p.heldBy) b.h = p.heldBy; else delete b.h; if (p.library !== undefined) b.l = p.library; return ok(b); }
       if (a === 'setLibrary') { const b = need(p); b.l = p.library; return ok(b); }
       if (a === 'setRead') {
@@ -287,7 +295,7 @@ const demoServer = (() => {
         const ex = db.books.filter((b) => key(b.isbn) === key(p.isbn));
         if (ex.length) return { ok: true, status: 'duplicate', isbn: p.isbn };
         const m = LOOK[p.isbn];
-        if (!m) return { ok: true, status: 'notFound', isbn: p.isbn };
+        if (!m) { db.review.push({ isbn: p.isbn, library: p.library || '', status: 'Manca Titolo', added: todayISO() }); return { ok: true, status: 'notFound', isbn: p.isbn }; }
         const b = { r: nextRow(), id: newId(), t: m.title, a: m.author, isbn: p.isbn, pub: m.publisher, year: m.year, l: p.library, added: todayISO() };
         db.books.push(b);
         return ok(b, { status: 'added' });

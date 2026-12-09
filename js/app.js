@@ -22,7 +22,7 @@ function legacy(key) { try { return localStorage.getItem(key) || ''; } catch { r
 const OLD_TAB = { catalogo: 'libreria', io: 'io', prestiti: 'prestiti', famiglia: 'famiglia' };
 
 const S = {
-  books: [], loans: [], byId: new Map(), loanOf: new Map(),
+  books: [], loans: [], review: [], byId: new Map(), loanOf: new Map(),
   me: LS.get('hl.me', '') || legacy('hl_selected_member'),
   tab: LS.get('hl.tab', '') || OLD_TAB[legacy('hl_last_tab')] || 'libreria',
   q: '', avail: 'all', shelfF: '', langF: '', subjF: '',
@@ -54,6 +54,7 @@ function prep(b) {
 function setData(d) {
   S.books = d.books.map(prep);
   S.loans = d.loans;
+  S.review = d.review || [];
   S.updatedAt = d.updatedAt || S.updatedAt;
   applyFound(S.books);
   derive();
@@ -316,7 +317,8 @@ function renderLib() {
   pd($('#langPd'), S.langF, S.langF ? langLabel(S.langF) : 'Lingua');
   pd($('#subjPd'), S.subjF, S.subjF ? (S.subjF === '—' ? 'Da classificare' : S.subjF) : 'Argomento');
   $('#langPd').hidden = new Set(S.books.map((b) => b.lang)).size < 2 && !S.langF;
-  $('#libNotice').innerHTML = notice();
+  $('#libNotice').innerHTML = notice() + reviewTip();
+  $('#revTip')?.addEventListener('click', openReviewList);
   const body = $('#libBody'), idx = $('#index');
   const noIndex = () => { idx.hidden = true; document.body.classList.remove('has-index'); };
   if (!S.loaded) { body.innerHTML = `<div class="grid">${'<div class="sk"></div>'.repeat(12)}</div>`; return noIndex(); }
@@ -336,6 +338,27 @@ function renderLib() {
   idx.innerHTML = [...S.firsts.keys()].map((L) => `<span data-l="${L}">${L}</span>`).join('');
   idx.hidden = S.firsts.size < 5;
   document.body.classList.toggle('has-index', !idx.hidden);
+}
+
+/* ---------- scanned ISBNs no catalogue knew (the ToReview sheet) ---------- */
+function reviewTip() {
+  const n = S.review.length;
+  if (!n) return '';
+  return `<div class="group"><button type="button" class="row brow tip" id="revTip">${ICON.barcode}<span class="rt"><b>${plural(n, 'libro da completare', 'libri da completare')}</b><span>Scansionati ma non trovati nei cataloghi: scrivi tu titolo e autore</span></span>${ICON.chev}</button></div>`;
+}
+function openReviewList() {
+  if (!api.canWrite()) return openConnect(true);
+  if (!S.review.length) return closeModal();
+  openModal({
+    title: 'Da completare', left: { label: 'Fine', strong: true, fn: closeModal },
+    body: `<p class="lead">Questi codici sono stati scansionati, ma nessun catalogo li conosce. Prendi il libro in mano e scrivi titolo e autore: lo aggiungo alla libreria con la copertina, se la trovo.</p>
+      <div class="group">${S.review.map((x, i) => `<button type="button" class="row brow" data-rv="${i}">${ICON.barcode}<span class="rt"><b>${esc(x.title || 'ISBN ' + x.isbn)}</b><span>${esc([x.title ? x.isbn : '', x.shelf ? shelfShort(x.shelf) : 'Senza scaffale', x.added ? 'scansionato il ' + fmtDay(x.added) : ''].filter(Boolean).join(' · '))}</span></span>${ICON.chev}</button>`).join('')}</div>`,
+  });
+  modalBody().onclick = (e) => {
+    const row = e.target.closest('[data-rv]');
+    const x = row && S.review[+row.dataset.rv];
+    if (x) openReview({ isbn: x.isbn, shelf: x.shelf, title: x.title, author: x.author }, 'review', [], { back: openReviewList, done: openReviewList });
+  };
 }
 
 // A–Z index on the right edge: tap or slide a finger along it.
@@ -956,19 +979,28 @@ function bindForm(f, base) {
   $('#fCov', f).onclick = pick;
 }
 
-function openReview(base, how, dup = []) {
+function openReview(base, how, dup = [], opts = {}) {
   base = { title: '', author: '', shelf: S.addShelf, lang: 'Italian', ...base };
   const dupHtml = dup.length ? `<p class="gh">Già in libreria</p><div class="group">${dup.map((b) => `<div class="row plain"><span>${esc(b.shelf || 'Senza scaffale')}</span><span class="rv">${plural(b.copies, 'copia', 'copie')}</span></div>`).join('')}</div><p class="foot">Se lo aggiungi nello stesso scaffale conto una copia in più.</p>` : '';
   const note = {
     found: 'Dati trovati nei cataloghi (SBN, Open Library, Google Books): controllali prima di aggiungere.',
     notfound: 'Questo ISBN non è nei cataloghi: completa i dati a mano.',
     failed: 'I cataloghi non rispondono adesso: completa i dati a mano o riprova più tardi.',
+    review: `ISBN ${esc(base.isbn)}: nessun catalogo lo conosce. Scrivi titolo e autore guardando il libro.`,
   }[how];
+  const back = opts.back || (() => openAdd());
   openModal({
-    title: how ? 'Nuovo libro' : 'Inserisci a mano',
-    left: { label: 'Indietro', fn: () => openAdd() },
+    title: how === 'review' ? 'Da completare' : how ? 'Nuovo libro' : 'Inserisci a mano',
+    left: { label: 'Indietro', fn: back },
     right: { label: 'Aggiungi', strong: true, fn: () => $('#revF').requestSubmit() },
-    body: `${dupHtml}${note ? `<p class="lead">${note}</p>` : ''}<form id="revF">${formHTML(base)}<p class="ferr" id="revErr" hidden></p><button class="bt fill wide">Aggiungi alla libreria</button></form>`,
+    body: `${dupHtml}${note ? `<p class="lead">${note}</p>` : ''}<form id="revF">${formHTML(base)}<p class="ferr" id="revErr" hidden></p><button class="bt fill wide">Aggiungi alla libreria</button></form>
+      ${how === 'review' ? '<div class="group"><button type="button" class="row red" id="revDrop">Non è un libro da tenere: togli dalla lista</button></div>' : ''}`,
+  });
+  const forget = (isbn) => { const k = scanner.normIsbn(isbn) || isbn; S.review = S.review.filter((x) => (scanner.normIsbn(x.isbn) || x.isbn) !== k); api.saveCache(S); renderAll(); };
+  $('#revDrop')?.addEventListener('click', async (e) => {
+    const t = e.currentTarget;
+    if (!t.dataset.armed) { t.dataset.armed = '1'; t.textContent = 'Tocca di nuovo per toglierlo'; return; }
+    try { await act('dismissReview', { isbn: base.isbn }, 'Tolto dalla lista'); forget(base.isbn); (opts.done || back)(); } catch { /* reported */ }
   });
   const f = $('#revF');
   bindForm(f, base);
@@ -988,7 +1020,8 @@ function openReview(base, how, dup = []) {
         if (!cover) cover = await Promise.race([findCover({ ...v, isbn }).catch(() => ''), new Promise((r) => setTimeout(() => r(''), 6000))]);
         await act('addBook', { title: v.title, author: v.author, shelf: v.shelf, language: v.lang, isbn, publisher: v.publisher, year: v.year, coverUrl: cover, seriesName: v.series, seriesOrder: v.seriesNo, notes: v.notes, subjects: v.subjects }, `«${v.title}» aggiunto`);
       }
-      openAdd();
+      if (isbn) forget(isbn); // the script took it out of ToReview too
+      (opts.done || (() => openAdd()))();
     } catch { $$('#mRight, #revF .bt').forEach((x) => (x.disabled = false)); }
   };
 }
@@ -1111,8 +1144,12 @@ async function onScan(isbn) {
       if (!safeCover(b.cover)) findCover(b).then((url) => url && api.call('setCover', { ...ref(b), cover: url }).then((x) => { if (x.book) mergeBook(x.book); paintCover(S.byId.get(b.id) || b); })).catch(() => {});
     } else if (r.status === 'queued') row.replaceWith(scanner.log({ k: 'ok', title: `ISBN ${isbn} aggiunto`, sub: 'I cataloghi non rispondono: titolo e autore arrivano tra qualche minuto' }));
     else if (r.status === 'duplicate') { row.remove(); await refresh(true); showDup(isbn); }
-    else if (r.status === 'pendingReview') row.replaceWith(scanner.log({ k: 'dup', title: `ISBN ${isbn} già in attesa`, sub: 'È nel foglio ToReview, da completare a mano' }));
-    else { row.replaceWith(scanner.log({ k: 'nf', title: `ISBN ${isbn} non trovato`, sub: 'Non è nei cataloghi: l\'ho messo in ToReview nel foglio' })); scanner.beep(false); }
+    else if (r.status === 'pendingReview') row.replaceWith(scanner.log({ k: 'dup', title: `ISBN ${isbn} già in attesa`, sub: 'È tra i libri da completare, in Libreria' }));
+    else {
+      if (!S.review.some((x) => x.isbn === isbn)) S.review.push({ isbn, shelf: S.addShelf, title: '', author: '', status: 'Manca Titolo', added: todayISO() });
+      row.replaceWith(scanner.log({ k: 'nf', title: `ISBN ${isbn} non trovato`, sub: 'Non è nei cataloghi: lo trovi in Libreria, tra i libri da completare' }));
+      scanner.beep(false);
+    }
   } catch (e) {
     if (e.message === 'NO_TOKEN') return;
     row.replaceWith(scanner.log({ k: 'nf', title: `Errore con ${isbn}`, sub: humanError(e.message), btn: 'Riprova', fn: () => scanner.rescan(isbn) }));

@@ -46,6 +46,7 @@ function doGet(e) {
     return jsonResponse({
       books: parseBooks(ss.getSheetByName('Books'), readsByBook_(ss)),
       loans: parseLoans(ss.getSheetByName('Loans')),
+      review: parseReview_(ss),
       updatedAt: new Date().toISOString(),
     });
   }
@@ -88,6 +89,7 @@ const ACTIONS = {
   lendBook: handleLendBook,
   returnBook: handleReturnBook,
   scanIsbn: handleScanIsbn,
+  dismissReview: handleDismissReview,
 };
 
 function doPost(e) {
@@ -357,6 +359,8 @@ function handleAddBook(ss, p) {
       heldby: p.heldBy,
       added: new Date(),
     });
+    // A book typed in for a scanned ISBN no catalogue knew: it's no longer waiting.
+    if (isbn) _dropFromReview_(ss, isbn);
     return _bookResponse_(ss, row);
   });
 }
@@ -777,6 +781,47 @@ function scanIsbn_(ss, rawIsbn, rawLibrary) {
     const row = _appendBooksRow_(ss, fields);
     return { ok: true, status: info ? 'added' : 'queued', isbn, library, row, title: info ? info.title : '' };
   }, 20000);
+}
+
+// ToReview rows waiting for someone to type the book in, for the app's
+// "Da completare" list: { isbn, library, title, author, status, added }.
+function parseReview_(ss) {
+  const sheet = ss.getSheetByName('ToReview');
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const values = sheet.getDataRange().getValues();
+  const header = values.shift().map(normalizeHeaderKey);
+  const get = (row, k) => (header.indexOf(k) >= 0 ? row[header.indexOf(k)] : '');
+  const tz = Session.getScriptTimeZone();
+  return values.filter((row) => String(get(row, 'isbn')).trim()).map((row) => {
+    const added = get(row, 'scannedtime') || get(row, 'added');
+    return {
+      isbn: String(get(row, 'isbn')).replace(/\.0$/, '').trim(),
+      library: String(get(row, 'library') || '').trim(),
+      title: String(get(row, 'title') || '').trim(),
+      author: String(get(row, 'author') || '').trim(),
+      status: String(get(row, 'reviewstatus') || '').trim(),
+      added: isDate_(added) ? Utilities.formatDate(added, tz, 'yyyy-MM-dd') : '',
+    };
+  });
+}
+
+// Deletes the ToReview rows with this ISBN. Caller holds the lock.
+function _dropFromReview_(ss, isbn) {
+  const sheet = ss.getSheetByName('ToReview');
+  if (!sheet || sheet.getLastRow() < 2) return 0;
+  const values = sheet.getDataRange().getValues();
+  const c = values[0].map(normalizeHeaderKey).indexOf('isbn');
+  const key = isbnKey_(isbn);
+  let n = 0;
+  if (c < 0 || !key) return 0;
+  for (let r = values.length - 1; r >= 1; r--) if (isbnKey_(values[r][c]) === key) { sheet.deleteRow(r + 1); n++; }
+  return n;
+}
+
+// "Togli dalla lista": a scanned ISBN nobody wants to type in (a wrong scan, a magazine).
+function handleDismissReview(ss, p) {
+  if (!String(p.isbn || '').trim()) return jsonResponse({ error: 'isbn is required' });
+  return withLock_(() => jsonResponse({ ok: true, removed: _dropFromReview_(ss, p.isbn) }));
 }
 
 function _findToReviewByIsbn_(ss, isbn) {
