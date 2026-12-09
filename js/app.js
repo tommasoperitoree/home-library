@@ -882,8 +882,14 @@ function infoHTML(b) {
   }
   if (D.mode === 'shelf') return head + status + shelfPickerHTML(b, D.pending?.kind);
   if (D.mode === 'read') {
-    return head + `<p class="gh">Quando l'hai finito?</p><form id="readF"><div class="group form"><label class="row"><span>Finito il</span><input name="date" type="date" value="${todayISO()}" max="${todayISO()}" required></label></div>
+    const started = startedOn(b, S.me);
+    return head + `<p class="gh">Quando l'hai finito?</p><form id="readF"><div class="group form"><label class="row"><span>Finito il</span><input name="date" type="date" value="${todayISO()}"${started ? ` min="${started}"` : ''} max="${todayISO()}" required></label></div>${started ? `<p class="foot up">Iniziato il ${esc(fmtDay(started, true))}.</p>` : ''}
       <p class="foot">Lo segno come letto da ${esc(S.me)}.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">Segna letto</button></div></form>`;
+  }
+  if (D.mode === 'start') {
+    const was = startedOn(b, S.me);
+    return head + `<p class="gh">${was ? 'Quando l\'hai iniziato?' : 'Da quando lo stai leggendo?'}</p><form id="startF"><div class="group form"><label class="row"><span>Iniziato il</span><input name="date" type="date" value="${was || todayISO()}" max="${todayISO()}" required></label></div>
+      <p class="foot">Lo segno tra i libri che ${esc(S.me)} sta leggendo.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">${was ? 'Salva' : 'Inizio a leggerlo'}</button></div></form>`;
   }
   if (D.mode === 'subj') {
     const on = subjectsOf(b);
@@ -936,7 +942,7 @@ function infoHTML(b) {
       <button type="button" data-act="toread" aria-pressed="${!!mineNext}">${ICON.plus}<span>Da leggere</span></button>
       <button type="button" data-act="reading" aria-pressed="${!!mineNow}">${ICON.book}<span>Sto leggendo</span></button>
       <button type="button" data-act="read" aria-pressed="${!!mineRead}">${ICON.check}<span>Letto</span></button>
-    </div>${rnote ? `<p class="foot rnote">${esc(rnote)}</p>` : ''}`;
+    </div>${rnote ? `<p class="foot rnote">${esc(rnote)}${mineNow ? ' <button type="button" class="linkbtn" data-act="startDate">Cambia data</button>' : ''}</p>` : ''}`;
   const writeBox = api.canWrite() ? `${rstate}<div class="group">${acts.join('')}</div>` : S.offline ? '<p class="warn">Sei offline: le modifiche tornano disponibili quando il foglio risponde.</p>' : '<div class="group"><button type="button" class="row" data-act="connect">Collega questo dispositivo per modificare</button></div>';
   return head + status + writeBox + info;
 }
@@ -955,6 +961,17 @@ function bindInfo() {
     try {
       const v = readForm(f);
       await act('lendBook', { id: b.bookId || undefined, title: b.title, library: b.shelf, lentBy: S.me, borrowedBy: v.who, expectedReturn: v.due, notes: v.notes }, `Prestato a ${v.who}`);
+      D.mode = 'view'; refreshDetail();
+    } catch { btn.disabled = false; }
+  };
+  const sf = $('#startF', dInfo);
+  if (sf) sf.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = sf.querySelector('.fill');
+    btn.disabled = true;
+    const again = S.me in b.reading;
+    try {
+      await act('setReading', withId(b, { member: S.me, on: true, date: sf.date.value || todayISO() }), again ? 'Data di inizio cambiata' : 'Buona lettura!');
       D.mode = 'view'; refreshDetail();
     } catch { btn.disabled = false; }
   };
@@ -1031,9 +1048,10 @@ dInfo.addEventListener('click', async (e) => {
     return act('setToRead', withId(b, { member: S.me, on }), on ? 'Aggiunto a Da leggere' : 'Tolto da Da leggere').catch(() => {});
   });
   if (a === 'reading') return needMe(() => {
-    const on = !(S.me in b.reading);
-    return act('setReading', withId(b, { member: S.me, on }), on ? 'Buona lettura!' : 'Tolto da Sto leggendo').catch(() => {});
+    if (S.me in b.reading) return act('setReading', withId(b, { member: S.me, on: false }), 'Tolto da Sto leggendo').catch(() => {});
+    return setMode('start');
   });
+  if (a === 'startDate') return needMe(() => setMode('start'));
   if (a === 'subj') return setMode('subj');
   if (a === 'saveSubj') {
     const picked = $$('#subjPick [aria-pressed="true"]').map((x) => x.dataset.ps);

@@ -110,9 +110,8 @@ The list follows the **Dewey Decimal Classification**, the scheme Italian librar
 `prepareSheet` (run once from the editor) makes the spreadsheet a plain database, once:
 
 - **Books** gets a **BookID** column (`B0001`…): every book's permanent code, which loans and reads point at. Status, Active Loans and ReadBy go; "Scanned time" becomes **Added**.
-- **ReadLog** (new): one row per person per book, `BookID | Reader | Finished`. The names that were in ReadBy move here, without a date.
+- **ReadLog** (new): one row per reading, `BookID | Reader | Started | Finished`. A row with Started and no Finished is a book being read now (**Sto leggendo**); finishing it fills in Finished on the same row; a row with Finished only is a read whose start isn't known (the old ones, and imports). A re-read is a second row. Older ReadLogs get the Started column the first time someone starts a book. The names that were in ReadBy move here, without a date.
 - **ToRead**: each person's Da leggere, `BookID | Reader | Added`. Created by the app the first time someone adds a book.
-- **Reading**: what each person is reading now, `BookID | Reader | Started`. Created by the app the first time someone starts a book.
 - **Loans** gets a BookID column, filled in by title.
 - Colours, highlighting, hidden columns and banding go; the dropdowns are made again with the app's own lists (see below). The summary tabs (Authors, Libraries, Series Tracker, Stats, FamilyMembers, Books_BACKUP) are deleted, and Wishlist too if it's empty.
 
