@@ -1,6 +1,7 @@
 // A small stand-in for the Apps Script runtime (SpreadsheetApp, UrlFetchApp,
 // locks, properties…), enough to run apps-script/*.gs under Node against a
-// spreadsheet rebuilt from data/books.json and data/loans.json.
+// spreadsheet rebuilt from tests/fixtures/books.json and loans.json (a frozen
+// copy of the nightly data in the old layout, so a sync can't break the tests).
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -13,8 +14,8 @@ const revive = (v) => (v && typeof v === 'object' && v.__date ? new Date(v.__dat
 // The sheet as it is before prepareSheet (formula columns, ReadBy, "Scanned
 // time", no BookID), filled from the compact JSON the nightly sync commits.
 function sheetFromBundledData() {
-  const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/books.json'), 'utf8'));
-  const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/loans.json'), 'utf8'));
+  const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/books.json'), 'utf8'));
+  const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/loans.json'), 'utf8'));
   const H = ['Title', 'Author', 'Library', 'Copies', 'ISBN', 'Publisher', 'Year', 'Language', 'Held By', 'Status', 'Active Loans', 'Subjects', 'Notes', 'Cover URL', 'Scanned time', 'SeriesName', 'SeriesOrder', 'ReadBy'];
   const rows = [H];
   for (const b of books) {

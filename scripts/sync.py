@@ -132,11 +132,12 @@ def family_order(names):
     return sorted(set(names), key=rank)
 
 
-def parse_reads(workbook):
-    """{BookID: {reader: 'yyyy-mm-dd' or ''}} from ReadLog, like readsByBook_() in api.gs."""
-    if 'ReadLog' not in workbook.sheetnames:
+def parse_reads(workbook, sheet='ReadLog', date_col='finished'):
+    """{BookID: {reader: 'yyyy-mm-dd' or ''}} from ReadLog (or ToRead with date_col 'added'),
+    like readsByBook_() / toReadByBook_() in api.gs."""
+    if sheet not in workbook.sheetnames:
         return {}
-    rows = list(workbook['ReadLog'].iter_rows(values_only=True))
+    rows = list(workbook[sheet].iter_rows(values_only=True))
     if not rows:
         return {}
     idx = header_index(rows[0])
@@ -148,7 +149,7 @@ def parse_reads(workbook):
         book_id, reader = text(cell('bookid')), text(cell('reader'))
         if not book_id or not reader:
             continue
-        finished = cell('finished')
+        finished = cell(date_col)
         day = finished.strftime('%Y-%m-%d') if hasattr(finished, 'strftime') else ''
         per_book = reads.setdefault(book_id, {})
         if reader not in per_book or day > per_book[reader]:
@@ -161,6 +162,7 @@ def parse_books(workbook):
     if 'Books' not in workbook.sheetnames:
         return []
     reads = parse_reads(workbook)
+    to_read = parse_reads(workbook, 'ToRead', 'added')
     rows = list(workbook['Books'].iter_rows(values_only=True))
     if not rows:
         return []
@@ -213,6 +215,10 @@ def parse_books(workbook):
             dated = {n: when[n] for n in book['rb'] if when[n]}
             if dated:
                 book['rd'] = dated
+
+        # Each person's Da leggere.
+        if to_read.get(book.get('id')):
+            book['tr'] = dict(to_read[book['id']])
 
         books.append(book)
     return books

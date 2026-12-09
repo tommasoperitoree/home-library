@@ -10,7 +10,7 @@ The README explains how to set things up; this file is the backlog.
 - Four tabs (Io, Libreria, Prestiti, Famiglia) in a floating Liquid Glass tab bar, plus a search button; ⋯ and + as glass toolbar buttons; light and dark; respects Reduce Motion, Reduce Transparency and Increase Contrast.
 - Libreria: grid of covers or list; search across title, author, series, ISBN, publisher, subjects, shelf, notes; segmented filter Tutti / In casa / Fuori posto; pull-downs for shelf and language; sort by title (articles ignored), author (surname, then series order), date added, or shelf (with sections); A–Z index for title and author sorts.
 - Book page: shared-element cover animation, blurred-cover backdrop, drag down to close on phones; status card (loan > held > on the shelf); take / put back (asks the shelf) / lend (borrower, return date, notes) / return (asks the shelf) / read; copies stepper; move shelf; copy on another shelf; change cover; edit; remove (refused while on loan); strips with the rest of the series and other books by the author.
-- Io ("I miei libri"): counters, strips for books in hand, lent, read this year and before, recently added, and the series in the house (tap a series for its volumes in order).
+- Io ("I miei libri"): counters, strips for books in hand, Da leggere (oldest first, with where to find each), lent, read this year and before, recently added, and the series in the house (tap a series for its volumes in order).
 - Prestiti: every open loan, overdue first with "in ritardo di N giorni", filter by lender, notes; Nuovo prestito picks a book and opens its lend form.
 - Famiglia: each person's counts and a sheet with their books; totals (titles, copies, authors, series); books per shelf, tapping through to Libreria.
 - Adding: shelf first, then continuous camera scanning (BarcodeDetector or ZXing), a photo of the back cover, a typed or dictated ISBN (catalogue lookup → review form), or a manual form with live cover preview and cover picker. Duplicates show every shelf with a copies stepper and "una copia anche qui".
@@ -36,6 +36,7 @@ The README explains how to set things up; this file is the backlog.
 - Subjects: 25 Dewey-based subjects (`subjects.gs`, `js/family.js`), from SBN's Dewey number, then subject headings / Open Library / Google categories; chips on the book page and in the forms, an Argomento filter with "Da classificare".
 - BookID column; writes find a book by BookID first; loans store the BookID.
 - ReadLog sheet (BookID, Reader, Finished): "Segna come letto" asks the day you finished; Io shows "Letti nel 2026" and the rest; Famiglia counts this year's reads.
+- ToRead sheet (BookID, Reader, Added): "Aggiungi a Da leggere" on a book's page; marking it read takes it off (`setToRead`, `setRead`). "Importa letture" brings reads and Da leggere from `imports/letture.json` (Goodreads/Bookshelf exports matched to BookIDs).
 - One backfill every 10 minutes for covers, subjects and BookIDs.
 - `prepareSheet`: the sheet becomes a database only (no formulas, colours, summary tabs). HomeLibrary_v2.gs, EnrichISBNBooks_v2.gs, Code_v2.gs replaced by `sheet.gs`; the iOS Shortcut runs the app's scan path.
 - Io: one face, beside the title "I miei libri"; no face in the top bar.
