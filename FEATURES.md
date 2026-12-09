@@ -45,12 +45,13 @@ The README explains how to set things up; this file is the backlog.
 
 ## Rules we settled on
 
-- **Library is the home shelf.** Lending or holding never changes it; only moving the book or putting it back somewhere else does. Returning a loan to a shelf also clears Held By.
-- **Copies:** same ISBN on the same shelf = one row with Copies > 1; on another shelf = its own row. Same for books without an ISBN, by title.
+- **One row per book, several shelves.** Library lists the book's shelves ("A, B"); Copies is the total and never fewer than the shelves (the script, the app and `onEdit` all raise it). Lending or holding never changes Library; moving a copy, putting it back elsewhere (a spare copy goes there, otherwise the copy from the loan's shelf or the first shelf moves) or "Togli la copia da uno scaffale" does. Returning a loan to a shelf also clears Held By.
+- **Same book** = same ISBN, or no ISBN and the same title and author. Another edition is another book. "Unisci i doppioni" merges the old one-row-per-shelf duplicates and lists the doubtful ones.
+- **Titles** are "Titolo. Sottotitolo" (`tidyTitle_`): applied to new rows, edits and catalogue lookups; "Sistema i titoli" fixes the old ones.
 - **Loan beats hand:** a book on loan shows as lent even if someone at home is marked as holding it.
 - **ToReview** only holds scanned ISBNs no catalogue knows. Found books go straight to Books; a confirmed miss is retried at most once a day, and the app lists it as "da completare" until someone types it in.
 - **Reading** lives in ReadLog, one row per person per book; marking it read again moves the date. Names are shown in family order: Papà, Mamma, Tommi, Vitto, Checco, Giachi, Gio, Ale (`js/family.js`, `FAMILY_MEMBERS` in `api.gs`).
-- **BookID** is permanent and never reused; a copy on another shelf is a new BookID.
+- **BookID** is permanent and never reused; a copy on another shelf is the same BookID.
 - **Subjects**: at most three, only from the list; old free-text headings stay until the backfill or someone replaces them.
 - **The write key is not a secret from the family**, only from the public: it travels in the connection link and lives on each device.
 
