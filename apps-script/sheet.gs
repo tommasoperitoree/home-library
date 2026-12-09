@@ -443,6 +443,7 @@ function tidyTitles_(ss) {
 //   { id: 'B0318', reader: 'Tommi', list: 'read', date: '2024-12-14' }   a read (date may be '')
 //   { id: 'B0784', reader: 'Tommi', list: 'toread' }                     on their Da leggere
 //   { id: 'B0691', format: 'Kindle' }                                    we also own it on Kindle
+//   { id: 'B1085', format: 'Apple Books', replace: true }                its formats are exactly these
 //   { book: { title, author, isbn, year, publisher, language }, format: 'Kindle',
 //     reader: 'Tommi', list: 'read' | 'toread' | 'own', date }            a digital book not in the
 //                                                                          catalogue: added (once), then read/toread
@@ -475,9 +476,11 @@ function importReadings() {
     '• ' + plan.formats.length + ' libri di casa che abbiamo anche in digitale\n' + skipped + '\n\nAggiungo?';
   if (ui.alert('Importa letture', msg, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
   const r = importReadings_(ss, plan);
-  ss.toast(r.reads + ' letture, ' + r.toRead + ' Da leggere, ' + r.books + ' libri digitali aggiunti', 'Libreria', 6);
+  ss.toast(r.reads + ' letture, ' + r.toRead + ' Da leggere, ' + r.books + ' libri digitali aggiunti' +
+    (r.noCover ? '. ' + r.noCover + ' senza copertina: le cerca "Cerca copertine e argomenti mancanti"' : ''), 'Libreria', 10);
 }
 
+const IMPORT_COVER_BUDGET_MS = 150 * 1000;
 const importKey_ = (b) => isbnKey_(b.isbn) || ('t:' + String(tidyTitle_(b.title || '')).toLowerCase().trim() + '|' + String(b.author || '').toLowerCase().trim()); // api.gs
 
 /**
@@ -513,9 +516,15 @@ function importPlan_(ss, items) {
     }
     if (id && !rowOf[id]) { if (unknown.indexOf(id) < 0) unknown.push(id); return; }
     if (id && format) {
-      const own = normalizeFormats_(C.format >= 0 ? rowOf[id][C.format] : '');
-      const missing = normalizeFormats_(format).filter((f) => own.indexOf(f) < 0);
-      if (missing.length && !formats.some((f) => f.id === id)) formats.push({ id, format: joinShelves_(normalizeFormats_(own.concat(missing))) });
+      // Several items may name the same book: they add up. `replace` sets the formats outright
+      // (a Goodreads "eBook" that turned out to be on Apple Books).
+      const prev = formats.find((f) => f.id === id);
+      const own = normalizeFormats_(prev ? prev.format : C.format >= 0 ? rowOf[id][C.format] : '');
+      const want = x.replace ? normalizeFormats_(format) : normalizeFormats_(own.concat(normalizeFormats_(format)));
+      if (joinShelves_(want) !== joinShelves_(own)) {
+        if (prev) prev.format = joinShelves_(want);
+        else formats.push({ id, format: joinShelves_(want) });
+      }
     }
     const reader = String(x.reader || '').trim(), list = x.list === 'toread' ? 'toread' : x.list === 'read' ? 'read' : '';
     if (!reader || !list) return;
@@ -533,9 +542,15 @@ function importPlan_(ss, items) {
 
 function importReadings_(ss, plan) {
   const ids = {};
-  const out = { reads: 0, toRead: 0, books: 0 };
+  const out = { reads: 0, toRead: 0, books: 0, noCover: 0 };
   // New digital books first (with their cover), outside the lock: the search takes a while.
-  const covers = plan.newBooks.map((n) => { try { return findCoverForBook_(n.book) || ''; } catch (e) { return ''; } }); // covers.gs
+  // Within a time budget (a menu run stops at 6 minutes): books left without one get theirs
+  // from the nightly cover backfill.
+  const start = Date.now();
+  const covers = plan.newBooks.map((n) => {
+    if (Date.now() - start > IMPORT_COVER_BUDGET_MS) return '';
+    try { return findCoverForBook_(n.book) || ''; } catch (e) { return ''; } // covers.gs
+  });
   withLock_(() => {
     plan.newBooks.forEach((n, k) => {
       const b = n.book;
@@ -546,6 +561,7 @@ function importReadings_(ss, plan) {
       const t = _booksTable_(ss);
       ids[n.ref] = String(t.values[row - 1][t.col('bookid')] || '').trim();
       out.books++;
+      if (!covers[k]) out.noCover++;
     });
     if (plan.formats.length) {
       const t = _booksTable_(ss);
