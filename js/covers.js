@@ -182,22 +182,42 @@ export function applyFound(books) {
 }
 export const missingCount = (books) => books.filter((b) => !safeCover(b.cover)).length;
 
-let running = false;
+let current = null; // the search in progress
+let stop = false;
 /**
  * Looks for covers of books that have none, a few at a time.
- * `save(book, url)` persists a hit; `progress()` is called after each batch.
+ * `save(book, url)` persists a hit; `progress(done, total, hits)` is called
+ * at the start and after each batch. The automatic search (a few seconds
+ * after the app opens) yields to one asked for with `force`: it stops after
+ * its current batch and the forced one starts.
  */
-export async function fillMissing(books, { save, progress, limit = 60, force = false }) {
-  if (running) return 0;
-  running = true;
+export async function fillMissing(books, opts) {
+  if (current) {
+    if (!opts.force) return 0;
+    opts.progress?.(0, 0, 0);
+    stop = true;
+    await current.catch(() => 0);
+  }
+  stop = false;
+  current = searchMissing(books, opts);
+  try {
+    return await current;
+  } finally {
+    current = null;
+  }
+}
+
+async function searchMissing(books, { save, progress, limit = 60, force = false }) {
   const tried = LS.get(TRIED_KEY, {});
   const found = LS.get(FOUND_KEY, {});
   const now = Date.now();
   const todo = books.filter((b) => !safeCover(b.cover) && (force || !(now - (tried[keyOf(b)] || 0) < MONTH))).slice(0, limit);
   let hits = 0;
+  const STEP = 6;
+  progress?.(0, todo.length, 0);
   try {
-    for (let i = 0; i < todo.length; i += 3) {
-      await Promise.all(todo.slice(i, i + 3).map(async (b) => {
+    for (let i = 0; i < todo.length && !stop; i += STEP) {
+      await Promise.all(todo.slice(i, i + STEP).map(async (b) => {
         const url = await findCover(b).catch(() => '');
         tried[keyOf(b)] = Date.now();
         if (!url || b.cover) return;
@@ -208,11 +228,12 @@ export async function fillMissing(books, { save, progress, limit = 60, force = f
       }));
       LS.set(TRIED_KEY, tried);
       LS.set(FOUND_KEY, found);
-      progress?.(i + 3, todo.length, hits);
+      progress?.(i + STEP, todo.length, hits);
       await sleep(150);
     }
   } finally {
-    running = false;
+    LS.set(TRIED_KEY, tried);
+    LS.set(FOUND_KEY, found);
   }
   return hits;
 }

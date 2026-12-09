@@ -161,8 +161,9 @@ function humanError(m) {
 const withId = (b, extra) => ({ ...ref(b), ...extra, __id: b.id });
 
 /* ---------- covers in the background ---------- */
+// Resolves to the number of covers found, or null when the sheet can't be reached.
 async function backgroundCovers(force) {
-  if (S.offline || !S.loaded) return 0;
+  if (S.offline || !S.loaded) return force ? null : 0;
   const save = async (b, url) => {
     paintCover(b);
     if (api.canWrite() && b.row) await api.call('setCover', { ...ref(b), cover: url }).catch(() => {});
@@ -1209,12 +1210,14 @@ function openCovers() {
       <p class="foot">${api.canWrite() ? 'Quelle trovate vengono salvate nel foglio, così le vedono tutti.' : 'Collega questo dispositivo per salvarle nel foglio: per ora le vedi solo tu.'} Anche il foglio le cerca da solo, un po' ogni dieci minuti.</p>` });
     $('#covGo')?.addEventListener('click', async () => {
       draw('Cerco…');
-      coverProgress = (done, total, hits) => draw(`${Math.min(done, total)} di ${total} · ${hits} trovate`);
+      coverProgress = (done, total, hits) => draw(total ? `${Math.min(done, total)} di ${total} · ${hits} trovate` : 'Fermo la ricerca automatica…');
+      if (S.offline) await refresh(true); // try the sheet once more before giving up
       const hits = await backgroundCovers(true);
       coverProgress = null;
       renderAll();
       draw();
-      toast(hits ? `${plural(hits, 'copertina trovata', 'copertine trovate')}` : 'Nessuna nuova copertina trovata');
+      if (hits === null) toast('Il foglio non risponde: riprova tra poco', 4200);
+      else toast(hits ? `${plural(hits, 'copertina trovata', 'copertine trovate')}` : 'Nessuna nuova copertina trovata');
     });
   };
   openModal({ title: 'Copertine', left: { label: 'Fine', strong: true, fn: closeModal } });
