@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { makeRuntime, assert } = require('./harness');
 const t = (name, fn) => test(name, fn);
-const BOOKS = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/books.json'), 'utf8'));
+const BOOKS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/books.json'), 'utf8'));
 const FIRST = BOOKS[0];
 const T = 'tok';
 
@@ -20,7 +20,7 @@ const img = (bytes, type = 'image/jpeg') => ({ code: 200, headers: { 'Content-Ty
 
 const R = makeRuntime();
 const { post, get, sheets } = R;
-const head = (name) => sheets[name]._data()[0];
+const head = (name, rt = R) => rt.sheets[name]._data()[0];
 
 t('books: before prepareSheet, the same shape scripts/sync.py writes', () => {
   const d = get({ action: 'books' });
@@ -545,4 +545,54 @@ t('titles: "Titolo : sottotitolo" becomes "Titolo. Sottotitolo", everywhere a ti
   assert.ok(!books.books.some((b) => / :|: /.test(b.t)), 'no colon subtitles left');
   assert.equal(books.loans.find((l) => l.borrowedBy === 'Sara').book, tidy(one.t));
   assert.equal(R8.ctx.titlesToTidy_(ss).length, 0);
+});
+
+t('Da leggere: on and off per person, and off once finished', () => {
+  const R8 = makeRuntime();
+  R8.prepare();
+  const [a, b] = R8.get({ action: 'books' }).books;
+  let r = R8.post({ action: 'setToRead', token: T, id: a.id, member: 'Tommi' });
+  assert.ok(r.book.tr && 'Tommi' in r.book.tr, 'on Tommi\'s list');
+  assert.match(r.book.tr.Tommi, /^\d{4}-\d{2}-\d{2}$/);
+  R8.post({ action: 'setToRead', token: T, id: a.id, member: 'Mamma' });
+  R8.post({ action: 'setToRead', token: T, id: b.id, member: 'Tommi' });
+  assert.deepEqual(head('ToRead', R8), ['BookID', 'Reader', 'Added']);
+  r = R8.post({ action: 'setToRead', token: T, id: a.id, member: 'Mamma', on: false });
+  assert.deepEqual(Object.keys(r.book.tr), ['Tommi']);
+  r = R8.post({ action: 'setRead', token: T, id: a.id, member: 'Tommi', date: '2026-12-01' });
+  assert.equal(r.book.tr, undefined, 'finished: off the list');
+  assert.equal(r.book.rd.Tommi, '2026-12-01');
+  const after = R8.get({ action: 'books' }).books;
+  assert.deepEqual(Object.keys(after.find((x) => x.id === b.id).tr), ['Tommi']);
+  R8.post({ action: 'deleteBook', token: T, id: b.id });
+  assert.equal(R8.sheets.ToRead.getLastRow(), 1, 'a deleted book leaves the lists');
+});
+
+t('Importa letture: reads and Da leggere added once, unknown BookIDs and finished books skipped', () => {
+  const R9 = makeRuntime();
+  R9.prepare();
+  const ids = R9.get({ action: 'books' }).books.filter((x) => !x.rb).map((x) => x.id);
+  R9.post({ action: 'setRead', token: T, id: ids[2], member: 'Tommi', date: '2020-01-01' });
+  const items = [
+    { id: ids[0], reader: 'Tommi', list: 'read', date: '2024-12-14' },
+    { id: ids[1], reader: 'Tommi', list: 'read', date: '' },
+    { id: ids[1], reader: 'Tommi', list: 'read', date: '' }, // twice in the export
+    { id: ids[2], reader: 'Tommi', list: 'read', date: '2021-01-01' }, // already in ReadLog
+    { id: ids[3], reader: 'Tommi', list: 'toread' },
+    { id: ids[0], reader: 'Tommi', list: 'toread' }, // read in this same import
+    { id: 'B9999', reader: 'Tommi', list: 'read' },
+  ];
+  const ss = R9.ctx.SpreadsheetApp.openById('x');
+  const plan = R9.ctx.importPlan_(ss, items);
+  assert.equal(plan.add.length, 3);
+  assert.equal(plan.already, 1);
+  assert.deepEqual([...plan.unknown], ['B9999']);
+  assert.deepEqual({ ...R9.ctx.importReadings_(ss, plan) }, { reads: 2, toRead: 1 });
+  const books = Object.fromEntries(R9.get({ action: 'books' }).books.map((x) => [x.id, x]));
+  assert.equal(books[ids[0]].rd.Tommi, '2024-12-14');
+  assert.ok(books[ids[1]].rb.includes('Tommi') && !(books[ids[1]].rd || {}).Tommi, 'read, no date');
+  assert.equal(books[ids[2]].rd.Tommi, '2020-01-01', 'an existing read is left as it was');
+  assert.ok('Tommi' in books[ids[3]].tr);
+  assert.equal(books[ids[0]].tr, undefined);
+  assert.equal(R9.ctx.importPlan_(ss, items).add.length, 0, 'a second run adds nothing');
 });

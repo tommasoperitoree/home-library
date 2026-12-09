@@ -90,7 +90,7 @@ function mergeBook(nb, oldId) {
   derive();
   return nb;
 }
-const stubBook = (l) => prep({ id: 'stub:' + l.id, row: 0, title: l.title, author: '', shelf: l.shelf, shelves: l.shelf ? [l.shelf] : [], lang: 'Italian', heldBy: '', series: '', seriesNo: '', isbn: '', publisher: '', year: '', cover: '', subjects: '', notes: '', copies: 1, readBy: [], readOn: {}, added: '', bookId: '', stub: true });
+const stubBook = (l) => prep({ id: 'stub:' + l.id, row: 0, title: l.title, author: '', shelf: l.shelf, shelves: l.shelf ? [l.shelf] : [], lang: 'Italian', heldBy: '', series: '', seriesNo: '', isbn: '', publisher: '', year: '', cover: '', subjects: '', notes: '', copies: 1, readBy: [], readOn: {}, toRead: {}, added: '', bookId: '', stub: true });
 const bookOfLoan = (l) => S.byId.get(l.key) || stubBook(l);
 // How the script finds a book: its BookID, else the row it was on and its title.
 const ref = (b) => ({ id: b.bookId || undefined, row: b.row, title: b.title });
@@ -437,6 +437,8 @@ function renderIo() {
   const byFinish = (a, b) => readOn(b, S.me).localeCompare(readOn(a, S.me)) || a._t.localeCompare(b._t);
   const readYear = read.filter((b) => readOn(b, S.me).startsWith(YEAR)).sort(byFinish);
   const readBefore = read.filter((b) => !readOn(b, S.me).startsWith(YEAR)).sort(byFinish);
+  // Da leggere: oldest wish first, like a queue.
+  const next = S.books.filter((b) => S.me in b.toRead).sort((a, b) => (a.toRead[S.me] || '').localeCompare(b.toRead[S.me] || '') || a._t.localeCompare(b._t));
   const recent = S.books.filter((b) => b.added).sort((a, b) => b.added.localeCompare(a.added)).slice(0, 18);
   const series = seriesAll().filter((s) => s.list.length > 1);
   v.innerHTML = `<div class="lt"><h1 class="large">I miei libri</h1><button type="button" class="ib me" id="meFace" aria-label="Sei ${esc(S.me)}: cambia persona">${face(S.me, 44)}</button></div>${notice()}
@@ -446,15 +448,24 @@ function renderIo() {
       <button type="button" class="stat" data-go="s-read"><b>${readYear.length}</b><span>Letti nel ${YEAR}</span></button>
     </div>
     ${stripHTML('s-held', 'Con te', held, () => '')}
+    ${stripHTML('s-next', 'Da leggere', next, whereIs)}
     ${stripHTML('s-lent', 'Hai prestato', lent.map((l) => ({ b: bookOfLoan(l), l })), (x) => `a ${x.l.borrowedBy}${lateBy(x.l) > 0 ? ' · in ritardo' : ''}`)}
     ${stripHTML('s-read', `Letti nel ${YEAR}`, readYear, (b) => `finito il ${fmtDay(readOn(b, S.me))}`)}
     ${stripHTML('s-readold', readYear.length ? 'Letti prima' : 'Letti da te', readBefore, (b) => (readOn(b, S.me) ? fmtDay(readOn(b, S.me)) : ''))}
-    ${!held.length && !lent.length && !read.length ? '<p class="hint">Qui compariranno i libri che hai in mano, quelli che hai prestato e quelli che hai letto: apri un libro dalla Libreria per segnarlo.</p>' : ''}
+    ${!held.length && !lent.length && !read.length && !next.length ? '<p class="hint">Qui compariranno i libri che hai in mano, quelli che vuoi leggere, quelli che hai prestato e quelli che hai letto: apri un libro dalla Libreria per segnarlo.</p>' : ''}
     ${stripHTML('s-recent', 'Aggiunti di recente', recent, (b) => (b.added ? fmtDay(b.added) : ''))}
     ${series.length ? `<section class="shelf-s"><div class="shelf-h"><h2>Serie</h2></div><div class="strip">${series.map((s) => `<button type="button" class="cell" data-series="${esc(s.name)}"><span class="cbox">${coverHTML(s.list[0])}</span><span class="ct">${esc(s.name)}</span><span class="ca">${plural(s.list.length, 'volume', 'volumi')}</span></button>`).join('')}</div></section>` : ''}`;
   $('#meFace').onclick = () => openChooser();
   $$('.stat', v).forEach((s) => (s.onclick = () => ($('#' + s.dataset.go) || (s.dataset.go === 's-read' && $('#s-readold')))?.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' })));
   $$('[data-series]', v).forEach((s) => (s.onclick = () => openSeries(s.dataset.series)));
+}
+
+// Where to find a book on the Da leggere list.
+function whereIs(b) {
+  const l = S.loanOf.get(b.id);
+  if (l) return `in prestito a ${l.borrowedBy}`;
+  if (b.heldBy) return b.heldBy === S.me ? 'ce l\'hai tu' : `ce l'ha ${b.heldBy}`;
+  return b.shelf ? shelfShort(b.shelf) : '';
 }
 
 function openSeries(name) {
@@ -792,6 +803,7 @@ function infoHTML(b) {
       acts.push('<button type="button" class="row" data-act="lend">Presta a qualcuno</button>');
     }
     acts.push(`<button type="button" class="row" data-act="read">${mineRead ? `Letto da te${readOn(b, S.me) ? ' il ' + fmtDay(readOn(b, S.me), true) : ''} · togli` : 'Segna come letto'}</button>`);
+    acts.push(`<button type="button" class="row" data-act="toread">${S.me && S.me in b.toRead ? 'Nella tua lista Da leggere · togli' : 'Aggiungi a Da leggere'}</button>`);
   } else if (l) acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
 
   const sameAuthor = b.author && !b.stub ? S.books.filter((x) => x.id !== b.id && x.author === b.author && (!b.series || x.series !== b.series)).sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t)) : [];
@@ -902,6 +914,10 @@ dInfo.addEventListener('click', async (e) => {
     if (S.me && b.readBy.includes(S.me)) return act('setRead', withId(b, { member: S.me, read: false }), 'Tolto dai letti').catch(() => {});
     return needMe(() => setMode('read'));
   }
+  if (a === 'toread') return needMe(() => {
+    const on = !(S.me in b.toRead);
+    return act('setToRead', withId(b, { member: S.me, on }), on ? 'Aggiunto a Da leggere' : 'Tolto da Da leggere').catch(() => {});
+  });
   if (a === 'subj') return setMode('subj');
   if (a === 'saveSubj') {
     const picked = $$('#subjPick [aria-pressed="true"]').map((x) => x.dataset.ps);
