@@ -192,13 +192,22 @@ export async function call(action, fields) {
   return { ...j, book: j.book ? fromApi(j.book) : null, loan: j.loan ? loanFromApi(j.loan) : null };
 }
 
+// The state back in the script's format.
+function rawOf(state) {
+  return {
+    books: state.books.filter((b) => !b.stub).map(toApi),
+    loans: state.loans.map((l) => ({ id: l.id, bookId: l.bookId, book: l.title, library: l.shelf, lentBy: l.lentBy, borrowedBy: l.borrowedBy, dateLent: l.date, expectedReturn: l.due, notes: l.notes })),
+    review: (state.review || []).map((x) => ({ isbn: x.isbn, library: x.shelf, title: x.title, author: x.author, status: x.status, added: x.added })),
+  };
+}
+
+/** The state as load() would return it: to compare a fresh load with what's on screen. */
+export const snapshot = (state) => normalize(rawOf(state));
+
 /** Keep the offline copy in step after a successful write. */
 export function saveCache(state) {
   if (demo) return;
-  const books = state.books.map(toApi);
-  const loans = state.loans.map((l) => ({ id: l.id, bookId: l.bookId, book: l.title, library: l.shelf, lentBy: l.lentBy, borrowedBy: l.borrowedBy, dateLent: l.date, expectedReturn: l.due, notes: l.notes }));
-  const review = (state.review || []).map((x) => ({ isbn: x.isbn, library: x.shelf, title: x.title, author: x.author, status: x.status, added: x.added }));
-  LS.set(CACHE_KEY, { books, loans, review, updatedAt: new Date().toISOString() });
+  LS.set(CACHE_KEY, { ...rawOf(state), updatedAt: new Date().toISOString() });
 }
 function toApi(b) {
   const c = { t: b.title, a: b.author };

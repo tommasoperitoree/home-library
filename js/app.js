@@ -6,7 +6,7 @@
 
 import * as api from './api.js';
 import { MEMBERS, SHELVES, LANGUAGES, SUBJECTS, subjectsOf, shelfShort, langLabel } from './family.js';
-import { coverHTML, coverInner, clothOf, safeCover, findCover, coverChoices, fillMissing, applyFound, missingCount } from './covers.js';
+import { coverHTML, coverInner, clothOf, safeCover, findCover, coverChoices, fillMissing, applyFound, missingCount, onDeadCover } from './covers.js';
 import * as scanner from './scanner.js';
 import {
   $, $$, esc, fold, plural, isPhone, RM, LS, ICON, face, SPRING, EXIT, lock, unlock,
@@ -51,6 +51,9 @@ function prep(b) {
   b._hay = fold([b.title, b.author, b.publisher, b.isbn, b.series, b.subjects, ...b.shelves, ...b.shelves.map(shelfShort), b.year, b.notes].join(' '));
   return b;
 }
+// A refresh that brings nothing the screens don't already show (including
+// what this device just saved, like a cover it found) doesn't redraw them.
+const sigOf = (d) => JSON.stringify([d.books, d.loans, d.review]);
 function setData(d) {
   S.books = d.books.map(prep);
   S.loans = d.loans;
@@ -124,11 +127,13 @@ const seriesAll = () => {
 
 async function refresh(quiet) {
   try {
-    setData(await api.load());
+    const d = await api.load();
+    applyFound(d.books); // as setData would: covers this device found but couldn't save
+    const changed = S.offline || !S.loaded || sigOf(d) !== sigOf(api.snapshot(S));
+    if (changed) setData(d); else S.updatedAt = d.updatedAt || S.updatedAt;
     S.loaded = true; S.offline = false; S.lastLoad = Date.now();
-    api.saveCache(S);
-    renderAll(); refreshDetail();
-    setTimeout(backgroundCovers, 2500);
+    if (changed) { api.saveCache(S); renderAll(); refreshDetail(); }
+    whenQuiet(backgroundCovers);
   } catch (e) {
     console.warn(e);
     S.offline = true;
@@ -167,6 +172,27 @@ function humanError(m) {
 const withId = (b, extra) => ({ ...ref(b), ...extra, __id: b.id });
 
 /* ---------- covers in the background ---------- */
+// After the covers on screen had their turn, and when the browser is idle.
+const whenQuiet = (fn) => setTimeout(() => (window.requestIdleCallback || ((f) => f()))(() => fn(), { timeout: 4000 }), 8000);
+
+// A cover link that answers 404 (many old Open Library ones do): look for
+// another, or clear it so the sheet's own backfill tries again later.
+const healing = new Set();
+onDeadCover(async (url) => {
+  if (S.offline || !S.loaded) return;
+  for (const b of S.books.filter((x) => safeCover(x.cover) === url && !healing.has(x.id))) {
+    healing.add(b.id);
+    const found = await findCover({ ...b, cover: '' }).catch(() => '');
+    const next = found && found !== url ? found : '';
+    b.cover = next;
+    paintCover(b);
+    if (api.canWrite() && b.row) {
+      const r = await api.call('setCover', { ...ref(b), cover: next }).catch(() => null);
+      if (r?.book) mergeBook(r.book, b.id);
+    }
+    api.saveCache(S);
+  }
+});
 // Resolves to the number of covers found, or null when the sheet can't be reached.
 async function backgroundCovers(force) {
   if (S.offline || !S.loaded) return force ? null : 0;

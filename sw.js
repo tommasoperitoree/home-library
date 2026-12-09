@@ -1,9 +1,21 @@
-// Opens the app offline. Network first, so a new version published to
-// GitHub Pages shows up on the next launch; the cache is only the fallback.
-// Only this site's own files go through here: the sheet, the catalogues and
-// the cover images are fetched directly (the app keeps its own copy of the
-// data in localStorage).
-const CACHE = 'libreria-v10';
+// Opens the app offline, and quickly on a slow connection.
+//
+// The app's own files: network first, so a new version published to GitHub
+// Pages shows up on the next launch, but after 2.5 s without an answer the
+// saved copy is used (and the network's answer, when it comes, is saved for
+// next time). The sheet and the catalogues are fetched directly; the app
+// keeps its own copy of the data in localStorage.
+//
+// Covers from Open Library (redirected to archive.org: about 2 s each, and
+// only cached for 3 hours by the browser) are kept here once loaded, so they
+// show at once from then on. Both hosts allow CORS, so the responses are
+// ordinary ones, not opaque: they take their real size in storage. The other
+// cover hosts don't, and stay with the browser's own cache.
+const CACHE = 'libreria-v11';
+const COVERS = 'libreria-covers-v1';
+const COVER_HOSTS = ['covers.openlibrary.org'];
+const MAX_COVERS = 1500;
+const NETWORK_WAIT = 2500;
 const SHELL = [
   './', 'index.html', 'manifest.json', 'css/style.css',
   'js/app.js', 'js/api.js', 'js/covers.js', 'js/family.js', 'js/scanner.js', 'js/ui.js',
@@ -19,20 +31,62 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== COVERS).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
-        return res;
-      })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || (e.request.mode === 'navigate' ? caches.match('index.html') : undefined)))
-  );
+  if (url.origin === location.origin) return e.respondWith(shell(e));
+  if (COVER_HOSTS.includes(url.host)) return e.respondWith(cover(e.request));
 });
+
+function shell(e) {
+  const saved = () => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || (e.request.mode === 'navigate' ? caches.match('index.html') : undefined));
+  let saving = null;
+  const net = fetch(e.request).then((res) => {
+    if (res.ok) { const copy = res.clone(); saving = caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+    return res;
+  });
+  // Keeps the worker alive until the fresh copy is saved, even after answering from the cache.
+  e.waitUntil(net.then(() => saving, () => {}).catch(() => {}));
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (res) => { if (res && !done) { done = true; resolve(res); } };
+    net.then(finish, () => saved().then((hit) => finish(hit || Response.error())));
+    // Slow network: the saved copy now, if there is one; otherwise keep waiting.
+    setTimeout(() => saved().then(finish), NETWORK_WAIT);
+  });
+}
+
+// Cache first. A failed or non-image answer (a 404 for "no cover") is passed
+// on and never kept, so the app still sees the cover as missing.
+async function cover(req) {
+  const cache = await caches.open(COVERS);
+  const hit = await cache.match(req.url);
+  if (hit) return hit;
+  try {
+    const res = await fetch(req.url, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (res.ok && /^image\//.test(res.headers.get('content-type') || '')) {
+      await cache.put(req.url, res.clone());
+      trim(cache);
+    }
+    return res;
+  } catch {
+    return fetch(req); // CORS refused after all: let the browser load it as usual
+  }
+}
+
+let trimming = false;
+async function trim(cache) {
+  if (trimming) return;
+  trimming = true;
+  try {
+    const keys = await cache.keys();
+    for (const k of keys.slice(0, Math.max(0, keys.length - MAX_COVERS))) await cache.delete(k);
+  } finally {
+    trimming = false;
+  }
+}
