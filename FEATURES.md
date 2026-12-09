@@ -39,11 +39,15 @@ The README explains how to set things up; this file is the backlog.
 - Io: one face, beside the title "I miei libri"; no face in the top bar.
 - "Libri da completare" in Libreria: the ToReview rows (scanned ISBNs no catalogue knows) open the manual form with ISBN and shelf filled in; adding the book removes the row, "togli dalla lista" drops a wrong scan (`dismissReview`).
 
+- Sheet dropdowns kept for manual entry (`setupDropdowns`, menu Rifai i menu a tendina): shelves, languages, family, subjects, review status, date pickers; off-list values only warn. Multiple subjects need the Chip display style, set by hand.
+- Header aliases: the cover column may be named Cover URL, Cover, Cover image or Copertina.
+- Review fixes: enrichment re-finds rows by ISBN under the script lock before writing; BookIDs never reused (`BOOKID_MAX`); a gone BookID never matches by title; `fetchAll` falls back per URL.
+
 ## Rules we settled on
 
 - **Library is the home shelf.** Lending or holding never changes it; only moving the book or putting it back somewhere else does. Returning a loan to a shelf also clears Held By.
 - **Copies:** same ISBN on the same shelf = one row with Copies > 1; on another shelf = its own row. Same for books without an ISBN, by title.
-- **Loan beats hand:** a book on loan shows as lent even if someone at home is marked as holding it (same order as the sheet's Status formula).
+- **Loan beats hand:** a book on loan shows as lent even if someone at home is marked as holding it.
 - **ToReview** only holds scanned ISBNs no catalogue knows. Found books go straight to Books; a confirmed miss is retried at most once a day, and the app lists it as "da completare" until someone types it in.
 - **Reading** lives in ReadLog, one row per person per book; marking it read again moves the date. Names are shown in family order: Papà, Mamma, Tommi, Vitto, Checco, Giachi, Gio, Ale (`js/family.js`, `FAMILY_MEMBERS` in `api.gs`).
 - **BookID** is permanent and never reused; a copy on another shelf is a new BookID.
