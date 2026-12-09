@@ -587,7 +587,7 @@ t('Importa letture: reads and Da leggere added once, unknown BookIDs and finishe
   assert.equal(plan.add.length, 3);
   assert.equal(plan.already, 1);
   assert.deepEqual([...plan.unknown], ['B9999']);
-  assert.deepEqual({ ...R9.ctx.importReadings_(ss, plan) }, { reads: 2, toRead: 1, books: 0 });
+  assert.deepEqual({ ...R9.ctx.importReadings_(ss, plan) }, { reads: 2, toRead: 1, books: 0, noCover: 0 });
   const books = Object.fromEntries(R9.get({ action: 'books' }).books.map((x) => [x.id, x]));
   assert.equal(books[ids[0]].rd.Tommi, '2024-12-14');
   assert.ok(books[ids[1]].rb.includes('Tommi') && !(books[ids[1]].rd || {}).Tommi, 'read, no date');
@@ -630,7 +630,7 @@ t('Importa letture: new digital books once, a Kindle copy added to a paper book,
   const plan = R11.ctx.importPlan_(ss, items);
   assert.equal(plan.newBooks.length, 3);
   assert.equal(plan.formats.length, 1);
-  assert.deepEqual({ ...R11.ctx.importReadings_(ss, plan) }, { reads: 1, toRead: 1, books: 3 });
+  assert.deepEqual({ ...R11.ctx.importReadings_(ss, plan) }, { reads: 1, toRead: 1, books: 3, noCover: 2 });
   const books = R11.get({ action: 'books' }).books;
   const wrinkle = books.find((b) => b.t === 'A Wrinkle in Time');
   assert.equal(wrinkle.f, 'Kindle');
@@ -642,4 +642,36 @@ t('Importa letture: new digital books once, a Kindle copy added to a paper book,
   assert.equal(books.find((b) => b.id === paper.id).l, paper.l);
   const again = R11.ctx.importPlan_(ss, items);
   assert.equal(again.newBooks.length + again.formats.length + again.add.length, 0, 'a second run changes nothing');
+});
+
+t('Importa letture: formats for one book add up across items; replace sets them outright', () => {
+  const R12 = makeRuntime();
+  R12.prepare();
+  const [a, b] = R12.get({ action: 'books' }).books.filter((x) => x.l).slice(0, 2);
+  const ss = R12.ctx.SpreadsheetApp.openById('x');
+  R12.ctx.importReadings_(ss, R12.ctx.importPlan_(ss, [{ id: b.id, format: 'eBook' }]));
+  const items = [
+    { id: a.id, format: 'Apple Books' },
+    { id: a.id, format: 'Kindle' },
+    { id: b.id, format: 'Apple Books', replace: true },
+  ];
+  const plan = R12.ctx.importPlan_(ss, items);
+  assert.deepEqual(plan.formats.map((f) => ({ ...f })), [{ id: a.id, format: 'Kindle, Apple Books' }, { id: b.id, format: 'Apple Books' }]);
+  R12.ctx.importReadings_(ss, plan);
+  const books = R12.get({ action: 'books' }).books;
+  assert.equal(books.find((x) => x.id === a.id).f, 'Kindle, Apple Books');
+  assert.equal(books.find((x) => x.id === b.id).f, 'Apple Books');
+  assert.equal(R12.ctx.importPlan_(ss, items).formats.length, 0, 'a second run changes nothing');
+});
+
+t('Importa letture: the real imports/letture.json plans cleanly', () => {
+  const R13 = makeRuntime();
+  R13.prepare();
+  const items = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'imports', 'letture.json'), 'utf8'));
+  const ss = R13.ctx.SpreadsheetApp.openById('x');
+  const plan = R13.ctx.importPlan_(ss, items);
+  const titles = plan.newBooks.map((n) => n.book.title);
+  assert.equal(new Set(titles).size, titles.length, 'each new book once');
+  assert.ok(plan.newBooks.every((n) => n.format), 'every new book has a format');
+  assert.ok(!titles.some((x) => /\s:\s|\w:\s/.test(x)), 'titles are "Titolo. Sottotitolo"');
 });
