@@ -34,6 +34,7 @@ function makeSheet(name, rows) {
   const width = () => cols;
   const pad = (r) => { cols = Math.max(cols, r.length); while (r.length < cols) r.push(''); return r; };
   const rowAt = (n) => { while (data.length < n) data.push([]); return pad(data[n - 1]); };
+  const validations = {}; // column (1-based) → rule
   const fmt = { setBackground() { return fmt; }, setFontColor() { return fmt; }, setFontWeight() { return fmt; }, clearDataValidations() { return fmt; } };
   const sheet = {
     name,
@@ -55,9 +56,10 @@ function makeSheet(name, rows) {
       getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (data[row - 1 + i] || [])[col - 1 + j] ?? '')),
       setValue: (v) => { rowAt(row)[col - 1] = v; },
       setValues: (vs) => vs.forEach((r, i) => r.forEach((v, j) => { rowAt(row + i)[col - 1 + j] = v; })),
-      setDataValidation: () => {},
+      setDataValidation: (rule) => { validations[col] = rule; },
     }),
     _data: () => data,
+    _validations: validations,
   };
   return sheet;
 }
@@ -90,7 +92,10 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
       openById: () => spreadsheet,
       getUi: () => { throw new Error('no ui'); },
       getActive: () => ({ toast() {} }),
-      newDataValidation: () => ({ requireValueInList() { return this; }, setAllowInvalid() { return this; }, build: () => ({}) }),
+      newDataValidation: () => {
+        const rule = {};
+        return { requireValueInList(v) { rule.list = v; return this; }, requireDate() { rule.date = true; return this; }, setAllowInvalid(a) { rule.allowInvalid = a; return this; }, build: () => rule };
+      },
     },
     LockService: { getScriptLock: () => lock, getDocumentLock: () => lock },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },

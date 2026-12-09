@@ -108,9 +108,9 @@ The list follows the **Dewey Decimal Classification**, the scheme Italian librar
 - **Books** gets a **BookID** column (`B0001`…): every book's permanent code, which loans and reads point at. Status, Active Loans and ReadBy go; "Scanned time" becomes **Added**.
 - **ReadLog** (new): one row per person per book, `BookID | Reader | Finished`. The names that were in ReadBy move here, without a date.
 - **Loans** gets a BookID column, filled in by title.
-- Colours, highlighting, dropdowns, hidden columns and banding go. The summary tabs (Authors, Libraries, Series Tracker, Stats, FamilyMembers, Books_BACKUP) are deleted, and Wishlist too if it's empty.
+- Colours, highlighting, hidden columns and banding go; the dropdowns are made again with the app's own lists (see below). The summary tabs (Authors, Libraries, Series Tracker, Stats, FamilyMembers, Books_BACKUP) are deleted, and Wishlist too if it's empty.
 
-The sheet can still be edited by hand. Columns are found by their header, so they can be moved. Things worth knowing:
+The sheet can still be edited by hand. Columns are found by their header, so they can be moved. Dropdowns help: Library (the shelves), Language, Held By and Reader (the family), Subjects (the 25 subjects), ReviewStatus, and date pickers on Added, Finished and the loan dates. A value off the list only gets a warning. 📚 Libreria → Rifai i menu a tendina sets them again (for example after adding a shelf to `js/family.js` and `SHELVES` in `sheet.gs`). For more than one subject per book, tick "Allow multiple selections" once on the Subjects rule (Data → Data validation): Apps Script can't set that option. Things worth knowing:
 
 - **BookID** is given by the app and the scripts; a row typed by hand gets one within a minute. Never change or reuse one.
 - **Library** is a book's home shelf. Lending or taking a book never changes it; only moving it or putting it back on another shelf does. Shelf names and their short labels live in `js/family.js`.
