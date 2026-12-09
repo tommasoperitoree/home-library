@@ -35,6 +35,18 @@ export const LANGUAGES = {
   French: 'Francese', Latin: 'Latino', Portuguese: 'Portoghese', Swedish: 'Svedese',
 };
 
+// Subjects offered as chips and as a filter: the same list, in the same
+// order, as SUBJECTS in apps-script/subjects.gs (Dewey-based, see there).
+export const SUBJECTS = [
+  'Narrativa', 'Poesia', 'Teatro', 'Letteratura', 'Ragazzi', 'Fumetti',
+  'Bibbia', 'Spiritualità', 'Religione', 'Filosofia', 'Psicologia',
+  'Società e politica', 'Educazione e famiglia', 'Lingue', 'Scienze',
+  'Medicina e salute', 'Cucina', 'Tecnica', 'Arte', 'Musica e spettacolo',
+  'Sport e giochi', 'Storia', 'Geografia e viaggi', 'Biografie', 'Opere generali',
+];
+/** The book's subjects that are on the list (the sheet may still hold old free-text headings). */
+export const subjectsOf = (b) => String(b.subjects || '').split(/\s*,\s*/).filter((x) => SUBJECTS.includes(x));
+
 export const memberOf = (name) => MEMBERS.find((m) => m.name === name) || null;
 export const shelfShort = (key) => (SHELVES.find((s) => s.key === key) || {}).short || key || '';
 export const langLabel = (lang) => LANGUAGES[lang] || lang || 'Italiano';

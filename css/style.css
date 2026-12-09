@@ -152,6 +152,11 @@ svg.dn { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-wid
 .chip { height: 36px; display: inline-flex; align-items: center; gap: 7px; padding: 0 14px 0 8px; border: 0; border-radius: 18px; background: var(--fill); font-size: 15px; font-weight: 500; cursor: pointer; white-space: nowrap; flex: none; }
 .chip:first-child { padding-left: 14px; }
 .chip.on { background: var(--tint); color: var(--on-tint); }
+/* subject chips: wrap instead of scrolling, toggled with aria-pressed */
+.chips.wrap { flex-wrap: wrap; overflow: visible; margin: 0 0 18px; padding: 0; }
+.chip.t { padding: 0 14px; height: 32px; font-size: 14px; color: var(--label); }
+.chip[aria-pressed="true"] { background: var(--tint); color: var(--on-tint); }
+.chip.add { background: none; box-shadow: inset 0 0 0 1px var(--fill); color: var(--tint); }
 
 /* ---------- covers ---------- */
 .cbox { display: flex; align-items: flex-end; justify-content: center; aspect-ratio: 2/3; container-type: size; padding: 0; border: 0; background: none; }
