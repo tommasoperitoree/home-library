@@ -121,7 +121,8 @@ function enrichSingleRow(sheet, row, col, isbn) {
   _writeIfBlank(sheet, row, col, "Year",      info.year);
   _writeIfBlank(sheet, row, col, "Language",  _matchLang(info.language));
   _writeIfBlank(sheet, row, col, "Subjects",  info.subjects);
-  _writeIfBlank(sheet, row, col, "Cover URL", info.coverUrl);
+  // The SBN/Open Library records carry no cover: look one up (covers.gs).
+  _writeIfBlank(sheet, row, col, "Cover URL", info.coverUrl || findCoverForBook_({ isbn: isbn, title: info.title, author: info.author }));
 
   // Set ReviewStatus and ScanNote (always overwrite — these are set by us, not the user)
   const status = info.author ? "Pronto" : "Manca Autore";

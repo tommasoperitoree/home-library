@@ -1,65 +1,38 @@
-const CACHE_NAME = 'home-library-v6';
-
-const PRECACHE_URLS = [
-  'index.html',
-  'css/style.css',
-  'js/app.js',
-  'js/data.js',
-  'js/ui.js',
-  'manifest.json',
-  'icons/icon-192.svg',
-  'data/books.json',
+// Opens the app offline. Network first, so a new version published to
+// GitHub Pages shows up on the next launch; the cache is only the fallback.
+// Only this site's own files go through here: the sheet, the catalogues and
+// the cover images are fetched directly (the app keeps its own copy of the
+// data in localStorage).
+const CACHE = 'libreria-v7';
+const SHELL = [
+  './', 'index.html', 'manifest.json', 'css/style.css',
+  'js/app.js', 'js/api.js', 'js/covers.js', 'js/family.js', 'js/scanner.js', 'js/ui.js',
+  'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png',
+  ...['papa', 'mamma', 'tommi', 'vitto', 'checco', 'giachi', 'gio', 'ale'].map((n) => `icons/family/${n}.svg`),
+  'data/books.json', 'data/loans.json',
 ];
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).then(() => self.skipWaiting())
-  );
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
-function isApiRequest(url) {
-  return url.hostname.includes('script.google.com');
-}
-
-self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-
-  if (isApiRequest(url)) {
-    // Network-first for the Apps Script API.
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          return response;
-        })
-        .catch(() => caches.match(event.request))
-    );
-    return;
-  }
-
-  // Network-first for the app shell too, falling back to the cache when
-  // offline. Cache-first meant a deployed update only showed up after the
-  // service worker itself changed *and* the page was reloaded twice.
-  if (event.request.method !== 'GET') return;
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response.ok && url.origin === self.location.origin) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  e.respondWith(
+    fetch(e.request)
+      .then((res) => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+        return res;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || (e.request.mode === 'navigate' ? caches.match('index.html') : undefined)))
   );
 });
