@@ -46,10 +46,10 @@ js/scanner.js            barcodes from the camera or a photo
 js/family.js             who lives here, the shelves, the languages, the subjects
 js/ui.js                 helpers: menus, sheets, toasts, icons
 sw.js, manifest.json     offline start and installation
-icons/                   app icon and the family's faces
+icons/                   app icon, the family's faces, and the icon designs not chosen (icons/proposals/)
 apps-script/             the Apps Script project, one file per file
 scripts/sync.py          nightly copy of the sheet into data/
-scripts/make_icon.py     draws the app icon
+scripts/make_icon.py     draws the app icon and the other designs
 tests/                   tests for the Apps Script code (node --test)
 ```
 

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><defs>
+<linearGradient id="sheen" x1="0" y1="0" x2="1" y2="0.45"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset=".3" stop-color="#fff" stop-opacity=".14"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".45" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity=".55"/></linearGradient>
+<filter id="bloom" x="-30%" y="-300%" width="160%" height="700%"><feGaussianBlur stdDeviation="26"/></filter>
+<filter id="bloomS" x="-30%" y="-300%" width="160%" height="700%"><feGaussianBlur stdDeviation="9"/></filter>
+<filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="40"/></filter>
+<filter id="washB" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="16"/></filter>
+<filter id="spec" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="10"/></filter>
+<linearGradient id="refr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#5a1d0a" stop-opacity=".35"/></linearGradient>
+<clipPath id="sq"><rect width="1024" height="1024" rx="230"/></clipPath>
+<linearGradient id="bgE" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#f8956a" stop-opacity="1"/><stop offset="1" stop-color="#c63f22" stop-opacity="1"/></linearGradient><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd7a0" stop-opacity=".55"/><stop offset="1" stop-color="#ffd7a0" stop-opacity="0"/></linearGradient><linearGradient id="gl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.42"/><stop offset="1" stop-color="#ffe9dc" stop-opacity="0.16"/></linearGradient><filter id="shE" x="-40%" y="-40%" width="180%" height="200%"><feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#7a2a10" flood-opacity="0.45"/></filter><radialGradient id="hiE" cx=".26" cy=".14" r=".65"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><g clip-path="url(#sq)"><rect width="1024" height="1024" fill="url(#bgE)"/><rect width="1024" height="1024" fill="url(#hiE)"/><rect x="300" y="776" width="440" height="130" rx="40" fill="url(#wash)" opacity="0.9" filter="url(#washB)"/><rect x="270" y="760" width="500" height="34" rx="17" fill="#ffc177" opacity="1.0" filter="url(#bloom)"/><rect x="276" y="770" width="488" height="14" rx="7" fill="#fff4dc" opacity="0.9" filter="url(#bloomS)"/><rect x="284" y="773" width="472" height="7" rx="3.5" fill="#fffaf0"/><g filter="url(#shE)">
+<rect x="330" y="150" width="176" height="562" rx="38" fill="url(#gl)"/>
+<rect x="330" y="150" width="176" height="562" rx="38" fill="url(#sheen)"/><rect x="360" y="220" width="116" height="16" rx="8" fill="#fff" opacity=".85"/><rect x="360" y="248" width="116" height="8" rx="4" fill="#fff" opacity=".6"/><rect x="360" y="592" width="116" height="8" rx="4" fill="#fff" opacity=".6"/><rect x="360" y="612" width="116" height="16" rx="8" fill="#fff" opacity=".85"/>
+<ellipse cx="386" cy="185" rx="35" ry="12" fill="#fff" opacity=".55" filter="url(#spec)"/>
+<rect x="333" y="153" width="170" height="556" rx="35" fill="none" stroke="url(#refr)" stroke-width="6"/>
+<rect x="332" y="152" width="172" height="558" rx="36" fill="none" stroke="url(#rim)" stroke-width="4"/>
+</g><g filter="url(#shE)">
+<rect x="250" y="712" width="540" height="62" rx="31" fill="url(#gl)"/>
+<rect x="250" y="712" width="540" height="62" rx="31" fill="url(#sheen)"/>
+<ellipse cx="423" cy="724" rx="108" ry="4" fill="#fff" opacity=".55" filter="url(#spec)"/>
+<rect x="253" y="715" width="534" height="56" rx="28" fill="none" stroke="url(#refr)" stroke-width="6"/>
+<rect x="252" y="714" width="536" height="58" rx="29" fill="none" stroke="url(#rim)" stroke-width="4"/>
+</g></g></svg>
