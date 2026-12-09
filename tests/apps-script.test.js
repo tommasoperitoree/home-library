@@ -300,6 +300,49 @@ t('backfill: covers and subjects, only the same book by title, resumes, then pau
   assert.ok(books.filter((b) => !b.isbn).every((b) => !b.cover), 'title-only books never take a non-matching hit');
 });
 
+t('review fixes: BookIDs never reused, a gone BookID is not a title, reads before prepareSheet', () => {
+  const R7 = makeRuntime();
+  // Before prepareSheet: ReadBy, no BookID.
+  let r = R7.post({ action: 'setRead', token: T, row: 2, title: FIRST.t, member: 'Gio' });
+  assert.deepEqual(r.book.rb, ['Gio']);
+  r = R7.post({ action: 'setRead', token: T, row: 2, title: FIRST.t, member: 'Gio', read: false });
+  assert.ok(!r.book.rb);
+  R7.prepare();
+  const a = R7.post({ action: 'addBook', token: T, title: 'Ultimo' }).book.id;
+  R7.post({ action: 'deleteBook', token: T, id: a });
+  const b = R7.post({ action: 'addBook', token: T, title: 'Dopo' }).book.id;
+  assert.notEqual(a, b, 'the deleted BookID is not given again');
+  assert.match(R7.post({ action: 'deleteBook', token: T, id: a, title: 'Dopo' }).error, /book not found/, 'an id nobody has is never matched by title');
+  assert.deepEqual([...R7.ctx.deweySubjects_('945.092')], ['Storia']);
+});
+
+t('review fixes: a row deleted during a lookup is never written over', () => {
+  let R8;
+  const victim = BOOKS.find((b) => b.r === 3);
+  R8 = makeRuntime({
+    fetch: (url) => {
+      // While the trigger is looking the ISBN up, the app deletes a row above it.
+      if (url.includes('search.json') && R8.sheets.Books._data()[1][1] === FIRST.t) R8.post({ action: 'deleteBook', token: T, row: 2, title: FIRST.t });
+      return sbn(url) || { code: 404 };
+    },
+  });
+  R8.prepare();
+  R8.sheets.Books.appendRow(['', '', '', '', '', '9788845292613']);
+  const isbnCol = R8.sheets.Books._data()[0].indexOf('ISBN');
+  const last = R8.sheets.Books._data().length;
+  R8.sheets.Books._data()[last - 1][isbnCol] = '9788845292613';
+  R8.sheets.Books._data()[last - 1][1] = '';
+  R8.ctx.runEnrichmentBatch();
+  const books = R8.get({ action: 'books' }).books;
+  assert.ok(books.some((b) => b.t === victim.t), 'the book that moved up keeps its title');
+  assert.ok(books.some((b) => b.t === 'Il nome della rosa' && b.isbn === '9788845292613'), 'the pending row got the lookup');
+});
+
+t('review fixes: one dead host does not lose the other covers', () => {
+  const R9 = makeRuntime({ fetch: (url) => { if (url.includes('libraccio')) throw new Error('DNS'); return url.includes('ibs.it') ? img(jpeg(536, 760)) : { code: 404 }; } });
+  assert.match(R9.ctx.findCoverForBook_({ isbn: '9788804709671' }), /ibs\.it/);
+});
+
 t('connect link carries the token', () => {
   const link = R.ctx.__x.connectLink_();
   assert.ok(link.startsWith('https://tommasoperitoree.github.io/home-library/#connect='));

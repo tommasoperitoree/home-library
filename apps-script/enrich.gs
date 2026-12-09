@@ -16,7 +16,7 @@
 // "⚠️ ISBN non trovato" title sitting there (visible in the webapp's
 // Catalogo) is just clutter. ToReview is exactly the staging area that
 // already exists for "needs a human" rows (same sheet the legacy iOS
-// Shortcut flow uses) — see moveNotFoundRowsToToReview_ below.
+// Shortcut flow uses) — see moveNotFoundRowToToReview_ below.
 //
 // One-time setup (run once from the Apps Script editor, function picker):
 //   installEnrichmentTrigger
@@ -49,15 +49,16 @@ function removeEnrichmentTriggers_() {
 
 // Each run: (1) fill in scan-only Books rows, (2) sweep ToReview — see
 // processToReviewBatch_. A run with several lookups can take longer than the
-// 1-minute interval, so overlapping runs are skipped via the document lock
-// (the request handlers in api.gs use the script lock, so this never blocks
-// them).
+// 1-minute interval, so overlapping runs are skipped via the document lock.
+// The lookups run without the script lock (they're slow and the app's writes
+// must not wait for them); every write afterwards takes it and finds its row
+// again by ISBN, because the app may have deleted a row in the meantime.
 function runEnrichmentBatch() {
   const guard = LockService.getDocumentLock();
   if (guard && !guard.tryLock(0)) return;
   try {
     const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-    assignMissingBookIds_(ss); // api.gs
+    withLock_(() => assignMissingBookIds_(ss)); // api.gs
     enrichBooksBatch_(ss);
     processToReviewBatch_(ss);
   } finally {
@@ -65,118 +66,71 @@ function runEnrichmentBatch() {
   }
 }
 
+// Row number (1-based) of the first row whose ISBN is `isbn` and, when
+// blankTitle, whose Title is still empty: read now, not from an old snapshot.
+// -1 when there's none. Caller holds the script lock.
+function _rowByIsbn_(sheet, isbn, blankTitle) {
+  const values = sheet.getDataRange().getValues();
+  const header = values[0].map(normalizeHeaderKey);
+  const iC = header.indexOf('isbn'), tC = header.indexOf('title');
+  for (let r = 1; r < values.length; r++) {
+    if (cleanIsbn_(values[r][iC]) !== isbn) continue;
+    if (blankTitle && String(values[r][tC] || '').trim()) continue;
+    return r + 1;
+  }
+  return -1;
+}
+
 function enrichBooksBatch_(ss) {
   const sheet = ss.getSheetByName('Books');
   if (!sheet) return;
-
   const values = sheet.getDataRange().getValues();
   const header = values[0].map(normalizeHeaderKey);
+  const C = (k) => header.indexOf(k);
+  if (C('title') < 0 || C('isbn') < 0) return;
 
-  const idx = {
-    title: header.indexOf('title'),
-    author: header.indexOf('author'),
-    isbn: header.indexOf('isbn'),
-    publisher: header.indexOf('publisher'),
-    year: header.indexOf('year'),
-    language: header.indexOf('language'),
-    subjects: header.indexOf('subjects'),
-    coverUrl: header.indexOf('coverurl'),
-    library: header.indexOf('library'),
-    copies: header.indexOf('copies'),
-    added: header.indexOf('added') >= 0 ? header.indexOf('added') : header.indexOf('scannedtime'),
-  };
-  if (idx.title < 0 || idx.isbn < 0) return;
-
-  let processed = 0;
-  const notFound = []; // {sheetRow, isbn, row} — handled after the loop, see below
-
-  for (let r = 1; r < values.length && processed < ENRICH_MAX_PER_RUN; r++) {
-    const row = values[r];
-    const title = String(row[idx.title] || '').trim();
-    const isbn = cleanIsbn_(row[idx.isbn]);
-    if (title || !isbn) continue; // only pending (isbn set, title blank) rows
-
-    processed++;
-    const sheetRow = r + 1; // 1-indexed for getRange
-    const info = lookupIsbn_(isbn);
-
-    if (info === undefined) {
-      // A fetch/parse error happened somewhere along the way (network blip,
-      // non-200, bad JSON) rather than both sources genuinely having no
-      // record. Leave the title blank so this row gets retried next run,
-      // instead of treating it as a confirmed miss.
-      Utilities.sleep(300);
-      continue;
-    }
-
-    if (!info || !info.title) {
-      // Confirmed miss — queue for move-to-ToReview. Don't touch the sheet
-      // yet: deleting Books rows mid-loop would shift the row numbers this
-      // loop's remaining iterations rely on (they were all computed from
-      // the single getDataRange() snapshot taken above).
-      notFound.push({ sheetRow, isbn, row });
-      Utilities.sleep(300);
-      continue;
-    }
-
-    sheet.getRange(sheetRow, idx.title + 1).setValue(info.title);
-    if (idx.author >= 0 && info.author) sheet.getRange(sheetRow, idx.author + 1).setValue(info.author);
-    if (idx.publisher >= 0 && info.publisher) sheet.getRange(sheetRow, idx.publisher + 1).setValue(info.publisher);
-
-    if (idx.year >= 0 && info.year) {
-      const yearMatch = String(info.year).match(/\b(\d{4})\b/);
-      if (yearMatch) sheet.getRange(sheetRow, idx.year + 1).setValue(Number(yearMatch[1]));
-    }
-
-    if (idx.language >= 0 && info.language) {
-      sheet.getRange(sheetRow, idx.language + 1).setValue(info.language);
-    }
-
-    if (idx.subjects >= 0 && info.subjects) sheet.getRange(sheetRow, idx.subjects + 1).setValue(info.subjects);
-    if (idx.coverUrl >= 0 && info.coverUrl) sheet.getRange(sheetRow, idx.coverUrl + 1).setValue(info.coverUrl);
-
-    Utilities.sleep(300);
+  // Pending rows: an ISBN and no title yet (an ISBN-only add whose lookup failed).
+  const pending = [];
+  for (let r = 1; r < values.length && pending.length < ENRICH_MAX_PER_RUN; r++) {
+    const isbn = cleanIsbn_(values[r][C('isbn')]);
+    if (isbn && !String(values[r][C('title')] || '').trim() && pending.indexOf(isbn) < 0) pending.push(isbn);
   }
 
-  if (notFound.length) moveNotFoundRowsToToReview_(ss, idx, notFound);
+  for (const isbn of pending) {
+    const info = lookupIsbn_(isbn); // slow: no lock held
+    Utilities.sleep(300);
+    // undefined: a source didn't answer (network, bad JSON). Leave the row
+    // as it is, the next run tries again.
+    if (info === undefined) continue;
+    withLock_(() => {
+      const row = _rowByIsbn_(sheet, isbn, true);
+      if (row < 0) return; // deleted or filled in meanwhile
+      if (!info || !info.title) return moveNotFoundRowToToReview_(ss, sheet, row, isbn);
+      const fields = infoToBookFields_(info);
+      for (const key in fields) if (C(key) >= 0) sheet.getRange(row, C(key) + 1).setValue(fields[key]);
+    }, 20000);
+  }
 }
 
-// Moves confirmed-not-found rows out of Books and into ToReview, carrying
-// over whatever Books already had for them (ISBN, Library, Copies, Scanned
-// time), with ReviewStatus "Manca Titolo" so they show up for a human to
-// fill in manually — same staging sheet and ReviewStatus values the legacy
-// iOS Shortcut flow already uses (apps-script/api.gs's _handleAddBookShortcut).
-// Deletes from Books in descending row order so each deletion doesn't shift
-// the row numbers of the others still queued in this same call.
-function moveNotFoundRowsToToReview_(ss, booksIdx, entries) {
+// Moves a confirmed-not-found Books row to ToReview, carrying over what Books
+// had for it (ISBN, Library, Copies, Added), with ReviewStatus "Manca Titolo"
+// so the app lists it under "libri da completare". Caller holds the lock and
+// passes the row just found by _rowByIsbn_.
+function moveNotFoundRowToToReview_(ss, booksSheet, rowNum, isbn) {
   const reviewSheet = ss.getSheetByName('ToReview');
   if (!reviewSheet) return; // no staging sheet to move to — leave as-is
-
-  const booksSheet = ss.getSheetByName('Books');
-  const reviewHeaderRaw = reviewSheet.getRange(1, 1, 1, reviewSheet.getLastColumn()).getValues()[0];
-  const reviewCol = {};
-  reviewHeaderRaw.forEach((name, i) => { if (name) reviewCol[String(name).trim()] = i + 1; });
-
-  const sorted = entries.slice().sort((a, b) => b.sheetRow - a.sheetRow);
-
-  for (const entry of sorted) {
-    const row = entry.row;
-    const newRow = new Array(reviewHeaderRaw.length).fill('');
-    const set = (name, value) => {
-      const col = reviewCol[name];
-      if (col && value !== undefined && value !== null && value !== '') newRow[col - 1] = value;
-    };
-
-    set('ReviewStatus', 'Manca Titolo');
-    set('ScanNote', notFoundNote_());
-    set('ISBN', entry.isbn);
-    if (booksIdx.library >= 0) set('Library', row[booksIdx.library]);
-    if (booksIdx.copies >= 0) set('Copies', row[booksIdx.copies] || 1);
-    if (booksIdx.added >= 0) set('Scanned time', row[booksIdx.added]);
-
-    reviewSheet.appendRow(newRow);
-    booksSheet.deleteRow(entry.sheetRow);
-  }
+  const header = booksSheet.getRange(1, 1, 1, booksSheet.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
+  const row = booksSheet.getRange(rowNum, 1, 1, header.length).getValues()[0];
+  const get = (k) => (header.indexOf(k) >= 0 ? row[header.indexOf(k)] : '');
+  _appendToReview_(ss, { // api.gs
+    'ReviewStatus': 'Manca Titolo',
+    'ScanNote': notFoundNote_(),
+    'ISBN': isbn,
+    'Library': get('library'),
+    'Copies': get('copies') || 1,
+    'Scanned time': get('added') || get('scannedtime'),
+  });
+  booksSheet.deleteRow(rowNum);
 }
 
 // ScanNote for a confirmed miss. Carries the date so processToReviewBatch_
@@ -224,61 +178,52 @@ function processToReviewBatch_(ss) {
   if (c('isbn') < 0 || c('title') < 0) return;
 
   const today = todayStamp_();
-  const toMove = []; // { row, isbn }
-  let lookups = 0;
-
+  const toMove = []; // ISBNs
+  const toLook = []; // ISBNs
   for (let r = 1; r < values.length; r++) {
     const row = values[r];
     const status = c('reviewstatus') >= 0 ? String(row[c('reviewstatus')] || '').trim() : '';
     const note = c('scannote') >= 0 ? String(row[c('scannote')] || '') : '';
-    const title = String(row[c('title')] || '').trim();
     const isbn = cleanIsbn_(row[c('isbn')]);
-    const sheetRow = r + 1;
-
-    if (title) {
-      if (REVIEW_AUTO_MOVE_STATUSES.indexOf(status) >= 0) toMove.push({ row: sheetRow, isbn });
+    if (String(row[c('title')] || '').trim()) {
+      if (REVIEW_AUTO_MOVE_STATUSES.indexOf(status) >= 0 && isbn) toMove.push(isbn);
       continue;
     }
-    if (!isbn || lookups >= ENRICH_MAX_PER_RUN) continue;
+    if (!isbn || toLook.length >= ENRICH_MAX_PER_RUN) continue;
     if (REVIEW_RETRY_STATUSES.indexOf(status) < 0) continue;
     if (status === 'Manca Titolo' && note.indexOf(today) >= 0) continue;
+    toLook.push(isbn);
+  }
 
-    lookups++;
-    const info = lookupIsbn_(isbn);
+  for (const isbn of toLook) {
+    const info = lookupIsbn_(isbn); // slow: no lock held
     Utilities.sleep(300);
     if (info === undefined) continue; // fetch error — try again next run
-
-    const setCell = (key, value) => {
-      if (c(key) >= 0) sheet.getRange(sheetRow, c(key) + 1).setValue(value);
-    };
-    if (!info || !info.title) {
-      setCell('reviewstatus', 'Manca Titolo');
-      setCell('scannote', notFoundNote_());
-      continue;
-    }
-
-    const fields = infoToBookFields_(info);
-    for (const key in fields) {
-      if (c(key) >= 0 && String(row[c(key)] || '') === '') setCell(key, fields[key]);
-    }
-    setCell('reviewstatus', info.author ? 'Pronto' : 'Manca Autore');
-    setCell('scannote', 'Fonte: ' + info.source);
-    toMove.push({ row: sheetRow, isbn });
+    withLock_(() => {
+      const row = _rowByIsbn_(sheet, isbn, true);
+      if (row < 0) return; // typed in or dismissed from the app meanwhile
+      const current = sheet.getRange(row, 1, 1, header.length).getValues()[0];
+      const setCell = (key, value) => { if (c(key) >= 0) sheet.getRange(row, c(key) + 1).setValue(value); };
+      if (!info || !info.title) {
+        setCell('reviewstatus', 'Manca Titolo');
+        setCell('scannote', notFoundNote_());
+        return;
+      }
+      const fields = infoToBookFields_(info);
+      for (const key in fields) if (c(key) >= 0 && String(current[c(key)] || '') === '') setCell(key, fields[key]);
+      setCell('reviewstatus', info.author ? 'Pronto' : 'Manca Autore');
+      setCell('scannote', 'Fonte: ' + info.source);
+      toMove.push(isbn);
+    }, 20000);
   }
 
   if (!toMove.length) return;
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    // Bottom-up, so each deletion doesn't shift the rows still to move.
-    toMove.sort((a, b) => b.row - a.row);
-    for (const entry of toMove) {
-      _moveToReviewRowToBooks_(ss, sheet, entry.row, entry.isbn); // api.gs
-    }
-  } finally {
-    lock.releaseLock();
-  }
+  withLock_(() => {
+    // Found again now, bottom-up so each deletion doesn't shift the rows still to move.
+    const rows = toMove.map((isbn) => ({ isbn, row: _rowByIsbn_(sheet, isbn, false) })).filter((x) => x.row > 0);
+    rows.sort((a, b) => b.row - a.row);
+    for (const x of rows) _moveToReviewRowToBooks_(ss, sheet, x.row, x.isbn); // api.gs (re-checks the ISBN)
+  }, 20000);
 }
 
 // Each lookup_* function below returns one of three things:

@@ -69,9 +69,10 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   };
   const spreadsheet = {
     getSheetByName: (n) => sheets[n] || null,
-    insertSheet: (n) => (sheets[n] = makeSheet(n, [[]])),
+    insertSheet: (n) => { sheets[n] = makeSheet(n, [[]]); sheets[n].getParent = () => spreadsheet; return sheets[n]; },
     deleteSheet: (sh) => { delete sheets[sh.getName()]; },
   };
+  Object.values(sheets).forEach((sh) => { sh.getParent = () => spreadsheet; });
   const props = { WRITE_TOKEN: 'tok', WEBAPP_SECRET: 'sec' };
   const lock = { waitLock() {}, tryLock: () => true, releaseLock() {} };
   const resp = (r) => ({

@@ -58,14 +58,22 @@ function coverCandidates_(isbn) {
 
 function coverByIsbn_(isbn) {
   const urls = coverCandidates_(isbn);
-  let res;
-  try {
-    res = UrlFetchApp.fetchAll(urls.map((url) => ({ url, muteHttpExceptions: true, followRedirects: true })));
-  } catch (e) {
-    return null;
-  }
+  const res = fetchAllSafe_(urls.map((url) => ({ url, muteHttpExceptions: true, followRedirects: true })));
   for (let i = 0; i < urls.length; i++) if (isCoverResponse_(res[i])) return urls[i];
   return null;
+}
+
+// UrlFetchApp.fetchAll throws when any single request fails at the network
+// level (DNS, timeout, TLS), which would lose every other answer: then each
+// request again on its own, a failure becoming null.
+function fetchAllSafe_(requests) {
+  try {
+    return UrlFetchApp.fetchAll(requests);
+  } catch (e) {
+    return requests.map((r) => {
+      try { return UrlFetchApp.fetch(r.url, r); } catch (err) { return null; }
+    });
+  }
 }
 
 function isCoverResponse_(resp) {
@@ -106,12 +114,7 @@ function coverBySearch_(book) {
   const author = String(book.author || '').split(/[,;]/)[0].trim();
   const q = 'intitle:' + title + (author ? '+inauthor:' + author : '');
   const ol = 'https://openlibrary.org/search.json?title=' + encodeURIComponent(title) + (author ? '&author=' + encodeURIComponent(author) : '') + '&limit=10&fields=title,author_name,cover_i';
-  let res;
-  try {
-    res = UrlFetchApp.fetchAll([{ url: googleBooksUrl_(q, 'items(volumeInfo(title,authors,imageLinks))'), muteHttpExceptions: true }, { url: ol, muteHttpExceptions: true }]);
-  } catch (e) {
-    return null;
-  }
+  const res = fetchAllSafe_([{ url: googleBooksUrl_(q, 'items(volumeInfo(title,authors,imageLinks))'), muteHttpExceptions: true }, { url: ol, muteHttpExceptions: true }]);
   const google = parseJson_(res[0]);
   for (const item of (google && google.items) || []) {
     const v = item.volumeInfo || {};
@@ -202,7 +205,7 @@ function backfillBooks() {
   if (guard && !guard.tryLock(0)) return null;
   try {
     const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-    assignMissingBookIds_(ss); // api.gs
+    withLock_(() => assignMissingBookIds_(ss)); // api.gs
     const t = _booksTable_(ss); // api.gs
     const C = { id: t.col('bookid'), title: t.col('title'), author: t.col('author'), isbn: t.col('isbn'), cover: t.col('coverurl'), subjects: t.col('subjects') };
     if (C.title < 0) return { tried: 0, covers: 0, subjects: 0 };
