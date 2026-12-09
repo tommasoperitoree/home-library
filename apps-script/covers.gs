@@ -226,6 +226,8 @@ function backfillBooks() {
       if (!still) continue;
       if (url) { t.sheet.getRange(i + 1, C.cover + 1).setValue(url); covers++; }
       if (found) { t.sheet.getRange(i + 1, C.subjects + 1).setValue(found); subjects++; }
+      // Nothing from the list: an old free-text heading (an author, "Sublime") goes.
+      else if (needSubjects && book.subjects) t.sheet.getRange(i + 1, C.subjects + 1).setValue('');
       Utilities.sleep(150);
     }
     if (i >= t.values.length) {

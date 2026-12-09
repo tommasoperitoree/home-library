@@ -69,7 +69,7 @@ const SUBJECT_WORDS = [
   [/famiglia|family|genitori|parenting|educazione|education|\bscuola\b|matrimonio|marriage|adolescen/, 'Educazione e famiglia'],
   [/politic|societa|sociolog|social science|econom|business|diritto|\blaw\b|mafia|terroris|immigra/, 'Società e politica'],
   [/grammatic|dizionar|dictionar|foreign language|language arts|linguistica/, 'Lingue'],
-  [/scienz|science|\bnatura\b|nature|animali|animals|astronom|universo|matematic|mathemat|\bfisica\b|physics|biolog|chimica/, 'Scienze'],
+  [/scienz|science|\bnature\b|animali|animals|astronom|universo|matematic|mathemat|\bfisica\b|physics|biolog|chimica/, 'Scienze'],
   [/medicin|medical|salute|health|malati|malattia|\bcoma\b/, 'Medicina e salute'],
   [/cucina|cooking|ricett|recipes/, 'Cucina'],
   [/tecnolog|technology|engineering|informatica|computer/, 'Tecnica'],
@@ -129,4 +129,41 @@ function classifyBook_(book) {
     if (!dewey) words.push(googleCategories_(isbn)); // covers.gs
   }
   return subjectsFor_({ dewey, words });
+}
+
+/**
+ * Replaces every Subjects cell that isn't purely from the list: with the
+ * subjects its words map to ("libri per ragazzi" → Ragazzi), or with nothing
+ * when none do (an author's name, "Sublime"…). No network, the whole sheet
+ * at once; the backfill then fills the empty ones that have an ISBN from
+ * their Dewey number. Returns { replaced, cleared }.
+ * Menu 📚 Libreria → Riordina gli argomenti, or run it from the editor.
+ */
+function cleanSubjects() {
+  const guard = LockService.getDocumentLock(); // not while the backfill is writing
+  if (guard) guard.waitLock(60000);
+  try {
+    const r = withLock_(() => cleanSubjects_(SpreadsheetApp.openById(SPREADSHEET_ID)), 30000); // api.gs
+    Logger.log(`Argomenti: ${r.replaced} sostituiti, ${r.cleared} svuotati`);
+    try { SpreadsheetApp.getActive().toast(`${r.replaced} sostituiti, ${r.cleared} svuotati`, 'Argomenti', 6); } catch (e) { /* from the editor */ }
+    return r;
+  } finally {
+    if (guard) guard.releaseLock();
+  }
+}
+
+function cleanSubjects_(ss) {
+  const t = _booksTable_(ss); // api.gs
+  const c = t.col('subjects');
+  let replaced = 0, cleared = 0;
+  if (c < 0 || t.values.length < 2) return { replaced, cleared };
+  const out = t.values.slice(1).map((row) => {
+    const raw = String(row[c] || '').trim();
+    if (!raw || isClassified_(raw)) return [row[c]];
+    const next = formatSubjects_(subjectsFor_({ words: [raw] }).concat(parseSubjects_(raw)));
+    if (next) replaced++; else cleared++;
+    return [next];
+  });
+  if (replaced || cleared) t.sheet.getRange(2, c + 1, out.length, 1).setValues(out);
+  return { replaced, cleared };
 }
