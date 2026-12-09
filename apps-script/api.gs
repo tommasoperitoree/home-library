@@ -13,6 +13,9 @@
 //   Books     BookID, Title, Author, Library, Copies, ISBN, Publisher, Year,
 //             Language, Held By, Subjects, Notes, Cover URL (or Cover), Added,
 //             SeriesName, SeriesOrder
+//             One row per book (per edition): Library lists every shelf it
+//             is on ("A, B"), Copies counts them all and is never fewer than
+//             the shelves.
 //   Loans     LoanID, BookID, Book Title, Library, Lent By (family member),
 //             Borrowed By (external), Date Lent, Expected Return,
 //             Date Returned, Notes
@@ -82,6 +85,7 @@ const ACTIONS = {
   deleteBook: handleDeleteBook,
   setHeldBy: handleSetHeldBy,
   setLibrary: handleSetLibrary,
+  removeShelf: handleRemoveShelf,
   setRead: handleSetRead,
   setCover: handleSetCover,
   setCopies: handleSetCopies,
@@ -143,7 +147,7 @@ function withLock_(fn, ms) {
 // READING
 // ─────────────────────────────────────────────────────────────────────────
 // Compact book format shared with scripts/sync.py and js/api.js:
-//   { r: row, id: BookID, t: title, a: author, l: shelf, lang (omitted when
+//   { r: row, id: BookID, t: title, a: author, l: shelves ("A, B"), lang (omitted when
 //     Italian), h: held by, sn/so: series name/order, isbn, pub, year, cover,
 //     subjects, notes, copies (when > 1), added: 'yyyy-mm-dd',
 //     rb: [read by, family order], rd: { reader: 'yyyy-mm-dd' finished } }
@@ -163,7 +167,7 @@ function _bookReader_(header, reads) {
     const book = { r: rowNum, t: title, a: str('author') };
     const put = (key, value) => { if (value !== '' && value !== null && value !== undefined) book[key] = value; };
     put('id', str('bookid'));
-    put('l', str('library'));
+    put('l', joinShelves_(splitShelves_(str('library'))));
     const lang = normalizeLanguage(str('language'));
     if (lang && lang !== 'Italian') book.lang = lang;
     put('h', str('heldby'));
@@ -175,7 +179,7 @@ function _bookReader_(header, reads) {
     put('cover', str('coverurl'));
     put('subjects', str('subjects'));
     put('notes', str('notes'));
-    const copies = Number(raw('copies')) || 1;
+    const copies = copiesFor_(raw('copies'), splitShelves_(str('library')));
     if (copies > 1) book.copies = copies;
     const added = raw('added');
     if (isDate_(added)) book.added = Utilities.formatDate(added, tz, 'yyyy-MM-dd');
@@ -411,14 +415,18 @@ function handleUpdateBook(ss, p) {
       if (c < 0) continue;
       let v = patch[key] === null || patch[key] === undefined ? '' : String(patch[key]).trim();
       if (key === 'title' && !v) continue; // never blank a title
+      if (key === 'title') v = tidyTitle_(v);
       if (key === 'year') v = _yearValue_(v);
       if (key === 'seriesOrder') v = _numberish_(v);
       if (key === 'copies') v = Math.max(1, Math.floor(Number(v)) || 1);
+      if (key === 'library') v = joinShelves_(splitShelves_(v));
       if (key === 'language') v = v ? normalizeLanguage(v) : '';
       if (key === 'subjects') v = formatSubjects_(Array.isArray(patch[key]) ? patch[key] : v);
       t.sheet.getRange(rowNum, c + 1).setValue(v);
+      t.values[i][c] = v;
     }
-    const newTitle = String(patch.title || '').trim();
+    if ('copies' in patch || 'library' in patch) _keepCopies_(t, i);
+    const newTitle = patch.title ? tidyTitle_(patch.title) : '';
     if (newTitle && newTitle !== oldTitle) _renameInLoans_(ss, oldTitle, newTitle);
     return _bookResponse_(ss, rowNum);
   });
@@ -455,8 +463,8 @@ function handleDeleteBook(ss, p) {
 }
 
 // Who has the book in hand right now (an informal marker, not a loan).
-// Library changes only when the person picked a shelf (`library`), as in
-// "Rimetti a posto".
+// Library changes only when the person picked a shelf (`library`) the book
+// isn't on, as in "Rimetti a posto" (see _placeCopy_).
 function handleSetHeldBy(ss, p) {
   return withLock_(() => {
     const t = _booksTable_(ss);
@@ -464,20 +472,49 @@ function handleSetHeldBy(ss, p) {
     const heldC = t.col('heldby');
     if (heldC < 0) return jsonResponse({ error: 'Books sheet missing Held By column' });
     t.sheet.getRange(i + 1, heldC + 1).setValue(String(p.heldBy || '').trim());
-    if (p.library !== undefined && p.library !== null && t.col('library') >= 0) {
-      t.sheet.getRange(i + 1, t.col('library') + 1).setValue(String(p.library).trim());
-    }
+    if (p.library !== undefined && p.library !== null) _placeCopy_(t, i, p.library, p.from);
     return _bookResponse_(ss, i + 1);
   });
 }
 
-// Moves the book to another home shelf ("Cambia scaffale").
+// Moves one copy to another shelf ("Cambia scaffale"): the copy on `from`
+// (default: the first shelf) goes to `library`. Copies doesn't change.
 function handleSetLibrary(ss, p) {
   return withLock_(() => {
     const t = _booksTable_(ss);
     const i = _needBookIndex_(t, p);
     if (t.col('library') < 0) return jsonResponse({ error: 'Books sheet missing Library column' });
-    t.sheet.getRange(i + 1, t.col('library') + 1).setValue(String(p.library || '').trim());
+    const shelves = _shelvesAt_(t, i);
+    const to = String(p.library || '').trim();
+    const from = String(p.from || '').trim();
+    let k = shelves.indexOf(from);
+    if (k < 0) k = 0;
+    if (!to) shelves.splice(k, 1);
+    else if (shelves.length) shelves[k] = to;
+    else shelves.push(to);
+    _setShelves_(t, i, shelves);
+    return _bookResponse_(ss, i + 1);
+  });
+}
+
+// "Togli da questo scaffale": that shelf no longer has a copy (it left the
+// house): one copy less. A book's only shelf can't go this way.
+function handleRemoveShelf(ss, p) {
+  return withLock_(() => {
+    const t = _booksTable_(ss);
+    const i = _needBookIndex_(t, p);
+    const shelves = _shelvesAt_(t, i);
+    const k = shelves.indexOf(String(p.library || '').trim());
+    if (k < 0) return jsonResponse({ error: 'Il libro non è in questo scaffale' });
+    if (shelves.length < 2) return jsonResponse({ error: 'È il suo unico scaffale: usa Cambia scaffale' });
+    shelves.splice(k, 1);
+    const c = t.col('copies');
+    if (c >= 0) {
+      const copies = Math.max(shelves.length, (Number(t.values[i][c]) || 1) - 1);
+      t.sheet.getRange(i + 1, c + 1).setValue(copies);
+      t.values[i][c] = copies;
+    }
+    _setShelves_(t, i, shelves);
     return _bookResponse_(ss, i + 1);
   });
 }
@@ -591,10 +628,65 @@ function handleSetRead(ss, p) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// COPIES
+// SHELVES AND COPIES
 // ─────────────────────────────────────────────────────────────────────────
-// Same ISBN on the same shelf = one row with Copies > 1. Same ISBN on another
-// shelf = its own row.
+// One row per book. Library lists its shelves, comma-separated (what a
+// Google Sheets chip dropdown with multiple selections writes); Copies is
+// the total and never fewer than the shelves. Copies beyond that are on one
+// of the shelves, no matter which.
+
+function splitShelves_(v) {
+  const out = [];
+  String(v === null || v === undefined ? '' : v).split(',').forEach((x) => {
+    const s = x.trim();
+    if (s && out.indexOf(s) < 0) out.push(s);
+  });
+  return out;
+}
+const joinShelves_ = (shelves) => shelves.join(', ');
+const copiesFor_ = (raw, shelves) => Math.max(1, shelves.length, Math.floor(Number(raw)) || 1);
+
+function _shelvesAt_(t, i) {
+  return t.col('library') >= 0 ? splitShelves_(t.values[i][t.col('library')]) : [];
+}
+
+// Writes Library, then raises Copies if there are now more shelves than copies.
+function _setShelves_(t, i, shelves) {
+  const c = t.col('library');
+  if (c < 0) return;
+  const v = joinShelves_(shelves);
+  t.sheet.getRange(i + 1, c + 1).setValue(v);
+  t.values[i][c] = v;
+  _keepCopies_(t, i);
+}
+
+// Copies ≥ number of shelves, ≥ 1. Returns the copies now in the row.
+function _keepCopies_(t, i) {
+  const c = t.col('copies');
+  if (c < 0) return 1;
+  const now = Number(t.values[i][c]) || 0;
+  const want = copiesFor_(now, _shelvesAt_(t, i));
+  if (want !== now) {
+    t.sheet.getRange(i + 1, c + 1).setValue(want);
+    t.values[i][c] = want;
+  }
+  return want;
+}
+
+// A copy comes back to `to` (putting it back, a returned loan). Already one of
+// its shelves: nothing changes. Otherwise the copy that was on `from` (when
+// given and that shelf has no spare copy) or a spare copy (Copies > shelves)
+// lands there; failing both, the first shelf's copy moves.
+function _placeCopy_(t, i, to, from) {
+  to = String(to || '').trim();
+  const shelves = _shelvesAt_(t, i);
+  if (!to || shelves.indexOf(to) >= 0) return;
+  const copies = t.col('copies') >= 0 ? Number(t.values[i][t.col('copies')]) || 1 : 1;
+  const k = shelves.indexOf(String(from || '').trim());
+  if (!shelves.length || copies > shelves.length) shelves.push(to);
+  else shelves[k >= 0 ? k : 0] = to;
+  _setShelves_(t, i, shelves);
+}
 
 function isbnKey_(raw) {
   const s = String(raw || '').replace(/[^0-9Xx]/g, '').toUpperCase();
@@ -614,13 +706,15 @@ function _findBooksByIsbn_(ss, isbn) {
   const out = [];
   for (let r = 1; r < t.values.length; r++) {
     if (isbnKey_(t.values[r][isbnC]) !== key) continue;
+    const shelves = splitShelves_(get(r, 'library'));
     out.push({
       row: r + 1,
       id: String(get(r, 'bookid') || '').trim(),
       title: String(get(r, 'title') || '').trim(),
       author: String(get(r, 'author') || '').trim(),
-      library: String(get(r, 'library') || '').trim(),
-      copies: Number(get(r, 'copies')) || 1,
+      library: joinShelves_(shelves),
+      shelves,
+      copies: copiesFor_(get(r, 'copies'), shelves),
       cover: String(get(r, 'coverurl') || '').trim(),
       heldBy: String(get(r, 'heldby') || '').trim(),
     });
@@ -628,15 +722,37 @@ function _findBooksByIsbn_(ss, isbn) {
   return out;
 }
 
-// Adds `delta` copies to the row with this ISBN on this shelf. Caller holds the lock.
+// `delta` more copies of the book at row index i, on `library` (added to its
+// shelves if it isn't there; no shelf: just the count). Caller holds the lock.
+// Returns { row, copies, status: 'incremented' | 'shelfAdded' }.
+function _addCopiesAt_(t, i, library, delta) {
+  library = String(library || '').trim();
+  const shelves = _shelvesAt_(t, i);
+  const c = t.col('copies');
+  const had = c >= 0 ? copiesFor_(t.values[i][c], shelves) : 1;
+  const isNew = !!library && shelves.indexOf(library) < 0;
+  if (isNew) shelves.push(library);
+  if (c >= 0) {
+    const copies = Math.max(1, shelves.length, had + delta);
+    t.sheet.getRange(i + 1, c + 1).setValue(copies);
+    t.values[i][c] = copies;
+  }
+  if (isNew) _setShelves_(t, i, shelves);
+  return { row: i + 1, copies: c >= 0 ? t.values[i][c] : 1, status: isNew ? 'shelfAdded' : 'incremented' };
+}
+
+// The row of this ISBN to add copies to: the one already on `library`, else the first.
+function _isbnRowIndex_(ss, isbn, library) {
+  const matches = _findBooksByIsbn_(ss, isbn);
+  if (!matches.length) return -1;
+  const here = matches.find((m) => m.shelves.indexOf(String(library || '').trim()) >= 0);
+  return (here || matches[0]).row - 1;
+}
+
+// Adds `delta` copies of this ISBN on this shelf. Caller holds the lock.
 function _bumpCopies_(ss, isbn, library, delta) {
-  const match = _findBooksByIsbn_(ss, isbn).find((m) => m.library === library);
-  if (!match) return null;
-  const t = _booksTable_(ss);
-  if (t.col('copies') < 0) return null;
-  const copies = Math.max(1, match.copies + delta);
-  t.sheet.getRange(match.row, t.col('copies') + 1).setValue(copies);
-  return { row: match.row, copies };
+  const i = _isbnRowIndex_(ss, isbn, library);
+  return i < 0 ? null : _addCopiesAt_(_booksTable_(ss), i, library, delta);
 }
 
 // Kept for older clients: Copies by ISBN + shelf. The app now uses updateBook.
@@ -644,17 +760,19 @@ function handleSetCopies(ss, p) {
   const copies = Math.floor(Number(p.copies));
   if (!(copies >= 1)) return jsonResponse({ error: 'copies must be at least 1' });
   return withLock_(() => {
-    const match = _findBooksByIsbn_(ss, p.isbn).find((m) => m.library === String(p.library || '').trim());
+    const match = _findBooksByIsbn_(ss, p.isbn).find((m) => m.shelves.indexOf(String(p.library || '').trim()) >= 0);
     if (!match) return jsonResponse({ error: 'book not found on this shelf' });
     const t = _booksTable_(ss);
     t.sheet.getRange(match.row, t.col('copies') + 1).setValue(copies);
-    return _bookResponse_(ss, match.row, { copies });
+    t.values[match.row - 1][t.col('copies')] = copies;
+    const now = _keepCopies_(t, match.row - 1);
+    return _bookResponse_(ss, match.row, { copies: now });
   });
 }
 
-// One more copy on `library`: bumps Copies if that shelf already has the
-// book, otherwise a new row copying the bibliographic columns of an
-// existing one. Works by ISBN, or by id/row/title for books without one.
+// One more copy on `library`: the book's row counts one more, and gets that
+// shelf if it wasn't on it. Found by ISBN, or by id/row/title for books
+// without one.
 function handleAddCopyToShelf(ss, p) {
   return withLock_(() => {
     const r = _addCopy_(ss, p);
@@ -662,37 +780,12 @@ function handleAddCopyToShelf(ss, p) {
   });
 }
 
-// { row, status: 'incremented' | 'added', copies }. Caller holds the lock.
+// { row, status: 'incremented' | 'shelfAdded', copies }. Caller holds the lock.
 function _addCopy_(ss, p) {
-  const library = String(p.library || '').trim();
   const t = _booksTable_(ss);
-  let sourceIdx = -1;
-  if (p.isbn) {
-    const bumped = _bumpCopies_(ss, p.isbn, library, 1);
-    if (bumped) return { row: bumped.row, status: 'incremented', copies: bumped.copies };
-    const matches = _findBooksByIsbn_(ss, p.isbn);
-    if (matches.length) sourceIdx = matches[0].row - 1;
-  }
-  if (sourceIdx < 0) sourceIdx = _needBookIndex_(t, p);
-  const source = t.values[sourceIdx];
-  const title = String(source[t.col('title')] || '').trim();
-  if (!p.isbn) {
-    // Without an ISBN, a row with the same title on that shelf is the same book.
-    for (let r = 1; r < t.values.length; r++) {
-      if (String(t.values[r][t.col('title')] || '').trim() === title && String(t.values[r][t.col('library')] || '').trim() === library) {
-        const copies = (Number(t.values[r][t.col('copies')]) || 1) + 1;
-        t.sheet.getRange(r + 1, t.col('copies') + 1).setValue(copies);
-        return { row: r + 1, status: 'incremented', copies };
-      }
-    }
-  }
-  const skip = ['bookid', 'library', 'copies', 'heldby', 'status', 'activeloans', 'notes', 'readby', 'scannedtime', 'added'];
-  const fields = {};
-  t.header.forEach((k, i) => { if (k && skip.indexOf(k) < 0) fields[k] = source[i]; });
-  fields.library = library;
-  fields.copies = 1;
-  fields.added = new Date();
-  return { row: _appendBooksRow_(ss, fields), status: 'added', copies: 1 };
+  let i = p.isbn ? _isbnRowIndex_(ss, p.isbn, p.library) : -1;
+  if (i < 0) i = _needBookIndex_(t, p);
+  return _addCopiesAt_(t, i, p.library, 1);
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -730,9 +823,10 @@ function handleLendBook(ss, p) {
   });
 }
 
-// Marks a loan returned. With `title` + `library` the book also goes back on
-// that shelf (and out of anyone's hands); a lent title that was never
-// catalogued gets a Books row there.
+// Marks a loan returned. With `title` + `library` the copy also goes back on
+// that shelf (and out of anyone's hands): see _placeCopy_, the loan's own
+// shelf being the one it left. A lent title that was never catalogued gets a
+// Books row there.
 function handleReturnBook(ss, p) {
   const sheet = ss.getSheetByName('Loans');
   if (!sheet) return jsonResponse({ error: 'Loans sheet not found' });
@@ -757,7 +851,8 @@ function handleReturnBook(ss, p) {
       const bookRow = _appendBooksRow_(ss, { title: String(p.title).trim(), library: String(p.library).trim(), copies: 1, added: new Date() });
       return _bookResponse_(ss, bookRow, { addedToBooks: true });
     }
-    if (t.col('library') >= 0) t.sheet.getRange(i + 1, t.col('library') + 1).setValue(String(p.library).trim());
+    const loanShelf = header.indexOf('library') >= 0 ? String(values[loanRow - 1][header.indexOf('library')] || '').trim() : '';
+    _placeCopy_(t, i, p.library, p.from || loanShelf);
     if (t.col('heldby') >= 0) t.sheet.getRange(i + 1, t.col('heldby') + 1).setValue('');
     return _bookResponse_(ss, i + 1);
   });
@@ -886,7 +981,9 @@ function _findToReviewByIsbn_(ss, isbn) {
 // skipped) with a new BookID, returns its row number. Caller holds the lock.
 function _appendBooksRow_(ss, fields) {
   fields = Object.assign({}, fields);
-  if (!(Number(fields.copies) >= 1)) fields.copies = 1;
+  if ('library' in fields) fields.library = joinShelves_(splitShelves_(fields.library));
+  if (fields.title) fields.title = tidyTitle_(fields.title);
+  fields.copies = copiesFor_(fields.copies, splitShelves_(fields.library));
   const t = _booksTable_(ss);
   // "Added" was called "Scanned time" before prepareSheet.
   if ('added' in fields && t.header.indexOf('added') < 0) fields.scannedtime = fields.added;
@@ -918,8 +1015,8 @@ function _appendToReview_(ss, fields) {
 }
 
 // Moves one ToReview row to Books (shared columns copied by header name) and
-// deletes it from ToReview; bumps Copies instead when Books already has the
-// ISBN on that shelf. Re-checks the ISBN so a stale row number never moves
+// deletes it from ToReview; when Books already has the ISBN, that row counts
+// the copies instead (and gets the shelf). Re-checks the ISBN so a stale row number never moves
 // the wrong book. Caller holds the script lock. Returns { row, incremented, copies } or null.
 function _moveToReviewRowToBooks_(ss, reviewSheet, rowNum, expectedIsbn) {
   if (rowNum < 2 || rowNum > reviewSheet.getLastRow()) return null;
@@ -987,6 +1084,33 @@ function formatDateDMY(value) {
     return `${String(value.getDate()).padStart(2, '0')}/${String(value.getMonth() + 1).padStart(2, '0')}/${value.getFullYear()}`;
   }
   return String(value).trim();
+}
+
+// Titles are written "Titolo. Sottotitolo": the catalogues' "Titolo : sottotitolo"
+// (and "Titolo: sottotitolo") become a full stop and a capital. A title that
+// already ends in ? ! . … keeps its own mark. "12:30" stays as it is.
+function tidyTitle_(raw) {
+  const s = String(raw === null || raw === undefined ? '' : raw).replace(/\s+/g, ' ').trim();
+  const re = /\s*:\s*/g;
+  let out = '', at = 0, m;
+  while ((m = re.exec(s))) {
+    if (m.index < at) continue;
+    const before = s[m.index - 1] || '', after = s[m.index + m[0].length] || '';
+    if (m[0] === ':' && /\d/.test(before) && /\d/.test(after)) continue;
+    out += s.slice(at, m.index);
+    at = m.index + m[0].length;
+    if (!after) break; // a colon at the end: dropped
+    if (!/[.?!…]$/.test(out)) out += '.';
+    out += ' ';
+    // The subtitle's first letter, past any opening quote or bracket (not "17 giorni").
+    const k = s.slice(at).search(/[\p{L}\p{N}]/u);
+    if (k >= 0 && /\p{L}/u.test(s[at + k]) && !/:/.test(s.slice(at, at + k))) {
+      out += s.slice(at, at + k) + s[at + k].toLocaleUpperCase('it');
+      at += k + 1;
+      re.lastIndex = at;
+    }
+  }
+  return out + s.slice(at);
 }
 
 const _yearValue_ = (v) => { const m = String(v || '').match(/\b(\d{4})\b/); return m ? Number(m[1]) : ''; };
@@ -1067,9 +1191,9 @@ function _handleEnrichShortcut() {
 
 /**
  * An ISBN scan from the iOS Shortcut. Params: isbn, secret, library (optional).
- * Same path as the app's scanner (scanIsbn_), except that a book already on
- * this shelf counts one more copy and a book on another shelf gets a row
- * here too, as the Shortcut always did. Answers { ok, message, … }.
+ * Same path as the app's scanner (scanIsbn_), except that a book already in
+ * Books counts one more copy, on this shelf (added to its shelves if it
+ * wasn't there). Answers { ok, message, … }.
  */
 function _handleAddBookShortcut(params) {
   const isbn = String(params.isbn || '').replace(/[^0-9Xx]/g, '');
@@ -1083,7 +1207,7 @@ function _handleAddBookShortcut(params) {
     const c = withLock_(() => _addCopy_(ss, { isbn, library }));
     const title = r.matches[0].title;
     return jsonResponse({ ok: true, row: c.row, isbn, title, incrementedCopies: c.status === 'incremented', copies: c.copies,
-      message: c.status === 'incremented' ? `✓ "${title}" — copia aggiuntiva${where} (ora ${c.copies})` : `✓ "${title}" — una copia anche${where}` });
+      message: c.status === 'incremented' ? `✓ "${title}" — copia aggiuntiva${where} (ora ${c.copies})` : `✓ "${title}" — una copia anche${where} (ora ${c.copies})` });
   }
   if (r.status === 'pendingReview') return jsonResponse({ ok: false, duplicate: true, message: `⚠️ ISBN già in ToReview — in attesa di revisione, non aggiunto di nuovo.` });
   if (r.status === 'notFound') return jsonResponse({ ok: true, isbn, message: `ISBN ${isbn} in ToReview — titolo non trovato, controlla manualmente` });

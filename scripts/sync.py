@@ -177,9 +177,11 @@ def parse_books(workbook):
             continue
 
         book = {'r': row_number, 't': title, 'a': text(cell('author'))}
+        # Library lists the book's shelves, comma-separated (no repeats).
+        shelves = list(dict.fromkeys(x.strip() for x in text(cell('library')).split(',') if x.strip()))
         optional = {
             'id': text(cell('bookid')),
-            'l': text(cell('library')),
+            'l': ', '.join(shelves),
             'lang': normalize_language(text(cell('language'))),
             'h': text(cell('heldby')),
             'sn': text(cell('seriesname')),
@@ -195,9 +197,11 @@ def parse_books(workbook):
         }
         book.update({k: v for k, v in optional.items() if v})
 
+        # Copies is never fewer than the shelves.
         copies = cell('copies')
-        if isinstance(copies, (int, float)) and copies > 1:
-            book['copies'] = int(copies)
+        copies = max(int(copies) if isinstance(copies, (int, float)) else 1, len(shelves), 1)
+        if copies > 1:
+            book['copies'] = copies
 
         # Who read it: ReadLog, plus the old ReadBy column until prepareSheet folds it in.
         when = dict(reads.get(book.get('id'), {}))

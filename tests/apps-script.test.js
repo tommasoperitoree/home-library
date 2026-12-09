@@ -140,20 +140,50 @@ t('addBook: a new BookID, every field', () => {
   assert.ok(r.book.added);
 });
 
-t('copies: by ISBN on the same shelf, by title without ISBN; a new shelf is a new BookID', () => {
+t('copies: one row per book, Library lists its shelves, Copies never fewer than them', () => {
+  const rows = () => get({ action: 'books' }).books.length;
+  const n = rows();
   let r = post({ action: 'addCopyToShelf', token: T, isbn: '9788806219352', library: 'Libreria - scala' });
   assert.equal(r.status, 'incremented');
   assert.equal(r.book.copies, 2);
   r = post({ action: 'addCopyToShelf', token: T, isbn: '9788806219352', library: 'Cubotti - mansarda' });
-  assert.equal(r.status, 'added');
-  assert.equal(r.book.l, 'Cubotti - mansarda');
-  assert.equal(r.book.id, 'B' + String(BOOKS.length + 2).padStart(4, '0'));
-  const noIsbn = get({ action: 'books' }).books.find((b) => !b.isbn && b.l);
+  assert.equal(r.status, 'shelfAdded');
+  assert.equal(r.book.l, 'Libreria - scala, Cubotti - mansarda');
+  assert.equal(r.book.copies, 3);
+  assert.equal(rows(), n, 'no new row');
+  const id = r.book.id;
+  // Moving a copy replaces that shelf; moving onto a shelf it's already on merges them.
+  r = post({ action: 'setLibrary', token: T, id, from: 'Cubotti - mansarda', library: 'Mensola - letto Ale' });
+  assert.equal(r.book.l, 'Libreria - scala, Mensola - letto Ale');
+  assert.equal(r.book.copies, 3);
+  // Removing a shelf takes a copy away, never below the shelves; the last shelf stays.
+  r = post({ action: 'removeShelf', token: T, id, library: 'Mensola - letto Ale' });
+  assert.equal(r.book.l, 'Libreria - scala');
+  assert.equal(r.book.copies, 2);
+  assert.match(post({ action: 'removeShelf', token: T, id, library: 'Libreria - scala' }).error, /unico/);
+  // Copies is raised to the shelves, whatever is asked.
+  r = post({ action: 'updateBook', token: T, id, patch: { library: 'A, B, A, C', copies: 1 } });
+  assert.equal(r.book.l, 'A, B, C');
+  assert.equal(r.book.copies, 3);
+  r = post({ action: 'updateBook', token: T, id, patch: { library: 'Libreria - scala', copies: 1 } });
+  assert.ok(!r.book.copies);
+  // Putting a copy back on another shelf: a spare copy goes there, otherwise the copy moves.
+  post({ action: 'updateBook', token: T, id, patch: { copies: 2 } });
+  r = post({ action: 'setHeldBy', token: T, id, heldBy: '', library: 'Cubotti - mansarda' });
+  assert.equal(r.book.l, 'Libreria - scala, Cubotti - mansarda');
+  r = post({ action: 'setHeldBy', token: T, id, heldBy: '', library: 'Mensola - letto Ale', from: 'Cubotti - mansarda' });
+  assert.equal(r.book.l, 'Libreria - scala, Mensola - letto Ale');
+  r = post({ action: 'setHeldBy', token: T, id, heldBy: '', library: 'Libreria - scala' });
+  assert.equal(r.book.l, 'Libreria - scala, Mensola - letto Ale', 'already there: unchanged');
+  // Without an ISBN, by its BookID.
+  const noIsbn = get({ action: 'books' }).books.find((b) => !b.isbn && b.l && !b.copies);
   r = post({ action: 'addCopyToShelf', token: T, id: noIsbn.id, library: noIsbn.l });
   assert.equal(r.status, 'incremented');
   r = post({ action: 'addCopyToShelf', token: T, id: noIsbn.id, library: 'Mensola - letto Ale' });
-  assert.equal(r.status, 'added');
-  assert.equal(r.book.t, noIsbn.t);
+  assert.equal(r.status, 'shelfAdded');
+  assert.equal(r.book.id, noIsbn.id);
+  assert.equal(r.book.copies, 3);
+  assert.equal(rows(), n);
 });
 
 t('deleteBook removes the row and its reads', () => {
@@ -252,7 +282,7 @@ t('cleanSubjects: old headings become subjects from the list, or go', () => {
 });
 
 t('scanIsbn: duplicate, then a found book with cover and subjects', () => {
-  assert.equal(post({ action: 'scanIsbn', token: T, isbn: '9788806219352', library: 'x' }).status, 'duplicate');
+  assert.equal(post({ action: 'scanIsbn', token: T, isbn: FIRST.isbn, library: 'x' }).status, 'duplicate');
   const R2 = makeRuntime({ fetch: (url) => sbn(url) || (url.includes('ibs.it') ? img(jpeg(536, 800)) : { code: 404 }) });
   const r = R2.post({ action: 'scanIsbn', token: T, isbn: '9788845292613', library: 'Libreria - scala' });
   assert.equal(r.status, 'added');
@@ -387,4 +417,80 @@ t('iOS Shortcut: secret, a copy on the same shelf, a new book', () => {
   assert.ok(r.ok && r.movedToBooks);
   assert.match(r.message, /Il nome della rosa/);
   assert.ok(call({ secret: 'sec', action: 'enrich' }).ok);
+});
+
+t('Unisci i doppioni: same edition merged into one row, loans and reads follow, doubtful ones listed', () => {
+  const R6 = makeRuntime();
+  R6.prepare();
+  const ss = R6.ctx.SpreadsheetApp.openById();
+  const books = () => R6.get({ action: 'books' }).books;
+  const before = books();
+  const dilexit = before.filter((b) => /^Titolo 288/.test(b.t));
+  assert.equal(dilexit.length, 3);
+  const [keep, other] = dilexit;
+  R6.post({ action: 'setRead', token: T, id: other.id, member: 'Gio', date: '2026-03-01' });
+  R6.post({ action: 'lendBook', token: T, id: other.id, title: other.t, library: other.l, lentBy: 'Tommi', borrowedBy: 'Luca' });
+  const plan = R6.ctx.duplicatesPlan_(ss);
+  assert.equal(plan.merge.length, 10);
+  assert.ok(plan.doubtful.some((g) => g.title === 'Io e te' && /titoli diversi/.test(g.why)), 'same ISBN, another book: not merged');
+  assert.ok(plan.doubtful.some((g) => g.title === 'La mia storia' && /senza scaffale/.test(g.why)));
+  assert.ok(!plan.merge.some((g) => /Harry Potter/.test(g.title)), 'another edition is another book');
+  const r = R6.ctx.mergeDuplicates_(ss);
+  assert.deepEqual(r, { merged: 10, removed: 12 });
+  const after = books();
+  assert.equal(after.length, before.length - 12);
+  const d = after.filter((b) => /^Titolo 288/.test(b.t));
+  assert.equal(d.length, 1);
+  assert.equal(d[0].id, keep.id);
+  assert.equal(d[0].l, 'Mensola - cameretta grandi, Cubotti - mansarda');
+  assert.equal(d[0].copies, 4);
+  assert.ok(d[0].a, 'a blank author filled from the other rows');
+  assert.equal(d[0].rd.Gio, '2026-03-01', 'reads follow the book');
+  assert.ok(R6.get({ action: 'books' }).loans.some((l) => l.borrowedBy === 'Luca' && l.bookId === keep.id), 'loans follow the book');
+  const barz = after.filter((b) => b.t === 'Titolo 546');
+  assert.equal(barz.length, 1);
+  assert.equal(barz[0].copies, 3);
+  assert.equal(R6.ctx.duplicatesPlan_(ss).merge.length, 0, 'a second run has nothing to merge');
+});
+
+t('onEdit: a shelf added by hand raises Copies', () => {
+  const R7 = makeRuntime();
+  R7.prepare();
+  const sh = R7.sheets.Books, h = sh._data()[0];
+  const lib = h.indexOf('Library') + 1, cp = h.indexOf('Copies') + 1;
+  sh.getRange(2, lib).setValue('Cubotti - mansarda, Libreria - scala, Mensola - letto Ale');
+  R7.ctx.onEdit({ range: { getSheet: () => sh, getRow: () => 2, getColumn: () => lib, getNumRows: () => 1, getNumColumns: () => 1 } });
+  assert.equal(sh.getRange(2, cp).getValue(), 3);
+  sh.getRange(2, cp).setValue(5);
+  R7.ctx.onEdit({ range: { getSheet: () => sh, getRow: () => 2, getColumn: () => cp, getNumRows: () => 1, getNumColumns: () => 1 } });
+  assert.equal(sh.getRange(2, cp).getValue(), 5, 'more copies than shelves is fine');
+});
+
+t('titles: "Titolo : sottotitolo" becomes "Titolo. Sottotitolo", everywhere a title comes in', () => {
+  const R8 = makeRuntime();
+  R8.prepare();
+  const tidy = R8.ctx.tidyTitle_;
+  assert.equal(tidy('Il titolo : la sua spiegazione'), 'Il titolo. La sua spiegazione');
+  assert.equal(tidy('La lancia di Longino: la storia'), 'La lancia di Longino. La storia');
+  assert.equal(tidy("C'è una domanda? : la risposta"), "C'è una domanda? La risposta");
+  assert.equal(tidy('La crepa e la luce : sulla strada : la mia storia'), 'La crepa e la luce. Sulla strada. La mia storia');
+  assert.equal(tidy('Il sorriso : [il racconto]'), 'Il sorriso. [Il racconto]');
+  assert.equal(tidy('Un viaggio : 17 giorni in mare'), 'Un viaggio. 17 giorni in mare');
+  assert.equal(tidy('Alle 12:30 : un giorno'), 'Alle 12:30. Un giorno');
+  assert.equal(tidy('Titolo :'), 'Titolo');
+  assert.equal(tidy('Già a posto. Sottotitolo'), 'Già a posto. Sottotitolo');
+  // New rows and edits.
+  let r = R8.post({ action: 'addBook', token: T, title: 'Nuovo : un sottotitolo', shelf: 'Libreria - scala' });
+  assert.equal(r.book.t, 'Nuovo. Un sottotitolo');
+  r = R8.post({ action: 'updateBook', token: T, id: r.book.id, patch: { title: 'Altro: ancora' } });
+  assert.equal(r.book.t, 'Altro. Ancora');
+  // The menu item fixes the rest, and loans by title follow.
+  const ss = R8.ctx.SpreadsheetApp.openById();
+  const one = R8.get({ action: 'books' }).books.find((b) => / : /.test(b.t));
+  R8.post({ action: 'lendBook', token: T, title: one.t, library: one.l, lentBy: 'Tommi', borrowedBy: 'Sara' });
+  assert.ok(R8.ctx.tidyTitles_(ss) > 200);
+  const books = R8.get({ action: 'books' });
+  assert.ok(!books.books.some((b) => / :|: /.test(b.t)), 'no colon subtitles left');
+  assert.equal(books.loans.find((l) => l.borrowedBy === 'Sara').book, tidy(one.t));
+  assert.equal(R8.ctx.titlesToTidy_(ss).length, 0);
 });
