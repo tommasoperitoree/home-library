@@ -1,6 +1,6 @@
 [
-{"id": "L005", "book": "Harry Potter and the philosopher's stone", "library": "", "lentBy": "Tommi", "borrowedBy": "Cate Zac", "dateLent": "01/09/2026", "expectedReturn": "", "notes": ""},
-{"id": "L006", "book": "Il treno delle spighe dorate. Cronaca di una missione in Siberia", "library": "", "lentBy": "Tommi", "borrowedBy": "Guti", "dateLent": "13/11/2026", "expectedReturn": "15/12/2026", "notes": ""},
-{"id": "L007", "book": "Castità : la riconciliazione dei sensi", "library": "", "lentBy": "Tommi", "borrowedBy": "Anna Torl", "dateLent": "13/10/2026", "expectedReturn": "", "notes": ""},
-{"id": "L008", "book": "Come orizzonte l'universo. Intervista di Mattia Ferraresi a mons. Massimo Camisasca e suor Rachele Paiusco", "library": "", "lentBy": "Tommi", "borrowedBy": "Gio Roca", "dateLent": "13/10/2026", "expectedReturn": "", "notes": ""}
+{"id": "L005", "bookId": "B0069", "book": "Harry Potter and the philosopher's stone", "library": "", "lentBy": "Tommi", "borrowedBy": "Cate Zac", "dateLent": "01/09/2026", "expectedReturn": "", "notes": ""},
+{"id": "L006", "bookId": "B0183", "book": "Il treno delle spighe dorate. Cronaca di una missione in Siberia", "library": "", "lentBy": "Tommi", "borrowedBy": "Guti", "dateLent": "13/11/2026", "expectedReturn": "15/12/2026", "notes": ""},
+{"id": "L007", "bookId": "B0003", "book": "Castità. La riconciliazione dei sensi", "library": "", "lentBy": "Tommi", "borrowedBy": "Anna Torl", "dateLent": "13/10/2026", "expectedReturn": "", "notes": ""},
+{"id": "L008", "bookId": "B0530", "book": "Come orizzonte l'universo. Intervista di Mattia Ferraresi a mons. Massimo Camisasca e suor Rachele Paiusco", "library": "", "lentBy": "Tommi", "borrowedBy": "Gio Roca", "dateLent": "13/10/2026", "expectedReturn": "", "notes": ""}
 ]
