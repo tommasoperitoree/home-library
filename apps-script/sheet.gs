@@ -13,6 +13,7 @@ function onOpen() {
     .addItem('Rifai i menu a tendina', 'setupDropdowns')
     .addItem('Unisci i doppioni', 'mergeDuplicates')
     .addItem('Sistema i titoli (Titolo. Sottotitolo)', 'tidyTitles')
+    .addItem('Importa letture (da Goodreads e altre app)', 'importReadings')
     .addSeparator()
     .addItem('Prepara il foglio per l\'app (una volta)', 'prepareSheet')
     .addToUi();
@@ -89,6 +90,7 @@ function setupDropdowns_(ss) {
     Books: { library: list(shelves), language: list(LANGUAGE_VALUES), heldby: list(FAMILY_MEMBERS), subjects: list(SUBJECTS), added: date(), scannedtime: date() },
     Loans: { library: list(shelves), lentbyfamilymember: list(FAMILY_MEMBERS), lentby: list(FAMILY_MEMBERS), datelent: date(), expectedreturn: date(), datereturned: date() },
     ReadLog: { reader: list(FAMILY_MEMBERS), finished: date() },
+    ToRead: { reader: list(FAMILY_MEMBERS), added: date() },
     ToReview: { reviewstatus: list(REVIEW_STATUSES), library: list(shelves), language: list(LANGUAGE_VALUES), subjects: list(SUBJECTS) },
   };
   let n = 0;
@@ -211,7 +213,7 @@ function prepareSheet_(ss) {
   }
 
   // 6. No visuals: colours, highlighting, dropdowns, hidden columns, banding.
-  ['Books', 'Loans', 'ReadLog', 'ToReview'].forEach((name) => {
+  ['Books', 'Loans', 'ReadLog', 'ToRead', 'ToReview'].forEach((name) => {
     const sh = ss.getSheetByName(name);
     if (!sh) return;
     sh.setConditionalFormatRules([]);
@@ -370,8 +372,8 @@ function mergeDuplicates_(ss) {
       drop.push(i);
     });
   });
-  // Loans and reads follow their book to the row that stays.
-  ['Loans', 'ReadLog'].forEach((name) => {
+  // Loans, reads and Da leggere follow their book to the row that stays.
+  ['Loans', 'ReadLog', 'ToRead'].forEach((name) => {
     const sh = ss.getSheetByName(name);
     if (!sh || sh.getLastRow() < 2) return;
     const v = sh.getDataRange().getValues();
@@ -430,4 +432,79 @@ function tidyTitles_(ss) {
   const renamed = {};
   todo.forEach((x) => { if (!(x.from in renamed)) { renamed[x.from] = true; _renameInLoans_(ss, x.from, x.to); } });
   return todo.length;
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// IMPORTING READS FROM OTHER APPS
+// ─────────────────────────────────────────────────────────────────────────
+// Goodreads, Bookshelf & co. export CSVs; matching them to the library's
+// books is done once, by hand or with Claude, into imports/letture.json in
+// the app's repository (published with the app):
+//   [{ id: 'B0318', reader: 'Tommi', list: 'read', date: '2024-12-14', note: 'Goodreads' },
+//    { id: 'B0784', reader: 'Tommi', list: 'toread' }, ...]
+// list 'read' goes to ReadLog (date = when finished, may be empty), 'toread'
+// to ToRead. A pair already there is skipped, so running it twice is safe.
+
+/** Menu 📚 Libreria → Importa letture. Shows what it would add, then adds it. */
+function importReadings() {
+  const ui = SpreadsheetApp.getUi();
+  const url = (PropertiesService.getScriptProperties().getProperty('APP_URL') || DEFAULT_APP_URL).replace(/\/?$/, '/') + 'imports/letture.json';
+  let items;
+  try {
+    const resp = UrlFetchApp.fetch(url + '?t=' + Date.now(), { muteHttpExceptions: true });
+    if (resp.getResponseCode() !== 200) throw new Error('HTTP ' + resp.getResponseCode());
+    items = JSON.parse(resp.getContentText());
+  } catch (e) {
+    ui.alert('Importa letture', 'Non trovo ' + url + ' (' + e.message + ').', ui.ButtonSet.OK);
+    return;
+  }
+  const ss = SpreadsheetApp.getActive();
+  const plan = importPlan_(ss, items);
+  if (!plan.add.length) {
+    ui.alert('Importa letture', 'Niente da aggiungere: ' + plan.already + ' già presenti' + (plan.unknown.length ? ', ' + plan.unknown.length + ' BookID non trovati (' + plan.unknown.join(', ') + ')' : '') + '.', ui.ButtonSet.OK);
+    return;
+  }
+  const reads = plan.add.filter((x) => x.list === 'read'), wants = plan.add.filter((x) => x.list === 'toread');
+  const who = Array.from(new Set(plan.add.map((x) => x.reader))).join(', ');
+  const msg = 'Per ' + who + ':\n• ' + reads.length + ' letture in ReadLog\n• ' + wants.length + ' libri in Da leggere (ToRead)\n' +
+    (plan.already ? '\n' + plan.already + ' già presenti, saltati.' : '') +
+    (plan.unknown.length ? '\nBookID non trovati, saltati: ' + plan.unknown.join(', ') : '') + '\n\nAggiungo?';
+  if (ui.alert('Importa letture', msg, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  const r = importReadings_(ss, plan);
+  ss.toast(r.reads + ' letture e ' + r.toRead + ' Da leggere aggiunti', 'Libreria', 6);
+}
+
+// What would be added: { add: [items], already: n, unknown: [BookIDs] }.
+function importPlan_(ss, items) {
+  const t = _booksTable_(ss); // api.gs
+  const idC = t.col('bookid');
+  const ids = new Set(idC >= 0 ? t.values.slice(1).map((r) => String(r[idC] || '').trim()) : []);
+  const have = { read: readsByBook_(ss), toread: toReadByBook_(ss) };
+  const seen = new Set(), add = [], unknown = [];
+  let already = 0;
+  (items || []).forEach((x) => {
+    const id = String(x.id || '').trim(), reader = String(x.reader || '').trim(), list = x.list === 'toread' ? 'toread' : 'read';
+    if (!id || !reader) return;
+    if (!ids.has(id)) { if (unknown.indexOf(id) < 0) unknown.push(id); return; }
+    const key = list + '|' + id + '|' + reader;
+    if (seen.has(key)) return;
+    seen.add(key);
+    // Already read: no need for it on the Da leggere list either.
+    if ((have[list][id] && reader in have[list][id]) || (list === 'toread' && have.read[id] && reader in have.read[id])) { already++; return; }
+    add.push({ id, reader, list, date: String(x.date || '') });
+  });
+  // Read in this same import: not on the Da leggere list.
+  const readNow = new Set(add.filter((x) => x.list === 'read').map((x) => x.id + '|' + x.reader));
+  return { add: add.filter((x) => x.list === 'read' || !readNow.has(x.id + '|' + x.reader)), already, unknown };
+}
+
+function importReadings_(ss, plan) {
+  return withLock_(() => {
+    const out = { reads: 0, toRead: 0 };
+    plan.add.forEach((x) => {
+      if (x.list === 'read') { _appendToLog_(_readLog_(ss, true), x.id, x.reader, x.date); out.reads++; }
+      else { _appendToLog_(_personLog_(ss, 'ToRead', true), x.id, x.reader, x.date || new Date()); out.toRead++; }
+    });
+    return out;
+  }, 30000);
 }

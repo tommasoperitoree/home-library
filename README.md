@@ -14,7 +14,7 @@ The family's books, on the phone, like Apple Books: every book with its cover, w
 
 **Every book has a page**, opened with the cover flying out of the grid. It says where the book lives and who has it, and from there you can take it, put it back (the app suggests its shelf), lend it with a return date, mark it read on the day you finished it, move it to another shelf, count copies, add a copy on another shelf or take one away, tag its subjects, change the cover, edit its details or remove it. Below are the other volumes of its series and other books by the same author.
 
-**I miei libri** (the Io tab) is your own shelf: the books in your hands, those you lent, those you read this year and before, the latest arrivals in the house and the series we own. Tap your face next to the title to switch person. **Prestiti** lists every book that is out of the house, overdue ones first. **Famiglia** shows what each of us has, lent and read, plus totals and the books on each shelf.
+**I miei libri** (the Io tab) is your own shelf: the books in your hands, your **Da leggere** list (add a book from its page: "Aggiungi a Da leggere"; it leaves the list when you mark it read), those you lent, those you read this year and before, the latest arrivals in the house and the series we own. Tap your face next to the title to switch person. **Prestiti** lists every book that is out of the house, overdue ones first. **Famiglia** shows what each of us has, lent and read, plus totals and the books on each shelf.
 
 **Adding books** takes a few seconds. Pick the shelf, then hold barcodes up to the camera one after another, or photograph the back cover, type the ISBN, or read it out loud. Title, author, publisher, year and language come from SBN (the Italian union catalogue), Open Library or Google Books, and the cover from the web. A book without an ISBN is typed in by hand, and the app still finds its cover by title and author. Scanning a book we already have shows every shelf it's on, with a counter for copies. Titles are written "Titolo. Sottotitolo", whatever form the catalogue uses. An ISBN no catalogue knows waits at the top of Libreria, under "libri da completare", for someone to type in its title and author.
 
@@ -32,7 +32,7 @@ Google Sheet ──► Apps Script web app (apps-script/) ──► the app (ind
      └── GitHub Action, every night ──► data/books.json ──► offline fallback
 ```
 
-The sheet is only the app's database: tabs **Books**, **Loans**, **ReadLog** and **ToReview**, no formulas, colours or summary tabs (the app shows all of that). An Apps Script bound to the sheet answers the app: it reads the catalogue, writes changes, looks ISBNs up in the catalogues and finds covers and subjects. It also keeps serving the family's iOS Shortcut for scanning.
+The sheet is only the app's database: tabs **Books**, **Loans**, **ReadLog**, **ToRead** and **ToReview**, no formulas, colours or summary tabs (the app shows all of that). An Apps Script bound to the sheet answers the app: it reads the catalogue, writes changes, looks ISBNs up in the catalogues and finds covers and subjects. It also keeps serving the family's iOS Shortcut for scanning.
 
 Anyone with the app can read the catalogue. Writing needs a key (`WRITE_TOKEN`), which never appears in this public repository: each phone receives it once through a connection link (see step 3) and keeps it.
 
@@ -78,7 +78,7 @@ Deploy → New deployment → type "Web app", "Execute as: Me", "Who has access:
 
 ### 3. Connect the phones
 
-The sheet's menu, 📚 Libreria, has: Link per collegare l'app, Cerca copertine e argomenti mancanti, Riordina gli argomenti, Rifai i menu a tendina, Unisci i doppioni, Sistema i titoli (Titolo. Sottotitolo), Migliora le copertine, Prepara il foglio per l'app.
+The sheet's menu, 📚 Libreria, has: Link per collegare l'app, Cerca copertine e argomenti mancanti, Riordina gli argomenti, Rifai i menu a tendina, Unisci i doppioni, Sistema i titoli (Titolo. Sottotitolo), Migliora le copertine, Importa letture, Prepara il foglio per l'app.
 
 Reload the sheet and choose 📚 Libreria → **Link per collegare l'app**. Open that link on every phone and computer in the house: the app connects itself and remembers it. On a phone that is already connected the same link is in ⋯ → Collegamento. The link holds the key, so send it only to people who live here. If it ever leaks, run `rotateWriteToken` again and send the new link: devices with the old one become read-only.
 
@@ -111,6 +111,7 @@ The list follows the **Dewey Decimal Classification**, the scheme Italian librar
 
 - **Books** gets a **BookID** column (`B0001`…): every book's permanent code, which loans and reads point at. Status, Active Loans and ReadBy go; "Scanned time" becomes **Added**.
 - **ReadLog** (new): one row per person per book, `BookID | Reader | Finished`. The names that were in ReadBy move here, without a date.
+- **ToRead**: each person's Da leggere, `BookID | Reader | Added`. Created by the app the first time someone adds a book.
 - **Loans** gets a BookID column, filled in by title.
 - Colours, highlighting, hidden columns and banding go; the dropdowns are made again with the app's own lists (see below). The summary tabs (Authors, Libraries, Series Tracker, Stats, FamilyMembers, Books_BACKUP) are deleted, and Wishlist too if it's empty.
 
@@ -129,6 +130,8 @@ The sheet can still be edited by hand. Columns are found by their header, so the
 The family's Shortcut (scan → POST with `secret`) keeps working unchanged: requests carrying `secret` go to `_routeShortcut` in `api.gs`, which now runs the same lookup as the app's scanner, so found books arrive with their cover and subjects. It still answers `{ ok, message }`; a book already in Books counts one more copy, on that shelf (added to its shelves if it wasn't there).
 
 ## Nightly copy
+
+**Reads from other apps** (Goodreads, Bookshelf, StoryGraph…): their CSV exports are matched to the library's BookIDs once (by ISBN, then title and author, with the doubtful ones checked by hand) into `imports/letture.json`, a list of `{ id, reader, list: "read" | "toread", date }`. 📚 Libreria → **Importa letture** reads that file from the published app, shows how many reads and Da leggere it would add (pairs already there are skipped, so running it twice is harmless) and adds them.
 
 `.github/workflows/sync.yml` runs `scripts/sync.py` every night: it downloads the sheet with a service account and commits `data/books.json` and `data/loans.json` (with BookIDs and reading dates from ReadLog), in the same format the script serves. The app uses them only when it has never reached the sheet on that device. To set it up: create a Google Cloud service account with Drive read access, share the sheet with its email (Viewer), and save its JSON key as the repository secret `GOOGLE_SERVICE_ACCOUNT_JSON`. To run it by hand: `python3 scripts/sync.py`, or `python3 scripts/sync.py --xlsx export.xlsx` on a file you exported yourself.
 
