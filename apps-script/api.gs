@@ -23,6 +23,7 @@
 //             Date Returned, Notes
 //   ReadLog   BookID, Reader, Finished — one row each time someone finishes a book
 //   ToRead    BookID, Reader, Added — each person's "Da leggere" list
+//   Reading   BookID, Reader, Started — what each person is reading now
 //   ToReview  scanned ISBNs no catalogue knows, until someone fills in the title
 // BookID ("B0001") never changes and is never reused: loans and reads point
 // at it. Every row added by the app or the scripts gets one; rows typed by
@@ -50,7 +51,7 @@ function doGet(e) {
 
   if (action === 'books') {
     return jsonResponse({
-      books: parseBooks(ss.getSheetByName('Books'), readsByBook_(ss), toReadByBook_(ss)),
+      books: parseBooks(ss.getSheetByName('Books'), readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss)),
       loans: parseLoans(ss.getSheetByName('Loans')),
       review: parseReview_(ss),
       updatedAt: new Date().toISOString(),
@@ -91,6 +92,7 @@ const ACTIONS = {
   removeShelf: handleRemoveShelf,
   setRead: handleSetRead,
   setToRead: handleSetToRead,
+  setReading: handleSetReading,
   setCover: handleSetCover,
   setCopies: handleSetCopies,
   addCopyToShelf: handleAddCopyToShelf,
@@ -156,10 +158,12 @@ function withLock_(fn, ms) {
 //     subjects, notes, copies (when > 1), f: digital formats ("Kindle, Apple Books"),
 //     added: 'yyyy-mm-dd',
 //     rb: [read by, family order], rd: { reader: 'yyyy-mm-dd' finished },
-//     tr: { reader: 'yyyy-mm-dd' added to their Da leggere } }
-// `reads` is readsByBook_(), `toRead` toReadByBook_(): { BookID: { reader: 'yyyy-mm-dd' or '' } }.
+//     tr: { reader: 'yyyy-mm-dd' added to their Da leggere },
+//     rn: { reader: 'yyyy-mm-dd' started reading it } }
+// `reads` is readsByBook_(), `toRead` toReadByBook_(), `reading` readingByBook_():
+// { BookID: { reader: 'yyyy-mm-dd' or '' } }.
 
-function _bookReader_(header, reads, toRead) {
+function _bookReader_(header, reads, toRead, reading) {
   const idx = {};
   ['bookid', 'title', 'author', 'library', 'language', 'heldby', 'seriesname', 'seriesorder', 'isbn', 'publisher', 'year',
     'coverurl', 'subjects', 'notes', 'copies', 'readby', 'format'].forEach((k) => { idx[k] = header.indexOf(k); });
@@ -202,14 +206,16 @@ function _bookReader_(header, reads, toRead) {
     }
     const wants = toRead && book.id && toRead[book.id];
     if (wants && Object.keys(wants).length) book.tr = Object.assign({}, wants);
+    const now = reading && book.id && reading[book.id];
+    if (now && Object.keys(now).length) book.rn = Object.assign({}, now);
     return book;
   };
 }
 
-function parseBooks(sheet, reads, toRead) {
+function parseBooks(sheet, reads, toRead, reading) {
   if (!sheet) return [];
   const rows = sheet.getDataRange().getValues();
-  const read = _bookReader_(rows.shift().map(normalizeHeaderKey), reads, toRead);
+  const read = _bookReader_(rows.shift().map(normalizeHeaderKey), reads, toRead, reading);
   const books = [];
   rows.forEach((row, i) => {
     const b = read(row, i + 2);
@@ -296,7 +302,7 @@ function _bookAt_(ss, rowNum) {
   const sheet = ss.getSheetByName('Books');
   const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
   const row = sheet.getRange(rowNum, 1, 1, header.length).getValues()[0];
-  return _bookReader_(header, readsByBook_(ss), toReadByBook_(ss))(row, rowNum);
+  return _bookReader_(header, readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss))(row, rowNum);
 }
 
 function _bookResponse_(ss, rowNum, extra) {
@@ -322,7 +328,7 @@ function _maxBookNumber_(t) {
   };
   scan(t.values, t.col('bookid'));
   if (!props.getProperty('BOOKID_MAX')) {
-    ['Loans', 'ReadLog', 'ToRead'].forEach((name) => {
+    ['Loans', 'ReadLog', 'ToRead', 'Reading'].forEach((name) => {
       const sh = t.sheet.getParent ? t.sheet.getParent().getSheetByName(name) : null;
       if (sh) { const v = sh.getDataRange().getValues(); scan(v, v[0].map(normalizeHeaderKey).indexOf('bookid')); }
     });
@@ -469,7 +475,7 @@ function handleDeleteBook(ss, p) {
     const onLoan = loans.some((l) => (l.bookId ? l.bookId === id : l.book === title && !others));
     if (onLoan) return jsonResponse({ error: 'Il libro è in prestito: segna prima la restituzione' });
     t.sheet.deleteRow(i + 1);
-    if (id) { _deleteReads_(ss, id, null); _deleteToRead_(ss, id, null); }
+    if (id) { _deleteReads_(ss, id, null); _deleteToRead_(ss, id, null); _deleteReading_(ss, id, null); }
     return jsonResponse({ ok: true, deletedRow: i + 1 });
   });
 }
@@ -562,9 +568,9 @@ function formatReadBy_(names) {
   return unique.join(', ');
 }
 
-// ReadLog and ToRead have the same shape: BookID | Reader | a date
-// (Finished, Added). `c.finished` is that date column in both.
-const PERSON_LOGS = { ReadLog: 'Finished', ToRead: 'Added' };
+// ReadLog, ToRead and Reading have the same shape: BookID | Reader | a date
+// (Finished, Added, Started). `c.finished` is that date column in all three.
+const PERSON_LOGS = { ReadLog: 'Finished', ToRead: 'Added', Reading: 'Started' };
 function _personLog_(ss, name, create) {
   let sheet = ss.getSheetByName(name);
   if (!sheet && create) {
@@ -599,6 +605,8 @@ function _byBook_(log) {
 const readsByBook_ = (ss) => _byBook_(_readLog_(ss, false));
 /** Each person's Da leggere: { BookID: { reader: 'yyyy-mm-dd' added, or '' } }. */
 const toReadByBook_ = (ss) => _byBook_(_personLog_(ss, 'ToRead', false));
+/** What each person is reading now: { BookID: { reader: 'yyyy-mm-dd' started, or '' } }. */
+const readingByBook_ = (ss) => _byBook_(_personLog_(ss, 'Reading', false));
 
 // Deletes a log's rows of a book (of one reader, or all with reader null).
 function _deleteFromLog_(log, id, reader) {
@@ -611,6 +619,7 @@ function _deleteFromLog_(log, id, reader) {
 }
 const _deleteReads_ = (ss, id, reader) => _deleteFromLog_(_readLog_(ss, false), id, reader);
 const _deleteToRead_ = (ss, id, reader) => _deleteFromLog_(_personLog_(ss, 'ToRead', false), id, reader);
+const _deleteReading_ = (ss, id, reader) => _deleteFromLog_(_personLog_(ss, 'Reading', false), id, reader);
 
 // Appends BookID | Reader | date ('yyyy-mm-dd', '' for none, or a Date).
 function _appendToLog_(log, id, reader, date) {
@@ -644,6 +653,7 @@ function handleSetRead(ss, p) {
     if (p.read !== false) {
       _appendToLog_(_readLog_(ss, true), id, member, /^\d{4}-\d{2}-\d{2}/.test(String(p.date || '')) ? p.date : new Date());
       _deleteToRead_(ss, id, member); // finished: off their Da leggere
+      _deleteReading_(ss, id, member); // and no longer reading it
     }
     // A name left in the old ReadBy column would bring the book back as read.
     if (rbC >= 0 && p.read === false) t.sheet.getRange(i + 1, rbC + 1).setValue(formatReadBy_(parseReadBy_(t.values[i][rbC]).filter((n) => n !== member)));
@@ -664,6 +674,25 @@ function handleSetToRead(ss, p) {
     if (!id) return jsonResponse({ error: 'Prepara il foglio per l\'app prima (serve la colonna BookID)' });
     _deleteToRead_(ss, id, member);
     if (p.on !== false) _appendToLog_(_personLog_(ss, 'ToRead', true), id, member, new Date());
+    return _bookResponse_(ss, i + 1);
+  });
+}
+
+// { id/row/title, member, on (default true), date: 'yyyy-mm-dd' (default today) }:
+// the member starts (or stops) reading the book. Starting takes it off their Da leggere.
+function handleSetReading(ss, p) {
+  const member = String(p.member || '').trim();
+  if (!member) return jsonResponse({ error: 'member is required' });
+  return withLock_(() => {
+    const t = _booksTable_(ss);
+    const i = _needBookIndex_(t, p);
+    const id = _ensureBookId_(t, i);
+    if (!id) return jsonResponse({ error: 'Prepara il foglio per l\'app prima (serve la colonna BookID)' });
+    _deleteReading_(ss, id, member);
+    if (p.on !== false) {
+      _appendToLog_(_personLog_(ss, 'Reading', true), id, member, /^\d{4}-\d{2}-\d{2}/.test(String(p.date || '')) ? p.date : new Date());
+      _deleteToRead_(ss, id, member);
+    }
     return _bookResponse_(ss, i + 1);
   });
 }

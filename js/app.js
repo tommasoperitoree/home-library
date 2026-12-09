@@ -90,7 +90,7 @@ function mergeBook(nb, oldId) {
   derive();
   return nb;
 }
-const stubBook = (l) => prep({ id: 'stub:' + l.id, row: 0, title: l.title, author: '', shelf: l.shelf, shelves: l.shelf ? [l.shelf] : [], lang: 'Italian', heldBy: '', series: '', seriesNo: '', isbn: '', publisher: '', year: '', cover: '', subjects: '', notes: '', copies: 1, formats: [], readBy: [], readOn: {}, toRead: {}, added: '', bookId: '', stub: true });
+const stubBook = (l) => prep({ id: 'stub:' + l.id, row: 0, title: l.title, author: '', shelf: l.shelf, shelves: l.shelf ? [l.shelf] : [], lang: 'Italian', heldBy: '', series: '', seriesNo: '', isbn: '', publisher: '', year: '', cover: '', subjects: '', notes: '', copies: 1, formats: [], readBy: [], readOn: {}, toRead: {}, reading: {}, added: '', bookId: '', stub: true });
 const bookOfLoan = (l) => S.byId.get(l.key) || stubBook(l);
 // How the script finds a book: its BookID, else the row it was on and its title.
 const ref = (b) => ({ id: b.bookId || undefined, row: b.row, title: b.title });
@@ -222,8 +222,9 @@ function paintCover(b) {
    Building blocks
    ===================================================================== */
 
-function cellHTML(b, cap) {
-  const st = statusOf(b);
+// `plain`: the caption isn't the book's status, so it isn't coloured like one.
+function cellHTML(b, cap, plain) {
+  const st = plain ? { k: '', short: '' } : statusOf(b);
   const caption = cap !== undefined ? cap : st.short;
   const label = b.title + (b.author ? ', di ' + b.author : '') + (st.short ? ', ' + st.short : '');
   return `<button type="button" class="cell${D.open?.id === b.id ? ' held' : ''}" data-id="${esc(b.id)}" aria-label="${esc(label)}"><span class="cbox">${coverHTML(b)}</span><span class="ct">${esc(b.title)}</span><span class="ca">${esc(b.author || ' ')}</span>${caption ? `<span class="cs ${st.k}${st.late > 0 ? ' late' : ''}">${esc(caption)}</span>` : ''}</button>`;
@@ -433,6 +434,70 @@ function openChooser(then) {
   bindChooser(modalBody(), (n) => { closeModal(); renderAll(); refreshDetail(); toast(`Ciao, ${n}`); then?.(n); });
 }
 
+const MONTHS = ['G', 'F', 'M', 'A', 'M', 'G', 'L', 'A', 'S', 'O', 'N', 'D'];
+const startedOn = (b, m) => b.reading?.[m] || '';
+const sinceLabel = (iso) => {
+  if (!iso) return '';
+  const d = daysSince(iso);
+  return d <= 0 ? 'da oggi' : d === 1 ? 'da ieri' : d < 60 ? `da ${d} giorni` : `dal ${fmtDay(iso)}`;
+};
+
+// The book you're reading now: big cover, how long, where it is, and the two
+// things you do with it.
+function nowCardHTML(b) {
+  const where = whereIs(b);
+  return `<article class="now">
+    <button type="button" class="now-cover" data-open="${esc(b.id)}" aria-label="Apri ${esc(b.title)}"><span class="cbox">${coverHTML(b)}</span></button>
+    <div class="now-b">
+      <p class="now-k">Stai leggendo${startedOn(b, S.me) ? ' · ' + esc(sinceLabel(startedOn(b, S.me))) : ''}</p>
+      <button type="button" class="now-t" data-open="${esc(b.id)}"><b>${esc(b.title)}</b><span>${esc(b.author || '')}</span></button>
+      ${where ? `<p class="now-w">${esc(where)}</p>` : ''}
+      <div class="now-a"><button type="button" class="bt fill sm" data-done="${esc(b.id)}">Finito</button><button type="button" class="bt gray sm" data-stop="${esc(b.id)}">Smetto</button></div>
+    </div>
+  </article>`;
+}
+
+// When nothing is open: the head of the Da leggere queue, one tap to start.
+function nextUpHTML(b) {
+  return `<article class="now next">
+    <button type="button" class="now-cover" data-open="${esc(b.id)}" aria-label="Apri ${esc(b.title)}"><span class="cbox">${coverHTML(b)}</span></button>
+    <div class="now-b">
+      <p class="now-k">Il prossimo della tua lista</p>
+      <button type="button" class="now-t" data-open="${esc(b.id)}"><b>${esc(b.title)}</b><span>${esc(b.author || '')}</span></button>
+      ${whereIs(b) ? `<p class="now-w">${esc(whereIs(b))}</p>` : ''}
+      <div class="now-a"><button type="button" class="bt fill sm" data-start="${esc(b.id)}">Inizio a leggerlo</button></div>
+    </div>
+  </article>`;
+}
+
+// Books finished this year, month by month, next to the all-time count.
+function yearCardHTML(readYear, readAll) {
+  const per = new Array(12).fill(0);
+  readYear.forEach((b) => { const m = Number(readOn(b, S.me).slice(5, 7)); if (m) per[m - 1]++; });
+  const top = Math.max(1, ...per), now = new Date().getMonth();
+  return `<section class="year" aria-label="Il tuo ${YEAR}: ${plural(readYear.length, 'libro letto', 'libri letti')}">
+    <button type="button" class="year-n" data-go="s-read"><b>${readYear.length}</b><span>${readYear.length === 1 ? 'libro letto' : 'libri letti'} nel ${YEAR}</span></button>
+    <div class="bars" aria-hidden="true">${per.map((n, i) => `<span class="bar${i === now ? ' cur' : ''}${i > now ? ' fut' : ''}${n ? '' : ' zero'}"><em>${n || ''}</em><i style="--h:${n ? Math.max(10, Math.round((n / top) * 100)) : 0}%"></i><small>${MONTHS[i]}</small></span>`).join('')}</div>
+    <button type="button" class="year-all" data-go="s-read" data-all="1">${plural(readAll, 'libro', 'libri')} in tutto ${ICON.chev}</button>
+  </section>`;
+}
+
+// Letti: this year as a wall of covers, or every year, newest first.
+function readHTML(readYear, readBefore) {
+  const all = S.ioReadAll || !readYear.length;
+  const cap = (b) => (readOn(b, S.me) ? fmtDay(readOn(b, S.me)) : '');
+  const seg = readBefore.length && readYear.length ? `<div class="seg mini" role="radiogroup" aria-label="Letti" style="--n:2;--i:${all ? 1 : 0}"><span class="thumb"></span><button type="button" role="radio" aria-checked="${!all}" data-readall="0">${YEAR}</button><button type="button" role="radio" aria-checked="${all}" data-readall="1">Sempre</button></div>` : '';
+  let body;
+  if (!all) body = `<div class="grid">${readYear.map((b) => cellHTML(b, `finito il ${fmtDay(readOn(b, S.me))}`, true)).join('')}</div>`;
+  else {
+    const years = new Map();
+    readYear.concat(readBefore).forEach((b) => { const y = readOn(b, S.me).slice(0, 4) || ''; if (!years.has(y)) years.set(y, []); years.get(y).push(b); });
+    const keys = [...years.keys()].sort((a, b) => (a ? (b ? b.localeCompare(a) : -1) : 1));
+    body = keys.map((y) => `<h3 class="yr">${y || 'Senza data'}<small>${plural(years.get(y).length, 'libro', 'libri')}</small></h3><div class="strip">${years.get(y).map((b) => cellHTML(b, y ? cap(b) : '', true)).join('')}</div>`).join('');
+  }
+  return `<section class="shelf-s" id="s-read"><div class="shelf-h"><h2>Letti</h2>${seg}</div>${body}</section>`;
+}
+
 function renderIo() {
   const v = $('#v-io');
   if (!S.me) {
@@ -445,26 +510,44 @@ function renderIo() {
   const byFinish = (a, b) => readOn(b, S.me).localeCompare(readOn(a, S.me)) || a._t.localeCompare(b._t);
   const readYear = read.filter((b) => readOn(b, S.me).startsWith(YEAR)).sort(byFinish);
   const readBefore = read.filter((b) => !readOn(b, S.me).startsWith(YEAR)).sort(byFinish);
+  // Leggendo ora: the one started last first.
+  const reading = S.books.filter((b) => S.me in b.reading).sort((a, b) => startedOn(b, S.me).localeCompare(startedOn(a, S.me)) || a._t.localeCompare(b._t));
   // Da leggere: oldest wish first, like a queue.
-  const next = S.books.filter((b) => S.me in b.toRead).sort((a, b) => (a.toRead[S.me] || '').localeCompare(b.toRead[S.me] || '') || a._t.localeCompare(b._t));
+  const next = S.books.filter((b) => S.me in b.toRead && !(S.me in b.reading)).sort((a, b) => (a.toRead[S.me] || '').localeCompare(b.toRead[S.me] || '') || a._t.localeCompare(b._t));
   const recent = S.books.filter((b) => b.added).sort((a, b) => b.added.localeCompare(a.added)).slice(0, 18);
   const series = seriesAll().filter((s) => s.list.length > 1);
+  // In giro: lent ones first (the late ones first of all), then the ones in your hands.
+  const around = lent.slice().sort((a, b) => lateBy(b) - lateBy(a)).map((l) => cellHTML(bookOfLoan(l), `a ${l.borrowedBy}${lateBy(l) > 0 ? ' · in ritardo' : ''}`))
+    .concat(held.map((b) => cellHTML(b, 'con te')));
+  const pills = [
+    reading.length ? `<button type="button" class="pill" data-go="s-now"><b>${reading.length}</b> in lettura</button>` : '',
+    next.length ? `<button type="button" class="pill" data-go="s-next"><b>${next.length}</b> da leggere</button>` : '',
+    held.length ? `<button type="button" class="pill" data-go="s-around"><b>${held.length}</b> con te</button>` : '',
+    lent.length ? `<button type="button" class="pill" data-go="s-around"><b>${lent.length}</b> ${lent.length === 1 ? 'prestato' : 'prestati'}</button>` : '',
+  ].join('');
+  const nothing = !held.length && !lent.length && !read.length && !next.length && !reading.length;
   v.innerHTML = `<div class="lt"><h1 class="large">I miei libri</h1><button type="button" class="ib me" id="meFace" aria-label="Sei ${esc(S.me)}: cambia persona">${face(S.me, 44)}</button></div>${notice()}
-    <div class="stats">
-      <button type="button" class="stat" data-go="s-held"><b>${held.length}</b><span>Con te</span></button>
-      <button type="button" class="stat" data-go="s-lent"><b>${lent.length}</b><span>Hai prestato</span></button>
-      <button type="button" class="stat" data-go="s-read"><b>${readYear.length}</b><span>Letti nel ${YEAR}</span></button>
-    </div>
-    ${stripHTML('s-held', 'Con te', held, () => '')}
-    ${stripHTML('s-next', 'Da leggere', next, whereIs)}
-    ${stripHTML('s-lent', 'Hai prestato', lent.map((l) => ({ b: bookOfLoan(l), l })), (x) => `a ${x.l.borrowedBy}${lateBy(x.l) > 0 ? ' · in ritardo' : ''}`)}
-    ${stripHTML('s-read', `Letti nel ${YEAR}`, readYear, (b) => `finito il ${fmtDay(readOn(b, S.me))}`)}
-    ${stripHTML('s-readold', readYear.length ? 'Letti prima' : 'Letti da te', readBefore, (b) => (readOn(b, S.me) ? fmtDay(readOn(b, S.me)) : ''))}
-    ${!held.length && !lent.length && !read.length && !next.length ? '<p class="hint">Qui compariranno i libri che hai in mano, quelli che vuoi leggere, quelli che hai prestato e quelli che hai letto: apri un libro dalla Libreria per segnarlo.</p>' : ''}
+    ${pills ? `<div class="pills">${pills}</div>` : ''}
+    <section class="shelf-s" id="s-now">${reading.length ? `<div class="nows${reading.length > 1 ? ' many' : ''}">${reading.map(nowCardHTML).join('')}</div>` : next.length ? nextUpHTML(next[0]) : ''}</section>
+    ${read.length ? yearCardHTML(readYear, read.length) : ''}
+    ${next.length ? `<section class="shelf-s" id="s-next"><div class="shelf-h"><h2>Da leggere</h2><span class="cnt">${next.length}</span></div><div class="strip">${next.map((b) => cellHTML(b, whereIs(b), true)).join('')}</div></section>` : ''}
+    ${around.length ? `<section class="shelf-s" id="s-around"><div class="shelf-h"><h2>In giro</h2><span class="cnt">${around.length}</span></div><div class="strip">${around.join('')}</div></section>` : ''}
+    ${read.length ? readHTML(readYear, readBefore) : ''}
+    ${nothing ? '<p class="hint">Qui compariranno il libro che stai leggendo, quelli che vuoi leggere, quelli che hai in mano o hai prestato e quelli che hai letto: apri un libro dalla Libreria e scegli Da leggere, Sto leggendo o Letto.</p>' : ''}
     ${stripHTML('s-recent', 'Aggiunti di recente', recent, (b) => (b.added ? fmtDay(b.added) : ''))}
     ${series.length ? `<section class="shelf-s"><div class="shelf-h"><h2>Serie</h2></div><div class="strip">${series.map((s) => `<button type="button" class="cell" data-series="${esc(s.name)}"><span class="cbox">${coverHTML(s.list[0])}</span><span class="ct">${esc(s.name)}</span><span class="ca">${plural(s.list.length, 'volume', 'volumi')}</span></button>`).join('')}</div></section>` : ''}`;
   $('#meFace').onclick = () => openChooser();
-  $$('.stat', v).forEach((s) => (s.onclick = () => ($('#' + s.dataset.go) || (s.dataset.go === 's-read' && $('#s-readold')))?.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' })));
+  const go = (id) => $('#' + id)?.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' });
+  $$('[data-go]', v).forEach((s) => (s.onclick = () => {
+    if (s.dataset.all && !S.ioReadAll) { S.ioReadAll = true; renderIo(); }
+    go(s.dataset.go);
+  }));
+  $$('[data-readall]', v).forEach((s) => (s.onclick = () => { S.ioReadAll = s.dataset.readall === '1'; renderIo(); }));
+  $$('[data-open]', v).forEach((s) => (s.onclick = () => { const b = S.byId.get(s.dataset.open); if (b) openDetail(b, s.closest('.now')?.querySelector('.now-cover')); }));
+  const book = (el, k) => S.byId.get(el.dataset[k]);
+  $$('[data-done]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'done'); if (b) act('setRead', withId(b, { member: S.me, read: true, date: todayISO() }), `Finito: ${b.title}`).catch(() => {}); }));
+  $$('[data-stop]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'stop'); if (b) act('setReading', withId(b, { member: S.me, on: false }), 'Tolto da Sto leggendo').catch(() => {}); }));
+  $$('[data-start]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'start'); if (b) act('setReading', withId(b, { member: S.me, on: true }), 'Buona lettura!').catch(() => {}); }));
   $$('[data-series]', v).forEach((s) => (s.onclick = () => openSeries(s.dataset.series)));
 }
 
@@ -816,8 +899,6 @@ function infoHTML(b) {
         acts.push('<button type="button" class="row" data-act="lend">Presta a qualcuno</button>');
       }
     }
-    acts.push(`<button type="button" class="row" data-act="read">${mineRead ? `Letto da te${readOn(b, S.me) ? ' il ' + fmtDay(readOn(b, S.me), true) : ''} · togli` : 'Segna come letto'}</button>`);
-    acts.push(`<button type="button" class="row" data-act="toread">${S.me && S.me in b.toRead ? 'Nella tua lista Da leggere · togli' : 'Aggiungi a Da leggere'}</button>`);
   } else if (l) acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
 
   const sameAuthor = b.author && !b.stub ? S.books.filter((x) => x.id !== b.id && x.author === b.author && (!b.series || x.series !== b.series)).sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t)) : [];
@@ -829,7 +910,7 @@ function infoHTML(b) {
       ${digitalOnly(b) ? '' : inforow(b.shelves.length > 1 ? 'Scaffali' : 'Scaffale', b.shelves.join(', ') || 'Nessuno')}
       ${digitalOnly(b) ? '' : `<div class="row plain"><span>Copie</span><span class="stepper"><button type="button" data-act="minus" aria-label="Una copia in meno"${b.copies <= minCopies(b) ? ' disabled' : ''}>−</button><output>${b.copies}</output><button type="button" data-act="plus" aria-label="Una copia in più">+</button></span></div>`}
       ${inforow('Digitale', (b.formats || []).join(', '))}
-      ${inforow('Letto da', readers, true)}${inforow('Editore', b.publisher)}${inforow('Anno', b.year)}${inforow('Lingua', langLabel(b.lang))}${inforow('ISBN', b.isbn)}${inforow('Soggetti', subs.length ? '' : b.subjects)}${inforow('Note', b.notes)}${inforow('Aggiunto', fmtDay(b.added, true))}
+      ${inforow('Sta leggendo', Object.keys(b.reading || {}).length ? `<span class="faces-inl">${Object.keys(b.reading).map((n) => `${face(n, 22)}<span>${esc(n)}</span>`).join('')}</span>` : '', true)}${inforow('Letto da', readers, true)}${inforow('Editore', b.publisher)}${inforow('Anno', b.year)}${inforow('Lingua', langLabel(b.lang))}${inforow('ISBN', b.isbn)}${inforow('Soggetti', subs.length ? '' : b.subjects)}${inforow('Note', b.notes)}${inforow('Aggiunto', fmtDay(b.added, true))}
     </div>
     ${subjects}
     ${sameSeries.length ? `<div class="shelf-h"><h2>${esc(b.series)}</h2></div><div class="strip in">${sameSeries.map((x) => cellHTML(x, x.seriesNo ? 'Volume ' + x.seriesNo : '')).join('')}</div>` : ''}
@@ -842,7 +923,18 @@ function infoHTML(b) {
       <button type="button" class="row" data-act="edit">Modifica i dati</button>
       <button type="button" class="row red" data-act="del">Rimuovi dalla libreria</button>
     </div>`;
-  const writeBox = api.canWrite() ? `<div class="group">${acts.join('')}</div>` : S.offline ? '<p class="warn">Sei offline: le modifiche tornano disponibili quando il foglio risponde.</p>' : '<div class="group"><button type="button" class="row" data-act="connect">Collega questo dispositivo per modificare</button></div>';
+  // Your reading of it: on your list, open on your nightstand, finished. Tap again to undo.
+  const mineNow = S.me && S.me in b.reading, mineNext = S.me && S.me in b.toRead;
+  const rnote = !S.me ? 'Scegli chi sei per segnare le tue letture.'
+    : mineNow ? `Lo stai leggendo${startedOn(b, S.me) ? ' ' + sinceLabel(startedOn(b, S.me)) : ''}${mineRead ? ` · l'hai già letto${readOn(b, S.me) ? ' il ' + fmtDay(readOn(b, S.me), true) : ''}` : ''}.`
+    : mineRead ? `Letto da te${readOn(b, S.me) ? ' il ' + fmtDay(readOn(b, S.me), true) : ''}.`
+    : mineNext ? `Nella tua lista Da leggere${b.toRead[S.me] ? ' dal ' + fmtDay(b.toRead[S.me]) : ''}.` : '';
+  const rstate = b.stub ? '' : `<div class="rstate" role="group" aria-label="La tua lettura">
+      <button type="button" data-act="toread" aria-pressed="${!!mineNext}">${ICON.plus}<span>Da leggere</span></button>
+      <button type="button" data-act="reading" aria-pressed="${!!mineNow}">${ICON.book}<span>Sto leggendo</span></button>
+      <button type="button" data-act="read" aria-pressed="${!!mineRead}">${ICON.check}<span>Letto</span></button>
+    </div>${rnote ? `<p class="foot rnote">${esc(rnote)}</p>` : ''}`;
+  const writeBox = api.canWrite() ? `${rstate}<div class="group">${acts.join('')}</div>` : S.offline ? '<p class="warn">Sei offline: le modifiche tornano disponibili quando il foglio risponde.</p>' : '<div class="group"><button type="button" class="row" data-act="connect">Collega questo dispositivo per modificare</button></div>';
   return head + status + writeBox + info;
 }
 
@@ -929,9 +1021,15 @@ dInfo.addEventListener('click', async (e) => {
     if (S.me && b.readBy.includes(S.me)) return act('setRead', withId(b, { member: S.me, read: false }), 'Tolto dai letti').catch(() => {});
     return needMe(() => setMode('read'));
   }
-  if (a === 'toread') return needMe(() => {
+  if (a === 'toread') return needMe(async () => {
     const on = !(S.me in b.toRead);
+    // On the list again means not reading it now.
+    if (on && S.me in b.reading) await act('setReading', withId(b, { member: S.me, on: false })).catch(() => {});
     return act('setToRead', withId(b, { member: S.me, on }), on ? 'Aggiunto a Da leggere' : 'Tolto da Da leggere').catch(() => {});
+  });
+  if (a === 'reading') return needMe(() => {
+    const on = !(S.me in b.reading);
+    return act('setReading', withId(b, { member: S.me, on }), on ? 'Buona lettura!' : 'Tolto da Sto leggendo').catch(() => {});
   });
   if (a === 'subj') return setMode('subj');
   if (a === 'saveSubj') {

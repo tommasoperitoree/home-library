@@ -55,6 +55,7 @@ export const ICON = {
   chev: '<svg class="chev" viewBox="0 0 9 14" aria-hidden="true"><path d="m1.5 1.5 6 5.5-6 5.5"/></svg>',
   down: '<svg class="dn" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5l5-5"/></svg>',
   check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>', 'i check'),
+  book: svg('<path d="M12 6.5C10 5 7 4.5 4 5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5zM12 6.5v13"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   more: svg('<circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none"/>'),
   close: svg('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'),

@@ -179,6 +179,7 @@ def parse_books(workbook):
         return []
     reads = parse_reads(workbook)
     to_read = parse_reads(workbook, 'ToRead', 'added')
+    reading = parse_reads(workbook, 'Reading', 'started')
     rows = list(workbook['Books'].iter_rows(values_only=True))
     if not rows:
         return []
@@ -240,6 +241,10 @@ def parse_books(workbook):
         # Each person's Da leggere.
         if to_read.get(book.get('id')):
             book['tr'] = dict(to_read[book['id']])
+
+        # What each person is reading now.
+        if reading.get(book.get('id')):
+            book['rn'] = dict(reading[book['id']])
 
         books.append(book)
     return books
