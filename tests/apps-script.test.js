@@ -54,6 +54,18 @@ t('prepareSheet: BookIDs, ReadLog, loans by BookID, no formulas, no summary tabs
   const lent = BOOKS.find((b) => b.t === d.loans[0].book);
   assert.ok(d.loans[0].bookId && d.books.find((b) => b.id === d.loans[0].bookId).t === lent.t);
   assert.ok(!R.prepare().some((x) => /BookID|ReadLog|Loans/.test(x)), 'a second run has nothing left to do');
+  // Dropdowns for typing by hand, with the app's own values.
+  const rule = (sheet, header) => sheets[sheet]._validations[head(sheet).indexOf(header) + 1];
+  assert.ok(rule('Books', 'Library').list.includes('Libreria - scala'));
+  assert.ok(rule('Books', 'Language').list.includes('Italian'));
+  assert.deepEqual([...rule('Books', 'Held By').list], ['Papà', 'Mamma', 'Tommi', 'Vitto', 'Checco', 'Giachi', 'Gio', 'Ale']);
+  assert.equal(rule('Books', 'Subjects').list.length, 25);
+  assert.ok(rule('Books', 'Added').date);
+  assert.ok(rule('ReadLog', 'Reader').list.includes('Tommi'));
+  assert.ok(rule('ReadLog', 'Finished').date);
+  assert.ok(rule('Loans', 'Lent By (family member)').list.includes('Mamma'));
+  assert.ok(rule('ToReview', 'ReviewStatus').list.includes('Pronto'));
+  assert.ok(rule('Books', 'Library').allowInvalid, 'a value off the list is a warning, not refused');
 });
 
 t('writes need the token', () => {
