@@ -31,15 +31,61 @@ export function safeCover(url) {
 // The <img> sits on top of the drawn cover; if it fails to load it removes
 // itself and the drawn one shows through. On load it tells its frame the
 // real aspect ratio, so covers keep their shape (bottom-aligned, like Books).
-const IMG_ONLOAD = "var r=this.naturalWidth/this.naturalHeight;if(r>.45&&r<.95)this.parentNode.style.setProperty('--r',r.toFixed(3));this.parentNode.classList.add('real')";
+// That ratio is remembered on this device, so next time the frame has the
+// right shape before the image arrives and nothing jumps.
+const RATIO_KEY = 'hl.covR';
+const ratios = LS.get(RATIO_KEY, {});
+let ratiosDirty = null;
+const ratioKey = (src) => hash(src).toString(36);
+const fitRatio = (r) => (r > 0.45 && r < 0.95 ? r : 0);
+let onDead = null;
+/** `fn(url)` is called when a cover link answers 404: the image is gone. */
+export const onDeadCover = (fn) => { onDead = fn; };
+
+window.__cov = {
+  load(img) {
+    const r = fitRatio(img.naturalWidth / img.naturalHeight);
+    if (!r) return;
+    img.parentNode.style.setProperty('--r', r.toFixed(3));
+    const k = ratioKey(img.getAttribute('src'));
+    if (ratios[k] !== +r.toFixed(3)) {
+      ratios[k] = +r.toFixed(3);
+      clearTimeout(ratiosDirty);
+      ratiosDirty = setTimeout(() => LS.set(RATIO_KEY, ratios), 2000);
+    }
+  },
+  error(img) {
+    const src = img.getAttribute('src');
+    img.parentNode?.style.removeProperty('--r');
+    img.remove();
+    if (navigator.onLine !== false) isGone(src).then((gone) => gone && onDead?.(src));
+  },
+};
+// Only an answer that says so counts: hosts that allow CORS let us read the
+// status, and a 404 means the cover is gone. A timeout, a refusal or a host
+// that doesn't allow CORS (IBS, Google) proves nothing: rate limits happen.
+const checked = new Set();
+async function isGone(src) {
+  if (checked.has(src)) return false;
+  checked.add(src);
+  try {
+    const r = await fetch(src, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    return r.status === 404 || r.status === 410;
+  } catch {
+    return false;
+  }
+}
+
 export function coverInner(b) {
   const src = safeCover(b.cover);
   return `<span class="gc"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span>` +
-    (src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="${IMG_ONLOAD}" onerror="this.remove()">` : '');
+    (src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="__cov.load(this)" onerror="__cov.error(this)">` : '');
 }
 export function coverHTML(b) {
   const [c, t] = clothOf(b);
-  return `<span class="cv" style="--c:${c};--t:${t}">${coverInner(b)}</span>`;
+  const src = safeCover(b.cover);
+  const r = src && ratios[ratioKey(src)];
+  return `<span class="cv" style="--c:${c};--t:${t}${r ? `;--r:${r}` : ''}">${coverInner(b)}</span>`;
 }
 
 /* ---------- finding covers on the web ---------- */
@@ -213,7 +259,7 @@ async function searchMissing(books, { save, progress, limit = 60, force = false 
   const now = Date.now();
   const todo = books.filter((b) => !safeCover(b.cover) && (force || !(now - (tried[keyOf(b)] || 0) < MONTH))).slice(0, limit);
   let hits = 0;
-  const STEP = 6;
+  const STEP = force ? 6 : 3; // the automatic one leaves room for the covers on screen
   progress?.(0, todo.length, 0);
   try {
     for (let i = 0; i < todo.length && !stop; i += STEP) {
