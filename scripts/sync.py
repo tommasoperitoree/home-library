@@ -315,7 +315,7 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
     for name, data in (('books.json', books), ('loans.json', loans)):
         with open(os.path.join(args.out_dir, name), 'w', encoding='utf-8') as f:
-            # One book per line: small diffs in the nightly commit, still readable.
+            # One book per line: small diffs, still readable.
             f.write('[\n' + ',\n'.join(json.dumps(x, ensure_ascii=False) for x in data) + '\n]\n')
 
     print(f'Wrote {len(books)} books and {len(loans)} active loans to {args.out_dir}/')

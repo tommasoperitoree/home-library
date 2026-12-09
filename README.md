@@ -28,15 +28,14 @@ It works offline from the last copy it downloaded, follows light and dark mode, 
 
 ```
 Google Sheet ──► Apps Script web app (apps-script/) ──► the app (index.html, js/, css/)
-     │               ▲ deployed by GitHub Actions on merge     on GitHub Pages
-     └── GitHub Action, every night ──► private repo home-library-data (backup)
+                     ▲ deployed by GitHub Actions on merge     on GitHub Pages
 ```
 
 The sheet is only the app's database: tabs **Books**, **Loans**, **ReadLog**, **ToRead** and **ToReview**, no formulas, colours or summary tabs (the app shows all of that). An Apps Script bound to the sheet answers the app: it reads the catalogue, writes changes, looks ISBNs up in the catalogues and finds covers and subjects. It also keeps serving the family's iOS Shortcut for scanning.
 
 ## Privacy
 
-This repository is public; the library isn't. What the family owns, who has which book, who read what and the loans (with the names of people outside the family) live only in the Google Sheet, which is shared with the family alone, and in the private repository `home-library-data` (the nightly backup).
+This repository is public; the library isn't. What the family owns, who has which book, who read what and the loans (with the names of people outside the family) live only in the Google Sheet, which is shared with the family alone.
 
 - **Reading and writing both need a key** (`WRITE_TOKEN`), which never appears here: each device receives it once through a connection link (see step 3) and keeps it, with its last copy of the library. A device without it shows only "Collega questo dispositivo" and a link to the demo; disconnecting it deletes its copy.
 - **The demo** (`?demo`) runs on an invented library, `data/demo/`, written by `scripts/make_demo.py`: well-known books on the family's shelves, made-up reads, loans and borrowers.
@@ -57,7 +56,7 @@ js/ui.js                 helpers: menus, sheets, toasts, icons
 sw.js, manifest.json     offline start and installation
 icons/                   app icon, the family's faces, and the icon designs not chosen (icons/proposals/)
 apps-script/             the Apps Script project, one file per file
-scripts/sync.py          nightly backup of the sheet (into the private repository)
+scripts/sync.py          a copy of the sheet as JSON, by hand (into backup/, ignored by git)
 scripts/make_demo.py     the invented library the demo runs on (data/demo/)
 scripts/make_icon.py     draws the app icon and the other designs
 tests/                   tests for the Apps Script code (node --test)
@@ -107,7 +106,7 @@ For the books already in the sheet two things fill the gaps:
 - **The script**, every 10 minutes, walks the Books sheet and fills the cover column (and Subjects) for about 30 books at a time. When it has tried them all it waits a week before trying the misses again. 📚 Libreria → Cerca copertine e argomenti mancanti runs a batch right away. `upgradeCovers` (run from the editor; it was a one-time menu item) makes one pass that also checks the covers already there: a dead link is searched again, a blurry one (under 300 px wide) is swapped for a sharper cover of the same ISBN; a sharp cover, or a blurry one on a book without ISBN, is left alone.
 - **The app**, a few seconds after it opens, searches from the browser for up to 60 books and saves what it finds. ⋯ → Copertine shows how many are missing and searches more at once.
 
-If a wrong cover slips through, open the book → Cambia copertina, pick another or choose "Disegnata". You can also paste any image link into the cover column. It may be called **Cover URL** or **Cover** (also "Cover image" or "Copertina"): the script and the nightly copy accept all of them.
+If a wrong cover slips through, open the book → Cambia copertina, pick another or choose "Disegnata". You can also paste any image link into the cover column. It may be called **Cover URL** or **Cover** (also "Cover image" or "Copertina"): the script and `scripts/sync.py` accept all of them.
 
 About 170 books have no cover anywhere online: songbooks, parish and association booklets, magazines, self-published books. They keep their drawn cover until someone adds one by hand (Cambia copertina → Link, or a photo uploaded somewhere public).
 
@@ -147,14 +146,9 @@ The family's Shortcut (scan → POST with `secret`) keeps working unchanged: req
 
 **Reads from other apps** (Goodreads, Bookshelf, StoryGraph, Kindle, Apple Books…): their exports are matched to the library's BookIDs once (by ISBN, then title and author, with the doubtful ones checked by hand) into a CSV with the columns `BookID, Reader, List, Date, Format, Replace, Title, Author, ISBN, Publisher, Year, Language`. One row is a read (`List` read, `Date` finished) or a Da leggere (`toread`), a house book we also own digitally (`BookID` and `Format`; `Replace` yes sets the formats outright), or a digital book not yet in the catalogue (`Title`, `Author`… and `Format`: added once, with its cover). The CSV goes into the sheet as a tab named **Import** (File → Import → Upload → "Insert new sheet(s)", then rename the tab), so it is as private as the rest of the sheet. 📚 Libreria → **Importa letture** reads that tab, shows what it would add (what's already there is skipped, so running it twice is harmless) and adds it; then the tab can be deleted. Covers for new books are searched for up to 2½ minutes; the rest come from "Cerca copertine e argomenti mancanti". The files used so far are kept outside the repository.
 
-## Nightly backup
+## Exporting a copy
 
-`.github/workflows/sync.yml` runs `scripts/sync.py` every night: it downloads the sheet with a service account and writes `books.json` and `loans.json` (with BookIDs, reads and reading now), in the same format the script serves, into the **private** repository `tommasoperitoree/home-library-data`, never into this one. Setup:
-
-1. A Google Cloud service account with Drive read access, the sheet shared with its email (Viewer), its JSON key saved as the secret `GOOGLE_SERVICE_ACCOUNT_JSON` of this repository.
-2. The private repository `home-library-data`, with a deploy key that can write (its Settings → Deploy keys), whose private half is the secret `DATA_DEPLOY_KEY` of this repository.
-
-Without `DATA_DEPLOY_KEY` the job does nothing. By hand: `python3 scripts/sync.py` (writes `backup/`, which git ignores), or `--xlsx export.xlsx` on a file you exported yourself.
+The sheet keeps its own history (File → Version history), so there is no nightly copy. For a copy outside Google: `python3 scripts/sync.py --xlsx export.xlsx` on a file you downloaded (File → Download → Microsoft Excel) writes `backup/books.json` and `backup/loans.json`, in the format the script serves; `backup/` is ignored by git. Without `--xlsx` it downloads the sheet itself with a Google Cloud service account (`GOOGLE_SERVICE_ACCOUNT_JSON`).
 
 ## Updating
 
