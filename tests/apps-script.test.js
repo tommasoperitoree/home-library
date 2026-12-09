@@ -587,7 +587,7 @@ t('Importa letture: reads and Da leggere added once, unknown BookIDs and finishe
   assert.equal(plan.add.length, 3);
   assert.equal(plan.already, 1);
   assert.deepEqual([...plan.unknown], ['B9999']);
-  assert.deepEqual({ ...R9.ctx.importReadings_(ss, plan) }, { reads: 2, toRead: 1 });
+  assert.deepEqual({ ...R9.ctx.importReadings_(ss, plan) }, { reads: 2, toRead: 1, books: 0 });
   const books = Object.fromEntries(R9.get({ action: 'books' }).books.map((x) => [x.id, x]));
   assert.equal(books[ids[0]].rd.Tommi, '2024-12-14');
   assert.ok(books[ids[1]].rb.includes('Tommi') && !(books[ids[1]].rd || {}).Tommi, 'read, no date');
@@ -595,4 +595,51 @@ t('Importa letture: reads and Da leggere added once, unknown BookIDs and finishe
   assert.ok('Tommi' in books[ids[3]].tr);
   assert.equal(books[ids[0]].tr, undefined);
   assert.equal(R9.ctx.importPlan_(ss, items).add.length, 0, 'a second run adds nothing');
+});
+
+t('digital books: Format column, digital-only rows count no paper copy, formats normalised', () => {
+  const R10 = makeRuntime();
+  R10.prepare();
+  assert.ok(!head('Books', R10).includes('Format'), 'no column until a digital book arrives');
+  let r = R10.post({ action: 'addBook', token: T, title: 'Il Signore degli Anelli', author: 'J. R. R. Tolkien', format: 'kindle, epub' });
+  assert.equal(r.book.f, 'Kindle, eBook');
+  assert.equal(r.book.l, undefined, 'no shelf');
+  assert.equal(r.book.copies, undefined);
+  assert.ok(head('Books', R10).includes('Format'));
+  const row = R10.sheets.Books._data()[r.row - 1];
+  assert.equal(row[head('Books', R10).indexOf('Copies')], '', 'digital only: Copies stays empty');
+  const paper = R10.get({ action: 'books' }).books.find((b) => b.l);
+  r = R10.post({ action: 'updateBook', token: T, id: paper.id, patch: { format: 'Apple Books' } });
+  assert.equal(r.book.f, 'Apple Books');
+  assert.equal(r.book.l, paper.l, 'still on its shelf');
+  r = R10.post({ action: 'updateBook', token: T, id: paper.id, patch: { format: '' } });
+  assert.equal(r.book.f, undefined);
+});
+
+t('Importa letture: new digital books once, a Kindle copy added to a paper book, reads follow', () => {
+  const R11 = makeRuntime({ fetch: (url) => (url.includes('ibs.it') ? img(jpeg(536, 800)) : { code: 404 }) });
+  R11.prepare();
+  const paper = R11.get({ action: 'books' }).books.find((b) => !b.rb && b.l);
+  const items = [
+    { id: paper.id, format: 'Kindle' },
+    { book: { title: 'A Wrinkle in Time', author: "Madeleine L'Engle", isbn: '' }, format: 'Kindle', reader: 'Tommi', list: 'read', date: '2018-04-23' },
+    { book: { title: 'The Hobbit', author: 'J.R.R. Tolkien', isbn: '9780261102217' }, format: 'ebook', reader: 'Tommi', list: 'own' },
+    { book: { title: 'Christ, God\'s Companionship with Man', author: 'Luigi Giussani' }, format: 'Kindle', reader: 'Tommi', list: 'toread' },
+  ];
+  const ss = R11.ctx.SpreadsheetApp.openById('x');
+  const plan = R11.ctx.importPlan_(ss, items);
+  assert.equal(plan.newBooks.length, 3);
+  assert.equal(plan.formats.length, 1);
+  assert.deepEqual({ ...R11.ctx.importReadings_(ss, plan) }, { reads: 1, toRead: 1, books: 3 });
+  const books = R11.get({ action: 'books' }).books;
+  const wrinkle = books.find((b) => b.t === 'A Wrinkle in Time');
+  assert.equal(wrinkle.f, 'Kindle');
+  assert.equal(wrinkle.rd.Tommi, '2018-04-23');
+  assert.equal(books.find((b) => b.t === 'The Hobbit').f, 'eBook');
+  assert.match(books.find((b) => b.t === 'The Hobbit').cover, /ibs\.it/, 'a cover is looked for');
+  assert.ok('Tommi' in books.find((b) => /^Christ/.test(b.t)).tr);
+  assert.equal(books.find((b) => b.id === paper.id).f, 'Kindle');
+  assert.equal(books.find((b) => b.id === paper.id).l, paper.l);
+  const again = R11.ctx.importPlan_(ss, items);
+  assert.equal(again.newBooks.length + again.formats.length + again.add.length, 0, 'a second run changes nothing');
 });

@@ -48,7 +48,7 @@ function prep(b) {
   b._t = titleKey(b.title);
   b._a = fold(surname(b.author)) || '\uffff'; // no author: last
   b._s = b.series ? fold(b.series) + '\u0001' + String(b.seriesNo).padStart(4, '0') : '';
-  b._hay = fold([b.title, b.author, b.publisher, b.isbn, b.series, b.subjects, ...b.shelves, ...b.shelves.map(shelfShort), b.year, b.notes].join(' '));
+  b._hay = fold([b.title, b.author, b.publisher, b.isbn, b.series, b.subjects, ...b.shelves, ...b.shelves.map(shelfShort), ...(b.formats || []), b.year, b.notes].join(' '));
   return b;
 }
 // A refresh that brings nothing the screens don't already show (including
@@ -90,7 +90,7 @@ function mergeBook(nb, oldId) {
   derive();
   return nb;
 }
-const stubBook = (l) => prep({ id: 'stub:' + l.id, row: 0, title: l.title, author: '', shelf: l.shelf, shelves: l.shelf ? [l.shelf] : [], lang: 'Italian', heldBy: '', series: '', seriesNo: '', isbn: '', publisher: '', year: '', cover: '', subjects: '', notes: '', copies: 1, readBy: [], readOn: {}, toRead: {}, added: '', bookId: '', stub: true });
+const stubBook = (l) => prep({ id: 'stub:' + l.id, row: 0, title: l.title, author: '', shelf: l.shelf, shelves: l.shelf ? [l.shelf] : [], lang: 'Italian', heldBy: '', series: '', seriesNo: '', isbn: '', publisher: '', year: '', cover: '', subjects: '', notes: '', copies: 1, formats: [], readBy: [], readOn: {}, toRead: {}, added: '', bookId: '', stub: true });
 const bookOfLoan = (l) => S.byId.get(l.key) || stubBook(l);
 // How the script finds a book: its BookID, else the row it was on and its title.
 const ref = (b) => ({ id: b.bookId || undefined, row: b.row, title: b.title });
@@ -102,11 +102,17 @@ function statusOf(b) {
   const l = S.loanOf.get(b.id) || (b.stub ? S.loans.find((x) => 'stub:' + x.id === b.id) : null);
   if (l) return { k: 'loan', text: `Prestato a ${l.borrowedBy}`, short: `Prestato a ${l.borrowedBy}`, late: lateBy(l), l };
   if (b.heldBy) { const t = b.heldBy === S.me ? 'Ce l\'hai tu' : `Ce l'ha ${b.heldBy}`; return { k: 'held', text: t, short: t }; }
+  if (digitalOnly(b)) return { k: 'digital', text: `Su ${b.formats.join(' e ')}`, short: b.formats.join(', ') };
   return { k: 'shelf', text: b.shelves.length ? `In libreria · ${shelvesLabel(b)}` : 'In libreria', short: '' };
 }
 // A book is on every shelf its Library lists; Copies counts them all (never fewer than the shelves).
 const shelvesLabel = (b) => b.shelves.map(shelfShort).join(', ');
-const onShelf = (b, s) => (s === '—' ? !b.shelves.length : b.shelves.includes(s));
+// Digital only: owned on Kindle, Apple Books… with no paper copy in the house.
+const digitalOnly = (b) => !b.shelves.length && !!b.formats?.length;
+// A shelf, '—' (no shelf, not digital) or 'fmt:Kindle' (a digital format).
+const onShelf = (b, s) => (s === '—' ? !b.shelves.length && !b.formats?.length : s.startsWith('fmt:') ? !!b.formats?.includes(s.slice(4)) : b.shelves.includes(s));
+const shelfName = (s) => (s === '—' ? 'Senza scaffale' : s.startsWith('fmt:') ? s.slice(4) : shelfShort(s));
+const formatsAll = () => api.FORMATS.filter((f) => S.books.some((b) => b.formats?.includes(f))).concat([...new Set(S.books.flatMap((b) => b.formats || []))].filter((f) => !api.FORMATS.includes(f)).sort());
 const minCopies = (b) => Math.max(1, b.shelves.length);
 // Where a copy goes back: the shelf a loan came from, or the book's only shelf. '' = ask.
 const homeOf = (b, l) => (l?.shelf && (b.shelves.includes(l.shelf) || !b.shelves.length) ? l.shelf : b.shelves.length === 1 ? b.shelf : '');
@@ -285,7 +291,7 @@ function renderAll() {
 
 function libList() {
   let l = S.books;
-  if (S.avail === 'home') l = l.filter((b) => !S.loanOf.has(b.id));
+  if (S.avail === 'home') l = l.filter((b) => !S.loanOf.has(b.id) && !digitalOnly(b));
   else if (S.avail === 'out') l = l.filter((b) => S.loanOf.has(b.id) || b.heldBy);
   if (S.shelfF) l = l.filter((b) => onShelf(b, S.shelfF));
   if (S.langF) l = l.filter((b) => b.lang === S.langF);
@@ -325,6 +331,7 @@ function renderLib() {
       { label: 'Tutti gli scaffali', on: !S.shelfF, fn: () => { S.shelfF = ''; renderLib(); } },
       ...shelvesAll().map((s) => ({ label: `${shelfShort(s)} · ${S.books.filter((b) => onShelf(b, s)).length}`, on: S.shelfF === s, fn: () => { S.shelfF = s; renderLib(); } })),
       ...(S.books.some((b) => onShelf(b, '—')) ? [{ label: `Senza scaffale · ${S.books.filter((b) => onShelf(b, '—')).length}`, on: S.shelfF === '—', fn: () => { S.shelfF = '—'; renderLib(); } }] : []),
+      ...formatsAll().map((f) => ({ label: `${f} · ${S.books.filter((b) => onShelf(b, 'fmt:' + f)).length}`, on: S.shelfF === 'fmt:' + f, fn: () => { S.shelfF = 'fmt:' + f; renderLib(); } })),
     ]);
     $('#langPd').onclick = (e) => popMenu(e.currentTarget, [
       { label: 'Tutte le lingue', on: !S.langF, fn: () => { S.langF = ''; renderLib(); } },
@@ -346,9 +353,10 @@ function renderLib() {
   }
   const list = S.loaded ? libList() : [];
   const n = S.books.length;
-  $('#libSub').textContent = !S.loaded ? 'Apro la libreria…' : `${plural(n, 'libro', 'libri')}${list.length !== n ? ` · ${list.length} mostrati` : ''}`;
+  const digi = S.books.filter(digitalOnly).length;
+  $('#libSub').textContent = !S.loaded ? 'Apro la libreria…' : `${plural(n, 'libro', 'libri')}${digi ? ` · ${digi} ${digi === 1 ? 'digitale' : 'digitali'}` : ''}${list.length !== n ? ` · ${list.length} mostrati` : ''}`;
   const pd = (el, on, text) => { el.className = 'pd' + (on ? ' on' : ''); el.innerHTML = `<span>${esc(text)}</span>${ICON.down}`; };
-  pd($('#shelfPd'), S.shelfF, S.shelfF ? (S.shelfF === '—' ? 'Senza scaffale' : shelfShort(S.shelfF)) : 'Scaffale');
+  pd($('#shelfPd'), S.shelfF, S.shelfF ? shelfName(S.shelfF) : 'Scaffale');
   pd($('#langPd'), S.langF, S.langF ? langLabel(S.langF) : 'Lingua');
   pd($('#subjPd'), S.subjF, S.subjF ? (S.subjF === '—' ? 'Da classificare' : S.subjF) : 'Argomento');
   $('#langPd').hidden = new Set(S.books.map((b) => b.lang)).size < 2 && !S.langF;
@@ -363,8 +371,8 @@ function renderLib() {
   const block = (books) => (S.view === 'list' ? `<div class="group">${books.map((b) => rowHTML(b)).join('')}</div>` : `<div class="grid">${books.map((b) => cellHTML(b)).join('')}</div>`);
   if (S.sort === 'shelf') {
     // A book on two shelves shows under both.
-    const groups = [...shelvesAll(), '—'].filter((s) => !S.shelfF || s === S.shelfF).map((s) => [s, list.filter((b) => onShelf(b, s))]).filter(([, bs]) => bs.length);
-    body.innerHTML = groups.map(([s, bs]) => `<h2 class="sect">${esc(s === '—' ? 'Senza scaffale' : s)}<small>${plural(bs.length, 'libro', 'libri')}</small></h2>${block(bs)}`).join('');
+    const groups = [...shelvesAll(), ...formatsAll().map((f) => 'fmt:' + f), '—'].filter((s) => !S.shelfF || s === S.shelfF).map((s) => [s, list.filter((b) => onShelf(b, s))]).filter(([, bs]) => bs.length);
+    body.innerHTML = groups.map(([s, bs]) => `<h2 class="sect">${esc(s === '—' ? 'Senza scaffale' : s.startsWith('fmt:') ? 'Digitale · ' + s.slice(4) : s)}<small>${plural(bs.length, 'libro', 'libri')}</small></h2>${block(bs)}`).join('');
     return noIndex();
   }
   body.innerHTML = block(list);
@@ -538,7 +546,9 @@ const memberStats = (m) => ({
 });
 function renderFamily() {
   const v = $('#v-famiglia');
-  const copies = S.books.reduce((n, b) => n + (b.copies || 1), 0);
+  // Copies on paper: a digital-only book has none.
+  const copies = S.books.reduce((n, b) => n + (digitalOnly(b) ? 0 : b.copies || 1), 0);
+  const digital = S.books.filter((b) => b.formats?.length).length;
   const authors = new Set(S.books.flatMap((b) => String(b.author).split(/\s*[,;]\s*/)).map((a) => fold(a).trim()).filter(Boolean)).size;
   const series = seriesAll().length;
   const shelves = shelvesAll().map((s) => ({ s, n: S.books.filter((b) => onShelf(b, s)).length })).filter((x) => x.n);
@@ -555,7 +565,8 @@ function renderFamily() {
       <div class="stat"><b>${authors}</b><span>Autori</span></div><div class="stat"><b>${series}</b><span>Serie</span></div>
     </div>
     <h2 class="sect">Scaffali</h2>
-    <div class="group">${shelves.map(({ s, n }) => `<button type="button" class="row plain go" data-shelf="${esc(s)}"><span>${esc(s)}</span><span class="rv">${n}</span>${ICON.chev}</button>`).join('')}${noShelf ? `<button type="button" class="row plain go" data-shelf="—"><span>Senza scaffale</span><span class="rv">${noShelf}</span>${ICON.chev}</button>` : ''}</div>
+    <div class="group">${shelves.map(({ s, n }) => `<button type="button" class="row plain go" data-shelf="${esc(s)}"><span>${esc(s)}</span><span class="rv">${n}</span>${ICON.chev}</button>`).join('')}${formatsAll().map((f) => `<button type="button" class="row plain go" data-shelf="fmt:${esc(f)}"><span>Digitale · ${esc(f)}</span><span class="rv">${S.books.filter((b) => onShelf(b, 'fmt:' + f)).length}</span>${ICON.chev}</button>`).join('')}${noShelf ? `<button type="button" class="row plain go" data-shelf="—"><span>Senza scaffale</span><span class="rv">${noShelf}</span>${ICON.chev}</button>` : ''}</div>
+    ${digital ? `<p class="foot">${plural(digital, 'libro', 'libri')} anche o solo in digitale; le copie contano solo la carta.</p>` : ''}
     <p class="foot">${S.updatedAt ? `Dati del foglio aggiornati ${fmtDay(S.updatedAt.slice(0, 10), true)}` : ''}</p>`;
   $$('[data-m]', v).forEach((b) => (b.onclick = () => openMember(b.dataset.m)));
   $$('[data-shelf]', v).forEach((b) => (b.onclick = () => { S.shelfF = b.dataset.shelf; S.q = ''; const q = $('#q'); if (q) q.value = ''; setTab('libreria'); }));
@@ -799,8 +810,11 @@ function infoHTML(b) {
     if (st.k === 'loan') acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
     else {
       if (st.k === 'held') acts.push('<button type="button" class="row strong" data-act="putback">Rimetti a posto</button>');
-      if (!S.me || b.heldBy !== S.me) acts.push('<button type="button" class="row" data-act="take">Lo prendo io</button>');
-      acts.push('<button type="button" class="row" data-act="lend">Presta a qualcuno</button>');
+      // A digital-only book isn't in anyone's hands and can't be lent.
+      if (st.k !== 'digital') {
+        if (!S.me || b.heldBy !== S.me) acts.push('<button type="button" class="row" data-act="take">Lo prendo io</button>');
+        acts.push('<button type="button" class="row" data-act="lend">Presta a qualcuno</button>');
+      }
     }
     acts.push(`<button type="button" class="row" data-act="read">${mineRead ? `Letto da te${readOn(b, S.me) ? ' il ' + fmtDay(readOn(b, S.me), true) : ''} · togli` : 'Segna come letto'}</button>`);
     acts.push(`<button type="button" class="row" data-act="toread">${S.me && S.me in b.toRead ? 'Nella tua lista Da leggere · togli' : 'Aggiungi a Da leggere'}</button>`);
@@ -812,16 +826,17 @@ function infoHTML(b) {
   const subs = subjectsOf(b);
   const subjects = b.stub ? '' : `<p class="gh">Argomenti</p><div class="chips wrap">${subs.map((x) => `<button type="button" class="chip t" data-subj="${esc(x)}">${esc(x)}</button>`).join('')}${api.canWrite() ? `<button type="button" class="chip t add" data-act="subj">${subs.length ? 'Modifica' : 'Aggiungi argomenti'}</button>` : subs.length ? '' : '<span class="foot">Nessuno</span>'}</div>`;
   const info = b.stub ? '' : `<div class="group">
-      ${inforow(b.shelves.length > 1 ? 'Scaffali' : 'Scaffale', b.shelves.join(', ') || 'Nessuno')}
-      <div class="row plain"><span>Copie</span><span class="stepper"><button type="button" data-act="minus" aria-label="Una copia in meno"${b.copies <= minCopies(b) ? ' disabled' : ''}>−</button><output>${b.copies}</output><button type="button" data-act="plus" aria-label="Una copia in più">+</button></span></div>
+      ${digitalOnly(b) ? '' : inforow(b.shelves.length > 1 ? 'Scaffali' : 'Scaffale', b.shelves.join(', ') || 'Nessuno')}
+      ${digitalOnly(b) ? '' : `<div class="row plain"><span>Copie</span><span class="stepper"><button type="button" data-act="minus" aria-label="Una copia in meno"${b.copies <= minCopies(b) ? ' disabled' : ''}>−</button><output>${b.copies}</output><button type="button" data-act="plus" aria-label="Una copia in più">+</button></span></div>`}
+      ${inforow('Digitale', (b.formats || []).join(', '))}
       ${inforow('Letto da', readers, true)}${inforow('Editore', b.publisher)}${inforow('Anno', b.year)}${inforow('Lingua', langLabel(b.lang))}${inforow('ISBN', b.isbn)}${inforow('Soggetti', subs.length ? '' : b.subjects)}${inforow('Note', b.notes)}${inforow('Aggiunto', fmtDay(b.added, true))}
     </div>
     ${subjects}
     ${sameSeries.length ? `<div class="shelf-h"><h2>${esc(b.series)}</h2></div><div class="strip in">${sameSeries.map((x) => cellHTML(x, x.seriesNo ? 'Volume ' + x.seriesNo : '')).join('')}</div>` : ''}
     ${sameAuthor.length ? `<div class="shelf-h"><h2>Altri di ${esc(surname(b.author))}</h2></div><div class="strip in">${sameAuthor.slice(0, 24).map((x) => cellHTML(x, '')).join('')}</div>` : ''}
     <div class="group">
-      <button type="button" class="row" data-act="move">Cambia scaffale</button>
-      <button type="button" class="row" data-act="copy">Aggiungi una copia in un altro scaffale</button>
+      ${digitalOnly(b) ? '<button type="button" class="row" data-act="copy">Ce l\'abbiamo anche di carta: scegli lo scaffale</button>' : `<button type="button" class="row" data-act="move">Cambia scaffale</button>
+      <button type="button" class="row" data-act="copy">Aggiungi una copia in un altro scaffale</button>`}
       ${b.shelves.length > 1 ? '<button type="button" class="row" data-act="remove">Togli la copia da uno scaffale</button>' : ''}
       <button type="button" class="row" data-act="cover">${safeCover(b.cover) ? 'Cambia copertina' : 'Cerca la copertina'}</button>
       <button type="button" class="row" data-act="edit">Modifica i dati</button>
@@ -953,18 +968,20 @@ function searchFor(text) {
    ===================================================================== */
 
 const LANG_OPTIONS = (cur) => Object.entries(LANGUAGES).map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`).join('');
-const shelfOptions = (cur) => `<option value="">Nessuno</option>${shelvesAll().map((s) => `<option value="${esc(s)}"${s === cur ? ' selected' : ''}>${esc(s)}</option>`).join('')}`;
+const shelfOptions = (cur) => `<option value="">Nessuno</option>${shelvesAll().map((s) => `<option value="${esc(s)}"${s === cur ? ' selected' : ''}>${esc(s)}</option>`).join('')}<optgroup label="Digitale">${api.FORMATS.map((f) => `<option value="fmt:${esc(f)}"${'fmt:' + f === cur ? ' selected' : ''}>${esc(f)}</option>`).join('')}</optgroup>`;
+// The add sheet's "Scaffale" can be a digital format instead ('fmt:Kindle').
+const placeOf = (v) => (String(v || '').startsWith('fmt:') ? { shelf: '', format: v.slice(4) } : { shelf: v || '', format: '' });
 const rememberShelf = (s) => { S.addShelf = s; LS.set('hl.addShelf', s); };
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 function openAdd() {
   if (!api.canWrite()) return openConnect(true);
-  const ok = !S.addShelf || shelvesAll().includes(S.addShelf);
+  const ok = !S.addShelf || shelvesAll().includes(S.addShelf) || S.addShelf.startsWith('fmt:');
   openModal({
     title: 'Aggiungi libri', left: { label: 'Chiudi', fn: closeModal },
     onClose: stopDictation,
     body: `<div class="group form"><label class="row"><span>Scaffale</span><select id="addShelfSel">${shelfOptions(ok ? S.addShelf : '')}</select></label></div>
-      <p class="foot up">I libri che aggiungi adesso vanno in questo scaffale.</p>
+      <p class="foot up">I libri che aggiungi adesso vanno in questo scaffale (o, per Kindle, Apple Books…, nella libreria digitale).</p>
       <div class="hero">${ICON.barcode}<b>Scansiona il codice a barre</b><span>Passa un libro dopo l'altro davanti alla fotocamera: ogni codice letto viene cercato nei cataloghi e aggiunto subito, con la copertina.</span></div>
       <div class="btns"><button type="button" class="bt fill" id="goScan">${ICON.cam}Scansiona</button><button type="button" class="bt gray" id="goPhoto">${ICON.photo}Da una foto</button></div>
       <p class="gh">Oppure scrivi${SR ? ' o detta' : ''} l'ISBN</p>
@@ -972,10 +989,13 @@ function openAdd() {
       <p class="heard" id="heard" hidden></p><p class="ferr" id="isbnErr" hidden></p>
       <div class="group"><button type="button" class="row" id="goManual">Senza ISBN: inserisci a mano</button></div>`,
   });
-  $('#addShelfSel').onchange = (e) => rememberShelf(e.target.value);
+  // The scanner adds paper copies one after the other: not for a digital book.
+  const digitalPick = () => { $('#goScan').disabled = $('#addShelfSel').value.startsWith('fmt:'); };
+  digitalPick();
+  $('#addShelfSel').onchange = (e) => { rememberShelf(e.target.value); digitalPick(); };
   $('#goScan').onclick = () => { rememberShelf($('#addShelfSel').value); closeModal().then(openScan); };
   $('#goPhoto').onclick = () => $('#photoIn').click();
-  $('#goManual').onclick = () => openReview({ shelf: $('#addShelfSel').value }, null);
+  $('#goManual').onclick = () => openReview(placeOf($('#addShelfSel').value), null);
   $('#isbnF').onsubmit = (e) => {
     e.preventDefault();
     const n = scanner.normIsbn($('#isbnIn').value) || scanner.normIsbn(spokenDigits($('#isbnIn').value));
@@ -1008,7 +1028,7 @@ async function findIsbn(isbn) {
   try { info = await api.lookup(isbn); } catch (e) { console.warn(e); failed = true; }
   const cover = (info && safeCover(info.coverUrl)) || (await coverP);
   const base = info ? { title: info.title || '', author: info.author || '', publisher: info.publisher || '', year: info.year ? String(info.year).match(/\d{4}/)?.[0] || '' : '', lang: info.language || 'Italian', subjects: info.subjects || '' } : {};
-  openReview({ ...base, isbn, shelf, cover }, info ? 'found' : failed ? 'failed' : 'notfound', dup);
+  openReview({ ...base, isbn, ...placeOf(shelf), cover }, info ? 'found' : failed ? 'failed' : 'notfound', dup);
 }
 
 const FIELDS = [
@@ -1023,6 +1043,7 @@ function formHTML(b) {
     <div id="covPick"></div>
     <div class="group form">${FIELDS.slice(0, 2).map(row).join('')}</div>
     ${shelfChipsHTML(b.shelves || api.splitShelves(b.shelf))}
+    ${formatChipsHTML(b.formats || api.splitShelves(b.format))}
     <div class="group form"><label class="row"><span>Lingua</span><select name="lang">${LANG_OPTIONS(b.lang || 'Italian')}</select></label></div>
     <p class="gh">Argomenti · fino a 3</p><div class="chips wrap" data-subjs>${SUBJECTS.map((x) => `<button type="button" class="chip t" data-fs="${esc(x)}" aria-pressed="${subjectsOf(b).includes(x)}">${esc(x)}</button>`).join('')}</div>
     <input type="hidden" name="subjects" value="${esc(subjectsOf(b).join(', '))}">
@@ -1033,6 +1054,12 @@ function shelfChipsHTML(cur) {
   const all = [...shelvesAll(), ...cur.filter((s) => !shelvesAll().includes(s))];
   return `<p class="gh">Scaffali · uno per ogni copia</p><div class="chips wrap" data-shelves>${all.map((s) => `<button type="button" class="chip t" data-fsh="${esc(s)}" aria-pressed="${cur.includes(s)}">${esc(shelfShort(s))}</button>`).join('')}</div>
     <input type="hidden" name="shelf" value="${esc(cur.join(', '))}">`;
+}
+// Digital copies we own: none, or any of Kindle, Apple Books, eBook, Audiolibro.
+function formatChipsHTML(cur) {
+  const all = [...api.FORMATS, ...cur.filter((f) => !api.FORMATS.includes(f))];
+  return `<p class="gh">Digitale · se lo abbiamo anche (o solo) in digitale</p><div class="chips wrap" data-formats>${all.map((f) => `<button type="button" class="chip t" data-ffm="${esc(f)}" aria-pressed="${cur.includes(f)}">${esc(f)}</button>`).join('')}</div>
+    <input type="hidden" name="format" value="${esc(cur.join(', '))}">`;
 }
 const readForm = (root) => Object.fromEntries($$('input[name],select[name]', root).map((i) => [i.name, i.value.trim()]));
 function bindForm(f, base) {
@@ -1049,6 +1076,13 @@ function bindForm(f, base) {
     f.elements.subjects.value = $$('[data-fs][aria-pressed="true"]', f).map((x) => x.dataset.fs).join(', ');
   };
   $('#fCov', f).onclick = pick;
+  $('[data-formats]', f).onclick = (e) => {
+    const c = e.target.closest('[data-ffm]');
+    if (!c) return;
+    c.setAttribute('aria-pressed', String(c.getAttribute('aria-pressed') !== 'true'));
+    f.elements.format.value = $$('[data-ffm][aria-pressed="true"]', f).map((x) => x.dataset.ffm).join(', ');
+    tick();
+  };
   $('[data-shelves]', f).onclick = (e) => {
     const c = e.target.closest('[data-fsh]');
     if (!c) return;
@@ -1059,7 +1093,7 @@ function bindForm(f, base) {
 }
 
 function openReview(base, how, dup = [], opts = {}) {
-  base = { title: '', author: '', shelf: S.addShelf, lang: 'Italian', ...base };
+  base = { title: '', author: '', ...placeOf(S.addShelf), lang: 'Italian', ...base };
   const dupHtml = dup.length ? `<p class="gh">Già in libreria</p><div class="group">${dup.map((b) => `<div class="row plain"><span>${esc(shelvesLabel(b) || 'Senza scaffale')}</span><span class="rv">${plural(b.copies, 'copia', 'copie')}</span></div>`).join('')}</div><p class="foot">Se lo aggiungi conto una copia in più, nello scaffale che scegli.</p>` : '';
   const note = {
     found: 'Dati trovati nei cataloghi (SBN, Open Library, Google Books): controllali prima di aggiungere.',
@@ -1089,18 +1123,21 @@ function openReview(base, how, dup = [], opts = {}) {
     const v = readForm(f);
     if (!v.title) { const er = $('#revErr'); er.textContent = 'Serve almeno il titolo.'; er.hidden = false; return; }
     const shelves = api.splitShelves(v.shelf);
-    rememberShelf(shelves[0] || '');
+    rememberShelf(shelves[0] || (api.splitShelves(v.format)[0] ? 'fmt:' + api.splitShelves(v.format)[0] : ''));
     $$('#mRight, #revF .bt').forEach((x) => (x.disabled = true));
     const isbn = scanner.normIsbn(v.isbn) || v.isbn;
     // Same ISBN = same book: one copy more on each shelf picked, on its own row.
     const twins = isbn ? S.books.filter((b) => scanner.normIsbn(b.isbn) === isbn) : [];
     const same = twins.find((b) => b.shelves.includes(shelves[0])) || twins[0];
+    const formats = api.splitShelves(v.format);
     try {
-      if (same) for (const sh of shelves.length ? shelves : ['']) await act('addCopyToShelf', { ...ref(same), isbn: same.isbn, library: sh }, `Una copia in più di «${same.title}»`);
+      // Same book, now also digital: add the format instead of a paper copy.
+      if (same && formats.length) await act('updateBook', withId(same, { patch: { format: [...new Set([...(same.formats || []), ...formats])].join(', ') } }), `«${same.title}» anche in ${formats.join(', ')}`);
+      if (same && formats.length && !shelves.length) { /* nothing more */ } else if (same) for (const sh of shelves.length ? shelves : ['']) await act('addCopyToShelf', { ...ref(same), isbn: same.isbn, library: sh }, `Una copia in più di «${same.title}»`);
       else {
         let cover = v.cover;
         if (!cover) cover = await Promise.race([findCover({ ...v, isbn }).catch(() => ''), new Promise((r) => setTimeout(() => r(''), 6000))]);
-        await act('addBook', { title: v.title, author: v.author, shelf: v.shelf, language: v.lang, isbn, publisher: v.publisher, year: v.year, coverUrl: cover, seriesName: v.series, seriesOrder: v.seriesNo, notes: v.notes, subjects: v.subjects }, `«${v.title}» aggiunto`);
+        await act('addBook', { title: v.title, author: v.author, shelf: v.shelf, format: v.format, language: v.lang, isbn, publisher: v.publisher, year: v.year, coverUrl: cover, seriesName: v.series, seriesOrder: v.seriesNo, notes: v.notes, subjects: v.subjects }, `«${v.title}» aggiunto`);
       }
       if (isbn) forget(isbn); // the script took it out of ToReview too
       (opts.done || (() => openAdd()))();
@@ -1123,6 +1160,7 @@ function openEdit(b) {
     const patch = {};
     for (const [k, sk] of Object.entries(map)) if (String(v[k] ?? '') !== String(b[k] ?? '')) patch[sk] = v[k];
     if (v.shelf !== b.shelves.join(', ')) patch.library = v.shelf; // the script raises Copies to match
+    if (v.format !== (b.formats || []).join(', ')) patch.format = v.format;
     // Compared with the subjects on the list, so old free-text headings survive an unrelated edit.
     if (v.subjects !== subjectsOf(b).join(', ')) patch.subjects = v.subjects;
     if (!Object.keys(patch).length) return closeModal();
@@ -1307,8 +1345,8 @@ function openCovers() {
 }
 
 async function copyCsv() {
-  const rows = [['Titolo', 'Autore', 'Serie', 'N.', 'Editore', 'Anno', 'Lingua', 'ISBN', 'Scaffale', 'Copie', "Ce l'ha", 'Prestato a', 'Letto da', 'Argomenti']]
-    .concat(libList().map((b) => [b.title, b.author, b.series, b.seriesNo, b.publisher, b.year, langLabel(b.lang), b.isbn, b.shelves.join(', '), b.copies, b.heldBy, S.loanOf.get(b.id)?.borrowedBy || '', b.readBy.join(', '), subjectsOf(b).join(', ')]));
+  const rows = [['Titolo', 'Autore', 'Serie', 'N.', 'Editore', 'Anno', 'Lingua', 'ISBN', 'Scaffale', 'Copie', 'Digitale', "Ce l'ha", 'Prestato a', 'Letto da', 'Argomenti']]
+    .concat(libList().map((b) => [b.title, b.author, b.series, b.seriesNo, b.publisher, b.year, langLabel(b.lang), b.isbn, b.shelves.join(', '), digitalOnly(b) ? 0 : b.copies, (b.formats || []).join(', '), b.heldBy, S.loanOf.get(b.id)?.borrowedBy || '', b.readBy.join(', '), subjectsOf(b).join(', ')]));
   const csv = rows.map((r) => r.map((v) => (/[",\n;]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? ''))).join(',')).join('\n');
   try { await navigator.clipboard.writeText(csv); toast(`${plural(rows.length - 1, 'libro copiato', 'libri copiati')}: incollali in un foglio di calcolo`); } catch { toast('Copia non riuscita'); }
 }
