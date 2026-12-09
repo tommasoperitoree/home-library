@@ -78,7 +78,7 @@ Deploy → New deployment → type "Web app", "Execute as: Me", "Who has access:
 
 ### 3. Connect the phones
 
-The sheet's menu, 📚 Libreria, has: Link per collegare l'app, Cerca copertine e argomenti mancanti, Riordina gli argomenti, Rifai i menu a tendina, Unisci i doppioni, Sistema i titoli (Titolo. Sottotitolo), Migliora le copertine, Importa letture, Prepara il foglio per l'app.
+The sheet's menu, 📚 Libreria, has: Link per collegare l'app, Cerca copertine e argomenti mancanti, Rifai i menu a tendina, Unisci i doppioni, Importa letture. The one-time jobs (`prepareSheet`, `tidyTitles`, `upgradeCovers`, `cleanSubjects`) are no longer in the menu: run them from the Apps Script editor (select the function, ▶ Esegui) if ever needed.
 
 Reload the sheet and choose 📚 Libreria → **Link per collegare l'app**. Open that link on every phone and computer in the house: the app connects itself and remembers it. On a phone that is already connected the same link is in ⋯ → Collegamento. The link holds the key, so send it only to people who live here. If it ever leaks, run `rotateWriteToken` again and send the new link: devices with the old one become read-only.
 
@@ -92,7 +92,7 @@ Sources by ISBN, best first: **IBS / laFeltrinelli** (the largest Italian catalo
 
 For the books already in the sheet two things fill the gaps:
 
-- **The script**, every 10 minutes, walks the Books sheet and fills the cover column (and Subjects) for about 30 books at a time. When it has tried them all it waits a week before trying the misses again. 📚 Libreria → Cerca copertine e argomenti mancanti runs a batch right away. 📚 Libreria → **Migliora le copertine** makes one pass that also checks the covers already there: a dead link is searched again, a blurry one (under 300 px wide) is swapped for a sharper cover of the same ISBN; a sharp cover, or a blurry one on a book without ISBN, is left alone.
+- **The script**, every 10 minutes, walks the Books sheet and fills the cover column (and Subjects) for about 30 books at a time. When it has tried them all it waits a week before trying the misses again. 📚 Libreria → Cerca copertine e argomenti mancanti runs a batch right away. `upgradeCovers` (run from the editor; it was a one-time menu item) makes one pass that also checks the covers already there: a dead link is searched again, a blurry one (under 300 px wide) is swapped for a sharper cover of the same ISBN; a sharp cover, or a blurry one on a book without ISBN, is left alone.
 - **The app**, a few seconds after it opens, searches from the browser for up to 60 books and saves what it finds. ⋯ → Copertine shows how many are missing and searches more at once.
 
 If a wrong cover slips through, open the book → Cambia copertina, pick another or choose "Disegnata". You can also paste any image link into the cover column. It may be called **Cover URL** or **Cover** (also "Cover image" or "Copertina"): the script and the nightly copy accept all of them.
@@ -103,11 +103,11 @@ About 170 books have no cover anywhere online: songbooks, parish and association
 
 Every book can have up to three subjects from a fixed list of 25: Narrativa, Poesia, Teatro, Letteratura, Ragazzi, Fumetti, Bibbia, Spiritualità, Religione, Filosofia, Psicologia, Società e politica, Educazione e famiglia, Lingue, Scienze, Medicina e salute, Cucina, Tecnica, Arte, Musica e spettacolo, Sport e giochi, Storia, Geografia e viaggi, Biografie, Opere generali.
 
-The list follows the **Dewey Decimal Classification**, the scheme Italian libraries use, cut down to what makes sense on a family's shelves: SBN (the national catalogue) gives each book it has classified a Dewey number, and `853.92 NARRATIVA ITALIANA` becomes Narrativa, `248.4` Spiritualità, `940.54…092` Storia and Biografie. Books SBN hasn't classified get theirs from words in their subject headings or in Open Library's subjects and Google Books' categories ("libri per ragazzi", "Juvenile Fiction"). The rest are tagged by hand: open the book → Argomenti → Aggiungi, or Libreria → Argomento → Da classificare to see them all. 📚 Libreria → Riordina gli argomenti replaces any free text in the Subjects column (old catalogue headings, an author's name) with subjects from the list, or clears it when nothing matches; the backfill then classifies the cleared books that have an ISBN. The list lives in `apps-script/subjects.gs` and `js/family.js` (keep them the same).
+The list follows the **Dewey Decimal Classification**, the scheme Italian libraries use, cut down to what makes sense on a family's shelves: SBN (the national catalogue) gives each book it has classified a Dewey number, and `853.92 NARRATIVA ITALIANA` becomes Narrativa, `248.4` Spiritualità, `940.54…092` Storia and Biografie. Books SBN hasn't classified get theirs from words in their subject headings or in Open Library's subjects and Google Books' categories ("libri per ragazzi", "Juvenile Fiction"). The rest are tagged by hand: open the book → Argomenti → Aggiungi, or Libreria → Argomento → Da classificare to see them all. `cleanSubjects` (run from the editor) replaces any free text in the Subjects column (old catalogue headings, an author's name) with subjects from the list, or clears it when nothing matches; the backfill then classifies the cleared books that have an ISBN. The list lives in `apps-script/subjects.gs` and `js/family.js` (keep them the same).
 
 ## The sheet
 
-`prepareSheet` (📚 Libreria → Prepara il foglio per l'app) makes the spreadsheet a plain database, once:
+`prepareSheet` (run once from the editor) makes the spreadsheet a plain database, once:
 
 - **Books** gets a **BookID** column (`B0001`…): every book's permanent code, which loans and reads point at. Status, Active Loans and ReadBy go; "Scanned time" becomes **Added**.
 - **ReadLog** (new): one row per person per book, `BookID | Reader | Finished`. The names that were in ReadBy move here, without a date.
@@ -120,7 +120,7 @@ The sheet can still be edited by hand. Columns are found by their header, so the
 - **BookID** is given by the app and the scripts; a row typed by hand gets one within a minute. Never change or reuse one.
 - **One row per book** (per edition: a different ISBN is a different book). **Library** lists every shelf it's on, comma-separated (`Cubotti - mansarda, Libreria - scala`); **Copies** is the total, and is never fewer than the shelves: adding a shelf, in the app or by hand in the sheet, raises it. Extra copies are on one of the shelves, no matter which. Lending or taking a book never changes Library; moving a copy, putting it back on another shelf or taking a copy away does. Shelf names and their short labels live in `js/family.js`.
 - **Duplicates** from before (a copy on another shelf used to be its own row, and some books were typed in twice): 📚 Libreria → **Unisci i doppioni** lists what it would do, then merges rows with the same ISBN (or no ISBN and the same title and author) into one, with their shelves and copies added up; loans and reads follow to the BookID that stays. Rows that only look alike (different titles under one ISBN, a row with no shelf, two people holding them) are listed for you to check by hand and left alone.
-- **Titles** are "Titolo. Sottotitolo". New books and edits are written that way; 📚 Libreria → **Sistema i titoli** rewrites the old "Titolo : sottotitolo" ones, and loans follow.
+- **Titles** are "Titolo. Sottotitolo". New books and edits are written that way; `tidyTitles` (run once from the editor) rewrote the old "Titolo : sottotitolo" ones, and loans follow.
 - **Held By** is who has the book in hand at home; **Loans** is for books that left the house. A loan is open while **Date Returned** is empty.
 - **Subjects** holds up to three names from the list, separated by commas.
 - **ToReview** only holds scanned ISBNs no catalogue knows. The app shows them at the top of Libreria ("N libri da completare"): tap one, type title and author, and it moves to Books (or "togli dalla lista" for a wrong scan). In the sheet, filling in the title and setting ReviewStatus to "Pronto" does the same on the next run.
