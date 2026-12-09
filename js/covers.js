@@ -5,8 +5,9 @@
 // Finding covers on the web happens in the browser (fast, parallel, and it
 // doesn't spend the script's URL-fetch quota): IBS/laFeltrinelli (which has
 // almost every Italian ISBN), Open Library, Google Books, Amazon and
-// Libraccio by ISBN, then Google Books and Open Library searches by title and
-// author for books without one. Same sources as apps-script/covers.gs. A cover found for a book without one is
+// Libraccio by ISBN, then Google Books, Open Library and Apple Books searches
+// by title and author for books without one. A sharp cover (300 px wide or
+// more) beats a thumbnail. Same sources as apps-script/covers.gs. A cover found for a book without one is
 // saved to the sheet (setCover), so every phone gets it; the Apps Script
 // backfill (apps-script/covers.gs) does the same job from the server side.
 
@@ -44,6 +45,17 @@ export const onDeadCover = (fn) => { onDead = fn; };
 
 window.__cov = {
   load(img) {
+    // A placeholder that loads fine (Google's grey book, a pixel) is no
+    // cover: show the drawn one, and look for a real one. A square picture
+    // book is fine.
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (w < 70 || h < 110 || (w === 128 && (h === 170 || h === 184))) {
+      const src = img.getAttribute('src');
+      img.parentNode?.style.removeProperty('--r');
+      img.remove();
+      if (!checked.has(src)) { checked.add(src); onDead?.(src); }
+      return;
+    }
     const r = fitRatio(img.naturalWidth / img.naturalHeight);
     if (!r) return;
     img.parentNode.style.setProperty('--r', r.toFixed(3));
@@ -112,9 +124,12 @@ function probe(url, ms = 8000) {
   });
 }
 // A real cover is book-shaped. That rules out the shops' square "Copertina
-// in arrivo", Amazon's 1×1 gif and Google's "image not available" (128×170
-// exactly, the one placeholder that is portrait).
-const looksLikeCover = (r) => r && r.w >= 70 && r.h >= 110 && r.h > r.w * 1.15 && !(r.w === 128 && r.h === 170);
+// in arrivo" and Amazon's 1×1 gif. Google has two portrait placeholders:
+// "image not available" (128×170) and a grey blank book (128×184), which
+// it serves for many ISBNs it has no cover for.
+function looksLikeCover(r) {
+  return !!r && r.w >= 70 && r.h >= 110 && r.h > r.w * 1.15 && !(r.w === 128 && (r.h === 170 || r.h === 184));
+}
 
 async function getJSON(url, ms = 9000) {
   const ctl = new AbortController();
@@ -157,16 +172,27 @@ async function byIsbn(isbn) {
     `https://www.libraccio.it/images/${isbn}_0_0_0_0.jpg`,
   ].filter(Boolean);
   const sizes = await Promise.all(urls.map((u) => probe(u)));
-  return urls.filter((_, i) => looksLikeCover(sizes[i]));
+  return bestFirst(urls, sizes);
+}
+
+// Real covers, the first sharp one (300 px wide or more, in source order)
+// first, then the rest from the largest: a 128 px thumbnail is a last resort.
+const SHARP = 300;
+function bestFirst(urls, sizes) {
+  const ok = urls.map((u, i) => ({ u, s: sizes[i] })).filter((x) => looksLikeCover(x.s));
+  const sharp = ok.filter((x) => x.s.w >= SHARP);
+  const soft = ok.filter((x) => x.s.w < SHARP).sort((a, b) => b.s.w - a.s.w);
+  return [...sharp, ...soft].map((x) => x.u);
 }
 
 async function bySearch(b, strict) {
   const q = (s) => encodeURIComponent(String(s).replace(/["']/g, ' ').trim());
   const title = String(b.title).split(/[.:;(]/)[0];
   const gq = `intitle:${q(title)}${b.author ? '+inauthor:' + q(String(b.author).split(/[,;]/)[0]) : ''}`;
-  const [g, o] = await Promise.all([
+  const [g, o, a] = await Promise.all([
     getJSON(`https://www.googleapis.com/books/v1/volumes?q=${gq}&maxResults=10&printType=books&fields=items(volumeInfo(title,authors,imageLinks))`),
     getJSON(`https://openlibrary.org/search.json?title=${q(title)}${b.author ? '&author=' + q(String(b.author).split(/[,;]/)[0]) : ''}&limit=10&fields=title,author_name,cover_i`),
+    getJSON(`https://itunes.apple.com/search?term=${q(title + ' ' + String(b.author || '').split(/[,;]/)[0])}&country=it&entity=ebook&limit=10`),
   ]);
   const out = [];
   for (const it of g?.items || []) {
@@ -177,10 +203,14 @@ async function bySearch(b, strict) {
   for (const d of o?.docs || []) {
     if (d.cover_i && (!strict || sameBook(b, d.title, d.author_name))) out.push(`https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`);
   }
+  // Apple Books: the ebook's cover, usually the same as the paper edition's.
+  for (const r of a?.results || []) {
+    if (r.artworkUrl100 && (!strict || sameBook(b, r.trackName, [r.artistName]))) out.push(r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/600x600bb.'));
+  }
   if (!strict) return out;
   // Searches can point at images that turn out to be placeholders.
-  for (const u of out) if (looksLikeCover(await probe(u))) return [u];
-  return [];
+  const sizes = await Promise.all(out.map((u) => probe(u)));
+  return bestFirst(out, sizes).slice(0, 1);
 }
 
 /** First good cover for a book, or ''. */
