@@ -10,7 +10,8 @@ const ROOT = path.join(__dirname, '..');
 const raw = sheetFromBundledData();
 const revive = (v) => (v && typeof v === 'object' && v.__date ? new Date(v.__date) : v);
 
-// The real sheet's columns, filled from the compact JSON the nightly sync commits.
+// The sheet as it is before prepareSheet (formula columns, ReadBy, "Scanned
+// time", no BookID), filled from the compact JSON the nightly sync commits.
 function sheetFromBundledData() {
   const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/books.json'), 'utf8'));
   const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/loans.json'), 'utf8'));
@@ -29,39 +30,55 @@ function sheetFromBundledData() {
 
 function makeSheet(name, rows) {
   let data = rows.map((r) => r.map(revive));
-  const width = () => Math.max(...data.map((r) => r.length), 1);
-  const pad = (r) => { while (r.length < width()) r.push(''); return r; };
-  const formulas = {};
+  let cols = Math.max(...data.map((r) => r.length), 1);
+  const width = () => cols;
+  const pad = (r) => { cols = Math.max(cols, r.length); while (r.length < cols) r.push(''); return r; };
+  const rowAt = (n) => { while (data.length < n) data.push([]); return pad(data[n - 1]); };
+  const fmt = { setBackground() { return fmt; }, setFontColor() { return fmt; }, setFontWeight() { return fmt; }, clearDataValidations() { return fmt; } };
   const sheet = {
     name,
+    getName: () => name,
     getDataRange: () => ({ getValues: () => data.map((r) => pad(r.slice())) }),
     getLastRow: () => data.length,
     getLastColumn: () => width(),
     getMaxRows: () => 1000,
-    appendRow: (row) => { data.push(row.slice()); },
+    getMaxColumns: () => width(),
+    appendRow: (row) => { data.push(pad(row.slice())); },
     deleteRow: (n) => { data.splice(n - 1, 1); },
+    insertColumnBefore: (c) => { cols = width() + 1; data.forEach((r) => { pad(r); r.splice(c - 1, 0, ''); }); },
+    insertColumnAfter: (c) => { cols = width() + 1; data.forEach((r) => { pad(r); r.splice(c, 0, ''); }); },
+    deleteColumn: (c) => { cols = width() - 1; data.forEach((r) => { pad(r); r.splice(c - 1, 1); }); },
+    setConditionalFormatRules() {}, showColumns() {}, getBandings: () => [], setTabColor() {}, setFrozenRows() {},
     getRange: (row, col, nr = 1, nc = 1) => ({
+      ...fmt,
       getValue: () => (data[row - 1] || [])[col - 1] ?? '',
       getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (data[row - 1 + i] || [])[col - 1 + j] ?? '')),
-      setValue: (v) => { while (data.length < row) data.push([]); pad(data[row - 1]); data[row - 1][col - 1] = v; },
-      setValues: (vs) => vs.forEach((r, i) => r.forEach((v, j) => { pad(data[row - 1 + i]); data[row - 1 + i][col - 1 + j] = v; })),
-      setFormula: (f) => { formulas[`${row},${col}`] = f; pad(data[row - 1]); data[row - 1][col - 1] = '=f'; },
-      setFormulas: (fs) => fs.forEach((r, i) => { formulas[`${row + i},${col}`] = r[0]; }),
+      setValue: (v) => { rowAt(row)[col - 1] = v; },
+      setValues: (vs) => vs.forEach((r, i) => r.forEach((v, j) => { rowAt(row + i)[col - 1 + j] = v; })),
       setDataValidation: () => {},
     }),
     _data: () => data,
-    _formulas: formulas,
   };
   return sheet;
 }
 
 function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
-  const sheets = { Books: makeSheet('Books', raw.Books), Loans: makeSheet('Loans', raw.Loans), ToReview: makeSheet('ToReview', raw.ToReview) };
+  const sheets = {
+    Books: makeSheet('Books', raw.Books), Loans: makeSheet('Loans', raw.Loans), ToReview: makeSheet('ToReview', raw.ToReview),
+    Stats: makeSheet('Stats', [['x']]), Authors: makeSheet('Authors', [['Name']]), Wishlist: makeSheet('Wishlist', [['Title']]),
+  };
+  const spreadsheet = {
+    getSheetByName: (n) => sheets[n] || null,
+    insertSheet: (n) => { sheets[n] = makeSheet(n, [[]]); sheets[n].getParent = () => spreadsheet; return sheets[n]; },
+    deleteSheet: (sh) => { delete sheets[sh.getName()]; },
+  };
+  Object.values(sheets).forEach((sh) => { sh.getParent = () => spreadsheet; });
   const props = { WRITE_TOKEN: 'tok', WEBAPP_SECRET: 'sec' };
   const lock = { waitLock() {}, tryLock: () => true, releaseLock() {} };
   const resp = (r) => ({
     getResponseCode: () => r.code,
     getContentText: () => (typeof r.body === 'string' ? r.body : JSON.stringify(r.body)),
+    getContent: () => r.bytes || [],
     getHeaders: () => r.headers || {},
     getAllHeaders: () => r.headers || {},
     getBlob: () => ({ getBytes: () => [1, 2, 3] }),
@@ -70,7 +87,7 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   const ctx = {
     console,
     SpreadsheetApp: {
-      openById: () => ({ getSheetByName: (n) => sheets[n] || null }),
+      openById: () => spreadsheet,
       getUi: () => { throw new Error('no ui'); },
       getActive: () => ({ toast() {} }),
       newDataValidation: () => ({ requireValueInList() { return this; }, setAllowInvalid() { return this; }, build: () => ({}) }),
@@ -95,12 +112,13 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   };
   vm.createContext(ctx);
   const dir = path.join(ROOT, 'apps-script') + '/';
-  const src = ['api.gs', 'covers.gs', 'enrich.gs', 'EnrichISBNBooks_v2.gs'].map((f) => fs.readFileSync(dir + f, 'utf8')).join('\n');
+  const src = ['api.gs', 'covers.gs', 'enrich.gs', 'subjects.gs', 'sheet.gs'].map((f) => fs.readFileSync(dir + f, 'utf8')).join('\n');
   // Top-level const/let are not globals in a vm script, so expose what the tests need.
-  vm.runInContext(src + '\n;this.__x = { ACTIONS, connectLink_, backfillCovers };', ctx);
+  vm.runInContext(src + '\n;this.__x = { ACTIONS, SUBJECTS, connectLink_ };', ctx);
   const post = (body) => JSON.parse(ctx.doPost({ parameter: {}, postData: { contents: JSON.stringify(body) } }).s);
   const get = (parameter) => JSON.parse(ctx.doGet({ parameter }).s);
-  return { ctx, sheets, props, post, get, fetched };
+  const prepare = () => ctx.prepareSheet_(spreadsheet);
+  return { ctx, sheets, props, post, get, fetched, prepare };
 }
 
 module.exports = { makeRuntime, assert };

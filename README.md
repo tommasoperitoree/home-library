@@ -10,15 +10,15 @@ The family's books, on the phone, like Apple Books: every book with its cover, w
 
 ## What it does
 
-**Libreria** shows the whole catalogue as a grid of covers or as a list. Search by title, author, series, ISBN or shelf; filter by shelf, language, and whether a book is at home or out of place; sort by title, author, date added or shelf, with an A–Z index along the edge.
+**Libreria** shows the whole catalogue as a grid of covers or as a list. Search by title, author, series, ISBN or shelf; filter by shelf, language, subject, and whether a book is at home or out of place; sort by title, author, date added or shelf, with an A–Z index along the edge.
 
-**Every book has a page**, opened with the cover flying out of the grid. It says where the book lives and who has it, and from there you can take it, put it back (the app suggests its shelf), lend it with a return date, mark it read, move it to another shelf, count copies, add a copy on another shelf, change the cover, edit its details or remove it. Below are the other volumes of its series and other books by the same author.
+**Every book has a page**, opened with the cover flying out of the grid. It says where the book lives and who has it, and from there you can take it, put it back (the app suggests its shelf), lend it with a return date, mark it read on the day you finished it, move it to another shelf, count copies, add a copy on another shelf, tag its subjects, change the cover, edit its details or remove it. Below are the other volumes of its series and other books by the same author.
 
-**Io** is your own shelf: the books in your hands, those you lent, those you read, the latest arrivals in the house and the series we own. **Prestiti** lists every book that is out of the house, overdue ones first. **Famiglia** shows what each of us has, lent and read, plus totals and the books on each shelf.
+**I miei libri** (the Io tab) is your own shelf: the books in your hands, those you lent, those you read this year and before, the latest arrivals in the house and the series we own. Tap your face next to the title to switch person. **Prestiti** lists every book that is out of the house, overdue ones first. **Famiglia** shows what each of us has, lent and read, plus totals and the books on each shelf.
 
-**Adding books** takes a few seconds. Pick the shelf, then hold barcodes up to the camera one after another, or photograph the back cover, type the ISBN, or read it out loud. Title, author, publisher, year and language come from SBN (the Italian union catalogue), Open Library or Google Books, and the cover from the web. A book without an ISBN is typed in by hand, and the app still finds its cover by title and author. Scanning a book we already have shows every shelf it's on, with a counter for copies.
+**Adding books** takes a few seconds. Pick the shelf, then hold barcodes up to the camera one after another, or photograph the back cover, type the ISBN, or read it out loud. Title, author, publisher, year and language come from SBN (the Italian union catalogue), Open Library or Google Books, and the cover from the web. A book without an ISBN is typed in by hand, and the app still finds its cover by title and author. Scanning a book we already have shows every shelf it's on, with a counter for copies. An ISBN no catalogue knows waits at the top of Libreria, under "libri da completare", for someone to type in its title and author.
 
-**Covers** for the books already in the sheet are filled in automatically (see [Covers](#covers)). A book with no cover anywhere gets a cloth-bound one drawn from its title and author.
+**Covers and subjects** for the books already in the sheet are filled in automatically (see [Covers](#covers) and [Subjects](#subjects)). A book with no cover anywhere gets a cloth-bound one drawn from its title and author.
 
 It works offline from the last copy it downloaded, follows light and dark mode, and installs like an app with its own icon.
 
@@ -32,7 +32,7 @@ Google Sheet ──► Apps Script web app (apps-script/) ──► the app (ind
      └── GitHub Action, every night ──► data/books.json ──► offline fallback
 ```
 
-The sheet is the database: tabs **Books**, **Loans** and **ToReview**, plus the summary tabs the sheet's own menu keeps up to date. An Apps Script bound to the sheet answers the app: it reads the catalogue, writes changes, looks ISBNs up in the catalogues and finds covers. It also keeps serving the family's iOS Shortcut for scanning.
+The sheet is only the app's database: tabs **Books**, **Loans**, **ReadLog** and **ToReview**, no formulas, colours or summary tabs (the app shows all of that). An Apps Script bound to the sheet answers the app: it reads the catalogue, writes changes, looks ISBNs up in the catalogues and finds covers and subjects. It also keeps serving the family's iOS Shortcut for scanning.
 
 Anyone with the app can read the catalogue. Writing needs a key (`WRITE_TOKEN`), which never appears in this public repository: each phone receives it once through a connection link (see step 3) and keeps it.
 
@@ -43,7 +43,7 @@ js/app.js                state and every screen
 js/api.js                talking to the sheet, offline copy, demo mode
 js/covers.js             drawn covers, and finding real ones on the web
 js/scanner.js            barcodes from the camera or a photo
-js/family.js             who lives here, the shelves, the languages
+js/family.js             who lives here, the shelves, the languages, the subjects
 js/ui.js                 helpers: menus, sheets, toasts, icons
 sw.js, manifest.json     offline start and installation
 icons/                   app icon and the family's faces
@@ -59,15 +59,16 @@ Done once, on a computer. The labels are those of Google's English interface; th
 
 ### 1. The script
 
-Open the sheet → Extensions → Apps Script. The project needs one script file for each `.gs` file in [`apps-script/`](apps-script): `api.gs`, `covers.gs`, `enrich.gs`, `HomeLibrary_v2.gs`, `EnrichISBNBooks_v2.gs`, `Code_v2.gs`. Create any that are missing (+ → Script, same name) and paste the contents of each, replacing what's there. (`one_off_series_mapping.gs` is a one-off already applied; it isn't needed.)
+Open the sheet → Extensions → Apps Script. The project needs one script file for each `.gs` file in [`apps-script/`](apps-script): `api.gs`, `covers.gs`, `subjects.gs`, `enrich.gs`, `sheet.gs`. Create any that are missing (+ → Script, same name) and paste the contents of each, replacing what's there. **Delete every other file** (⋮ next to its name → Delete): older versions had `HomeLibrary_v2.gs`, `EnrichISBNBooks_v2.gs`, `Code_v2.gs` and `one_off_series_mapping.gs`, and two files defining `onOpen` or `onEdit` would clash.
 
 Then, from the function picker in the toolbar, run once:
 
-- `rotateWriteToken`: creates the write key (`WRITE_TOKEN`). Google asks for authorisation the first time: "Advanced" → "Go to … (unsafe)" → "Allow"; the warning only means the script is ours and hasn't been reviewed by Google.
-- `installEnrichmentTrigger`: every minute, books added with just an ISBN get their title, author and the rest.
-- `installCoverBackfill`: every hour, about 40 books without a cover get one (see [Covers](#covers)).
+- `rotateWriteToken`: creates the write key (`WRITE_TOKEN`). Google asks for authorisation the first time: "Advanced" → "Go to … (unsafe)" → "Allow"; the warning only means the script is ours and hasn't been reviewed by Google. (Skip it if the phones are already connected: it would disconnect them.)
+- `prepareSheet`: turns the sheet into the app's database (see [The sheet](#the-sheet)). Safe to run again; undo with File → Version history.
+- `installEnrichmentTrigger`: every minute, books added with just an ISBN get their title, author and the rest, and rows typed by hand get a BookID.
+- `installBackfill`: every 10 minutes, about 30 books without a cover or subjects get them (see [Covers](#covers)). It replaces the hourly `backfillCovers` trigger of the previous version, which it removes.
 
-Optional, in Project Settings → Script Properties: `GOOGLE_BOOKS_API_KEY` (a Books API key from the Google Cloud Console: Google Books often refuses anonymous requests from Apps Script), and `WEBAPP_SECRET`, the value the iOS Shortcut sends.
+Optional, in Project Settings → Script Properties: `GOOGLE_BOOKS_API_KEY` (a free Books API key from the Google Cloud Console: Google Books refuses anonymous requests from Apps Script, and it's one of the sources for covers and subjects), and `WEBAPP_SECRET`, the value the iOS Shortcut sends.
 
 ### 2. Publish it as a web app
 
@@ -83,30 +84,48 @@ To install the app: on an iPhone, open it in Safari → Share → Add to Home Sc
 
 ## Covers
 
-Every way a book arrives looks for its cover: the app's scanner and ISBN search (in the script), the enrichment trigger, the iOS Shortcut, and the app itself, which searches from the browser when you add a book by hand. For books that are already in the sheet two things fill the gaps, and they meet in the middle:
+Every way a book arrives looks for its cover straight away: the app's scanner and ISBN search, the manual form (from the browser, before saving), the enrichment trigger and the iOS Shortcut. A new book shows up with its cover, no waiting.
 
-- **The script**, every hour, walks the Books sheet and fills **Cover URL** for about 40 books at a time. When it has tried them all it waits a week before trying the misses again. 📚 Libreria → Cerca copertine mancanti runs a batch right away.
-- **The app**, a few seconds after it opens, looks for covers of up to 60 books (Open Library, Google Books and Amazon by ISBN, Google Books and Open Library by title and author) and saves what it finds in the sheet. ⋯ → Copertine shows how many are missing and searches more at once.
+Sources by ISBN, best first: **IBS / laFeltrinelli** (the largest Italian catalogue, which has almost every Italian ISBN), Open Library, Google Books, Amazon and Libraccio. Without an ISBN, or with no hit: Google Books and Open Library searched by title and author, accepting a result only when title and author match. Every image is measured: a cover is book-shaped, which throws out the shops' square "Copertina in arrivo", Amazon's 1×1 pixel and Google's 128×170 "image not available".
 
-A search by title only accepts a result whose title and author match, so a wrong cover is unlikely; if one slips through, open the book → Cambia copertina, pick another or choose "Disegnata". You can also paste any image link into the **Cover URL** column by hand.
+For the books already in the sheet two things fill the gaps:
 
-## The sheet, by hand
+- **The script**, every 10 minutes, walks the Books sheet and fills **Cover URL** (and Subjects) for about 30 books at a time. When it has tried them all it waits a week before trying the misses again. 📚 Libreria → Cerca copertine e argomenti mancanti runs a batch right away.
+- **The app**, a few seconds after it opens, searches from the browser for up to 60 books and saves what it finds. ⋯ → Copertine shows how many are missing and searches more at once.
 
-The sheet can be edited freely. Books columns are found by their header, so they can be moved. Things worth knowing:
+If a wrong cover slips through, open the book → Cambia copertina, pick another or choose "Disegnata". You can also paste any image link into the **Cover URL** column.
 
+## Subjects
+
+Every book can have up to three subjects from a fixed list of 25: Narrativa, Poesia, Teatro, Letteratura, Ragazzi, Fumetti, Bibbia, Spiritualità, Religione, Filosofia, Psicologia, Società e politica, Educazione e famiglia, Lingue, Scienze, Medicina e salute, Cucina, Tecnica, Arte, Musica e spettacolo, Sport e giochi, Storia, Geografia e viaggi, Biografie, Opere generali.
+
+The list follows the **Dewey Decimal Classification**, the scheme Italian libraries use, cut down to what makes sense on a family's shelves: SBN (the national catalogue) gives each book it has classified a Dewey number, and `853.92 NARRATIVA ITALIANA` becomes Narrativa, `248.4` Spiritualità, `940.54…092` Storia and Biografie. Books SBN hasn't classified get theirs from words in their subject headings or in Open Library's subjects and Google Books' categories ("libri per ragazzi", "Juvenile Fiction"). The rest are tagged by hand: open the book → Argomenti → Aggiungi, or Libreria → Argomento → Da classificare to see them all. The list lives in `apps-script/subjects.gs` and `js/family.js` (keep them the same).
+
+## The sheet
+
+`prepareSheet` (📚 Libreria → Prepara il foglio per l'app) makes the spreadsheet a plain database, once:
+
+- **Books** gets a **BookID** column (`B0001`…): every book's permanent code, which loans and reads point at. Status, Active Loans and ReadBy go; "Scanned time" becomes **Added**.
+- **ReadLog** (new): one row per person per book, `BookID | Reader | Finished`. The names that were in ReadBy move here, without a date.
+- **Loans** gets a BookID column, filled in by title.
+- Colours, highlighting, dropdowns, hidden columns and banding go. The summary tabs (Authors, Libraries, Series Tracker, Stats, FamilyMembers, Books_BACKUP) are deleted, and Wishlist too if it's empty.
+
+The sheet can still be edited by hand. Columns are found by their header, so they can be moved. Things worth knowing:
+
+- **BookID** is given by the app and the scripts; a row typed by hand gets one within a minute. Never change or reuse one.
 - **Library** is a book's home shelf. Lending or taking a book never changes it; only moving it or putting it back on another shelf does. Shelf names and their short labels live in `js/family.js`.
-- **Copies**: copies on the same shelf are one row with Copies > 1; a copy on another shelf is its own row.
+- **Copies**: copies on the same shelf are one row with Copies > 1; a copy on another shelf is its own row, with its own BookID.
 - **Held By** is who has the book in hand at home; **Loans** is for books that left the house. A loan is open while **Date Returned** is empty.
-- **ReadBy** holds names separated by commas, in family order.
-- **ToReview** only holds scanned ISBNs no catalogue knows. Fill in the title and set ReviewStatus to "Pronto": the next run moves it to Books.
+- **Subjects** holds up to three names from the list, separated by commas.
+- **ToReview** only holds scanned ISBNs no catalogue knows. The app shows them at the top of Libreria ("N libri da completare"): tap one, type title and author, and it moves to Books (or "togli dalla lista" for a wrong scan). In the sheet, filling in the title and setting ReviewStatus to "Pronto" does the same on the next run.
 
 ## The iOS Shortcut
 
-The family's Shortcut (scan → POST with `secret`) keeps working unchanged: requests carrying `secret` go to the same route as before (`_routeShortcut` in `api.gs`), and found books now get a cover too.
+The family's Shortcut (scan → POST with `secret`) keeps working unchanged: requests carrying `secret` go to `_routeShortcut` in `api.gs`, which now runs the same lookup as the app's scanner, so found books arrive with their cover and subjects. It still answers `{ ok, message }`; a book already on that shelf counts one more copy.
 
 ## Nightly copy
 
-`.github/workflows/sync.yml` runs `scripts/sync.py` every night: it downloads the sheet with a service account and commits `data/books.json` and `data/loans.json`, in the same format the script serves. The app uses them only when it has never reached the sheet on that device. To set it up: create a Google Cloud service account with Drive read access, share the sheet with its email (Viewer), and save its JSON key as the repository secret `GOOGLE_SERVICE_ACCOUNT_JSON`. To run it by hand: `python3 scripts/sync.py`, or `python3 scripts/sync.py --xlsx export.xlsx` on a file you exported yourself.
+`.github/workflows/sync.yml` runs `scripts/sync.py` every night: it downloads the sheet with a service account and commits `data/books.json` and `data/loans.json` (with BookIDs and reading dates from ReadLog), in the same format the script serves. The app uses them only when it has never reached the sheet on that device. To set it up: create a Google Cloud service account with Drive read access, share the sheet with its email (Viewer), and save its JSON key as the repository secret `GOOGLE_SERVICE_ACCOUNT_JSON`. To run it by hand: `python3 scripts/sync.py`, or `python3 scripts/sync.py --xlsx export.xlsx` on a file you exported yourself.
 
 ## Updating
 
