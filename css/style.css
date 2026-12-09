@@ -446,6 +446,12 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .nows.many { grid-auto-flow: column; grid-auto-columns: min(86%, 460px); overflow-x: auto; margin: 0 -20px 26px; padding: 0 20px 4px; scroll-snap-type: x mandatory; scroll-padding-inline: 20px; scrollbar-width: none; }
 .nows.many::-webkit-scrollbar { display: none; }
 .nows.many .now { scroll-snap-align: start; }
+/* several side by side: a smaller cover so the title and both buttons keep their room */
+.nows.many .now { gap: 14px; padding: 16px; }
+.nows.many .now-cover { width: clamp(80px, 22vw, 116px); }
+.nows.many .now-t b { font-size: 19px; }
+.nows.many .now-a { flex-wrap: nowrap; }
+.nows.many .now-a .bt.sm { padding: 0 14px; }
 .now { position: relative; display: flex; gap: 18px; align-items: stretch; padding: 18px; border-radius: 24px; overflow: hidden; isolation: isolate; max-width: 620px;
   background: linear-gradient(135deg, var(--tint-soft), transparent 70%), var(--bg2); }
 #s-now > .now { margin: 0 0 26px; }
@@ -453,7 +459,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .now-cover { flex: none; width: clamp(96px, 28vw, 128px); padding: 0; border: 0; background: none; cursor: pointer; }
 .now-cover .cbox { width: 100%; }
 .now-b { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.now-k { margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tint); }
+.now-k { margin: 0 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tint); }
 .now.next .now-k { color: var(--label2); }
 .now-t { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--label); }
 .now-t b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font: 700 21px/1.2 var(--serif); }
@@ -490,6 +496,17 @@ h3.yr small { font: 400 13px var(--sys); color: var(--label2); }
 .rstate button:active { transform: scale(.97); }
 .rnote { margin: -8px 4px 18px; }
 .linkbtn { padding: 0; border: 0; background: none; color: var(--tint); font: inherit; cursor: pointer; }
+/* side by side from tablet width up: what you're reading, and your year */
+@media (min-width: 900px) {
+  .io-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 16px; align-items: stretch; margin: 0 0 30px; max-width: 1080px; }
+  .io-top > * { margin: 0; min-width: 0; }
+  .io-top #s-now { display: flex; }
+  .io-top #s-now > .now, .io-top .nows { flex: 1; margin: 0; max-width: none; }
+  .io-top .nows.many { margin: 0; padding: 0; grid-auto-columns: 88%; scroll-padding-inline: 0; }
+  .io-top .nows .now { max-width: none; height: 100%; box-sizing: border-box; }
+  .io-top .year { max-width: none; grid-template-rows: 1fr auto; align-content: stretch; }
+  .io-top .year .bars { align-self: end; }
+}
 @media (max-width: 420px) { .year { grid-template-columns: 1fr; } .year-n { grid-row: auto; display: flex; align-items: baseline; gap: 10px; } .year-n span { max-width: none; } }
 
 @media (prefers-contrast: more) {

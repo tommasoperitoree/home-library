@@ -445,13 +445,14 @@ const sinceLabel = (iso) => {
 // The book you're reading now: big cover, how long, where it is, and the two
 // things you do with it.
 function nowCardHTML(b) {
-  const where = whereIs(b);
+  const since = startedOn(b, S.me) ? sinceLabel(startedOn(b, S.me)) : '';
+  const meta = [since && since[0].toUpperCase() + since.slice(1), whereIs(b)].filter(Boolean).join(' · ');
   return `<article class="now">
     <button type="button" class="now-cover" data-open="${esc(b.id)}" aria-label="Apri ${esc(b.title)}"><span class="cbox">${coverHTML(b)}</span></button>
     <div class="now-b">
-      <p class="now-k">Stai leggendo${startedOn(b, S.me) ? ' · ' + esc(sinceLabel(startedOn(b, S.me))) : ''}</p>
+      <p class="now-k">Stai leggendo</p>
       <button type="button" class="now-t" data-open="${esc(b.id)}"><b>${esc(b.title)}</b><span>${esc(b.author || '')}</span></button>
-      ${where ? `<p class="now-w">${esc(where)}</p>` : ''}
+      ${meta ? `<p class="now-w">${esc(meta)}</p>` : ''}
       <div class="now-a"><button type="button" class="bt fill sm" data-done="${esc(b.id)}">Finito</button><button type="button" class="bt gray sm" data-stop="${esc(b.id)}">Smetto</button></div>
     </div>
   </article>`;
@@ -527,8 +528,8 @@ function renderIo() {
   const nothing = !held.length && !lent.length && !read.length && !next.length && !reading.length;
   v.innerHTML = `<div class="lt"><h1 class="large">I miei libri</h1><button type="button" class="ib me" id="meFace" aria-label="Sei ${esc(S.me)}: cambia persona">${face(S.me, 44)}</button></div>${notice()}
     ${pills ? `<div class="pills">${pills}</div>` : ''}
-    <section class="shelf-s" id="s-now">${reading.length ? `<div class="nows${reading.length > 1 ? ' many' : ''}">${reading.map(nowCardHTML).join('')}</div>` : next.length ? nextUpHTML(next[0]) : ''}</section>
-    ${read.length ? yearCardHTML(readYear, read.length) : ''}
+    ${reading.length || next.length || read.length ? `<div class="io-top">${reading.length || next.length ? `<section class="shelf-s" id="s-now">${reading.length ? `<div class="nows${reading.length > 1 ? ' many' : ''}">${reading.map(nowCardHTML).join('')}</div>` : nextUpHTML(next[0])}</section>` : ''}
+    ${read.length ? yearCardHTML(readYear, read.length) : ''}</div>` : ''}
     ${next.length ? `<section class="shelf-s" id="s-next"><div class="shelf-h"><h2>Da leggere</h2><span class="cnt">${next.length}</span></div><div class="strip">${next.map((b) => cellHTML(b, whereIs(b), true)).join('')}</div></section>` : ''}
     ${held.length ? `<section class="shelf-s" id="s-held"><div class="shelf-h"><h2>Con te</h2><span class="cnt">${held.length}</span></div><div class="strip">${held.map((b) => cellHTML(b, whereFrom(b), true)).join('')}</div></section>` : ''}
     ${lent.length ? `<section class="shelf-s" id="s-lent"><div class="shelf-h"><h2>Hai prestato</h2><span class="cnt">${lent.length}</span></div><div class="strip">${lentSorted.map((l) => cellHTML(bookOfLoan(l), `a ${l.borrowedBy}${lateBy(l) > 0 ? ' · in ritardo' : l.date ? ' · ' + sinceLabel(l.date) : ''}`)).join('')}</div></section>` : ''}
