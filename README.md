@@ -6,7 +6,7 @@ The family's books, on the phone, like Apple Books: every book with its cover, w
 
 **App:** https://tommasoperitoree.github.io/home-library/ · **Try it without touching the sheet:** https://tommasoperitoree.github.io/home-library/?demo
 
-![The library, a book's page and the loans on a phone](docs/phone.png)
+![The library, a book's page and I miei libri on a phone](docs/phone.png)
 
 ## What it does
 
@@ -22,7 +22,7 @@ The family's books, on the phone, like Apple Books: every book with its cover, w
 
 It works offline from the last copy it downloaded, follows light and dark mode, and installs like an app with its own icon.
 
-![The Io tab on a computer, in dark mode](docs/desktop.png)
+![I miei libri on a computer, in dark mode](docs/desktop.png)
 
 ## How it works
 
@@ -78,6 +78,8 @@ Deploy → New deployment → type "Web app", "Execute as: Me", "Who has access:
 
 ### 3. Connect the phones
 
+The sheet's menu, 📚 Libreria, has: Link per collegare l'app, Cerca copertine e argomenti mancanti, Riordina gli argomenti, Rifai i menu a tendina, Prepara il foglio per l'app.
+
 Reload the sheet and choose 📚 Libreria → **Link per collegare l'app**. Open that link on every phone and computer in the house: the app connects itself and remembers it. On a phone that is already connected the same link is in ⋯ → Collegamento. The link holds the key, so send it only to people who live here. If it ever leaks, run `rotateWriteToken` again and send the new link: devices with the old one become read-only.
 
 To install the app: on an iPhone, open it in Safari → Share → Add to Home Screen. On Android, open it in Chrome → ⋮ → Install app (long-press the icon for "Aggiungi libri" and "Cerca"). On first use the app asks who you are; tap your face.
@@ -90,16 +92,18 @@ Sources by ISBN, best first: **IBS / laFeltrinelli** (the largest Italian catalo
 
 For the books already in the sheet two things fill the gaps:
 
-- **The script**, every 10 minutes, walks the Books sheet and fills **Cover URL** (and Subjects) for about 30 books at a time. When it has tried them all it waits a week before trying the misses again. 📚 Libreria → Cerca copertine e argomenti mancanti runs a batch right away.
+- **The script**, every 10 minutes, walks the Books sheet and fills the cover column (and Subjects) for about 30 books at a time. When it has tried them all it waits a week before trying the misses again. 📚 Libreria → Cerca copertine e argomenti mancanti runs a batch right away.
 - **The app**, a few seconds after it opens, searches from the browser for up to 60 books and saves what it finds. ⋯ → Copertine shows how many are missing and searches more at once.
 
-If a wrong cover slips through, open the book → Cambia copertina, pick another or choose "Disegnata". You can also paste any image link into the **Cover URL** column.
+If a wrong cover slips through, open the book → Cambia copertina, pick another or choose "Disegnata". You can also paste any image link into the cover column. It may be called **Cover URL** or **Cover** (also "Cover image" or "Copertina"): the script and the nightly copy accept all of them.
+
+About 170 books have no cover anywhere online: songbooks, parish and association booklets, magazines, self-published books. They keep their drawn cover until someone adds one by hand (Cambia copertina → Link, or a photo uploaded somewhere public).
 
 ## Subjects
 
 Every book can have up to three subjects from a fixed list of 25: Narrativa, Poesia, Teatro, Letteratura, Ragazzi, Fumetti, Bibbia, Spiritualità, Religione, Filosofia, Psicologia, Società e politica, Educazione e famiglia, Lingue, Scienze, Medicina e salute, Cucina, Tecnica, Arte, Musica e spettacolo, Sport e giochi, Storia, Geografia e viaggi, Biografie, Opere generali.
 
-The list follows the **Dewey Decimal Classification**, the scheme Italian libraries use, cut down to what makes sense on a family's shelves: SBN (the national catalogue) gives each book it has classified a Dewey number, and `853.92 NARRATIVA ITALIANA` becomes Narrativa, `248.4` Spiritualità, `940.54…092` Storia and Biografie. Books SBN hasn't classified get theirs from words in their subject headings or in Open Library's subjects and Google Books' categories ("libri per ragazzi", "Juvenile Fiction"). The rest are tagged by hand: open the book → Argomenti → Aggiungi, or Libreria → Argomento → Da classificare to see them all. The list lives in `apps-script/subjects.gs` and `js/family.js` (keep them the same).
+The list follows the **Dewey Decimal Classification**, the scheme Italian libraries use, cut down to what makes sense on a family's shelves: SBN (the national catalogue) gives each book it has classified a Dewey number, and `853.92 NARRATIVA ITALIANA` becomes Narrativa, `248.4` Spiritualità, `940.54…092` Storia and Biografie. Books SBN hasn't classified get theirs from words in their subject headings or in Open Library's subjects and Google Books' categories ("libri per ragazzi", "Juvenile Fiction"). The rest are tagged by hand: open the book → Argomenti → Aggiungi, or Libreria → Argomento → Da classificare to see them all. 📚 Libreria → Riordina gli argomenti replaces any free text in the Subjects column (old catalogue headings, an author's name) with subjects from the list, or clears it when nothing matches; the backfill then classifies the cleared books that have an ISBN. The list lives in `apps-script/subjects.gs` and `js/family.js` (keep them the same).
 
 ## The sheet
 
