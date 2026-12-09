@@ -9,6 +9,7 @@ function onOpen() {
     .addItem('Link per collegare l\'app', 'showConnectLink')        // api.gs
     .addItem('Cerca copertine e argomenti mancanti', 'backfillNow')  // covers.gs
     .addItem('Riordina gli argomenti', 'cleanSubjects')              // subjects.gs
+    .addItem('Rifai i menu a tendina', 'setupDropdowns')
     .addSeparator()
     .addItem('Prepara il foglio per l\'app (una volta)', 'prepareSheet')
     .addToUi();
@@ -36,6 +37,61 @@ function onEdit(e) {
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// DROPDOWNS: for typing into the sheet by hand
+// ─────────────────────────────────────────────────────────────────────────
+// The values the app reads and writes, offered as a list. A value that isn't
+// on the list only gets a warning (a new shelf still works).
+// SHELVES mirrors SHELVES in js/family.js; shelves already in the sheet are added.
+const SHELVES = [
+  'Libreria bianca - mansarda', 'Libreria legno - mansarda', 'Cubotti - mansarda',
+  'Libreria bianca - cameretta piccoli', 'Cubotti - cameretta piccoli', 'Cubotti - cameretta grandi',
+  'Mensola - cameretta grandi', 'Mensola - letto Ale', 'Libreria - scala',
+];
+const LANGUAGE_VALUES = ['Italian', 'English', 'Spanish', 'German', 'French', 'Latin', 'Portuguese', 'Swedish'];
+const REVIEW_STATUSES = ['Manca Titolo', 'Manca Autore', 'Pronto', 'Duplicato'];
+
+/** Menu 📚 Libreria → Rifai i menu a tendina. */
+function setupDropdowns() {
+  const n = withLock_(() => setupDropdowns_(SpreadsheetApp.openById(SPREADSHEET_ID)));
+  try {
+    SpreadsheetApp.getUi().alert('Menu a tendina', `Fatto, su ${n} colonne.\n\nPer gli argomenti, più di uno per libro: Dati → Convalida dei dati → la regola della colonna Subjects → spunta "Consenti selezioni multiple".`, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) { /* from the editor */ }
+}
+
+// Returns how many columns got a rule.
+function setupDropdowns_(ss) {
+  const list = (values) => SpreadsheetApp.newDataValidation().requireValueInList(values, true).setAllowInvalid(true).build();
+  const date = () => SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build();
+  const books = ss.getSheetByName('Books');
+  const inSheet = [];
+  if (books) {
+    const v = books.getDataRange().getValues();
+    const c = v[0].map(normalizeHeaderKey).indexOf('library');
+    if (c >= 0) v.slice(1).forEach((r) => { const s = String(r[c] || '').trim(); if (s && SHELVES.indexOf(s) < 0 && inSheet.indexOf(s) < 0) inSheet.push(s); });
+  }
+  const shelves = SHELVES.concat(inSheet.sort());
+  const rules = {
+    Books: { library: list(shelves), language: list(LANGUAGE_VALUES), heldby: list(FAMILY_MEMBERS), subjects: list(SUBJECTS), added: date(), scannedtime: date() },
+    Loans: { library: list(shelves), lentbyfamilymember: list(FAMILY_MEMBERS), lentby: list(FAMILY_MEMBERS), datelent: date(), expectedreturn: date(), datereturned: date() },
+    ReadLog: { reader: list(FAMILY_MEMBERS), finished: date() },
+    ToReview: { reviewstatus: list(REVIEW_STATUSES), library: list(shelves), language: list(LANGUAGE_VALUES), subjects: list(SUBJECTS) },
+  };
+  let n = 0;
+  for (const name in rules) {
+    const sh = ss.getSheetByName(name);
+    if (!sh || sh.getMaxRows() < 2) continue;
+    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
+    for (const key in rules[name]) {
+      const c = header.indexOf(key);
+      if (c < 0) continue;
+      sh.getRange(2, c + 1, sh.getMaxRows() - 1, 1).setDataValidation(rules[name][key]);
+      n++;
+    }
+  }
+  return n;
+}
+
 // Tabs that only summarised Books for people reading the sheet: the app
 // shows all of this itself.
 const DERIVED_SHEETS = ['Authors', 'Libraries', 'Series Tracker', 'Stats', 'FamilyMembers', 'Books_BACKUP'];
@@ -54,7 +110,7 @@ function prepareSheet() {
       '• chi ha letto cosa passa nel nuovo foglio ReadLog (BookID, Reader, Finished)\n' +
       '• Loans: colonna BookID\n' +
       '• Subjects: solo argomenti della lista (le vecchie etichette vengono sostituite o tolte)\n' +
-      '• via colori, evidenziazioni, menu a tendina e colonne nascoste\n' +
+      '• via colori, evidenziazioni e colonne nascoste; menu a tendina rifatti con le liste dell\'app\n' +
       '• eliminati ' + DERIVED_SHEETS.join(', ') + ' e Wishlist se è vuota\n\n' +
       'Si può tornare indietro da File → Cronologia versioni. Continuare?', ui.ButtonSet.OK_CANCEL);
     if (ok !== ui.Button.OK) return;
@@ -151,7 +207,8 @@ function prepareSheet_(ss) {
     sh.setTabColor(null);
     sh.setFrozenRows(1);
   });
-  done.push('Tolti colori, evidenziazioni e menu a tendina');
+  done.push('Tolti colori ed evidenziazioni');
+  done.push(`Menu a tendina su ${setupDropdowns_(ss)} colonne`);
 
   // 7. Subjects: only names from the list (subjects.gs).
   const subj = cleanSubjects_(ss);
