@@ -16,6 +16,7 @@ Authentication:
 
 Usage:
     python3 scripts/sync.py [--file-id FILE_ID] [--out-dir data]
+    python3 scripts/sync.py --xlsx export.xlsx     # from a file you exported by hand
 """
 
 import argparse
@@ -32,7 +33,7 @@ DEFAULT_FILE_ID = '1HoeEFx_-alYJg6KtL9UUmmDZQZsMwSTY_biIoeSZoUw'
 SCOPES = ['https://www.googleapis.com/auth/drive.readonly']
 
 LANGUAGE_MAP = {
-    'italiano': None, 'italian': None, 'it': None, 'ita': None,  # Italian is the default, omit it
+    'italiano': None, 'italian': None, 'it': None, 'ita': None,  # Italian is the default, omitted
     'inglese': 'English', 'english': 'English', 'en': 'English', 'eng': 'English',
     'spagnolo': 'Spanish', 'spanish': 'Spanish', 'es': 'Spanish', 'spa': 'Spanish',
     'tedesco': 'German', 'german': 'German', 'de': 'German', 'ger': 'German', 'deu': 'German',
@@ -96,48 +97,80 @@ def header_index(header_row):
     return {normalize_header_key(cell): i for i, cell in enumerate(header_row) if cell}
 
 
+def text(value):
+    """Cell value as the app expects it: no trailing .0 on numbers read as floats."""
+    if value is None:
+        return ''
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value).strip()
+
+
+def iso_date(value):
+    if hasattr(value, 'strftime'):
+        return value.strftime('%Y-%m-%d')
+    return text(value)
+
+
+def dmy_date(value):
+    if hasattr(value, 'strftime'):
+        return value.strftime('%d/%m/%Y')
+    return text(value)
+
+
 def parse_books(workbook):
+    """Same compact shape as parseBooks() in apps-script/api.gs."""
     if 'Books' not in workbook.sheetnames:
         return []
-    sheet = workbook['Books']
-    rows = list(sheet.iter_rows(values_only=True))
+    rows = list(workbook['Books'].iter_rows(values_only=True))
     if not rows:
         return []
     idx = header_index(rows[0])
 
     books = []
-    for row in rows[1:]:
+    for row_number, row in enumerate(rows[1:], start=2):
         def cell(name):
             i = idx.get(name)
-            return str(row[i]).strip() if i is not None and row[i] is not None else ''
+            return row[i] if i is not None and i < len(row) else None
 
-        title = cell('title')
+        title = text(cell('title'))
         if not title:
             continue
 
-        book = {'t': title, 'a': cell('author')}
+        book = {'r': row_number, 't': title, 'a': text(cell('author'))}
+        optional = {
+            'l': text(cell('library')),
+            'lang': normalize_language(text(cell('language'))),
+            'h': text(cell('heldby')),
+            'sn': text(cell('seriesname')),
+            'so': text(cell('seriesorder')),
+            'isbn': text(cell('isbn')),
+            'pub': text(cell('publisher')),
+            'year': text(cell('year')),
+            'cover': text(cell('coverurl')),
+            'subjects': text(cell('subjects')),
+            'notes': text(cell('notes')),
+            'added': iso_date(cell('scannedtime')),
+        }
+        book.update({k: v for k, v in optional.items() if v})
 
-        shelf = cell('library')
-        if shelf:
-            book['l'] = shelf
+        copies = cell('copies')
+        if isinstance(copies, (int, float)) and copies > 1:
+            book['copies'] = int(copies)
 
-        lang = normalize_language(cell('language'))
-        if lang:
-            book['lang'] = lang
-
-        held_by = cell('heldby')
-        if held_by:
-            book['h'] = held_by
+        read_by = [n.strip() for n in re.split(r'[,;]', text(cell('readby'))) if n.strip()]
+        if read_by:
+            book['rb'] = read_by
 
         books.append(book)
     return books
 
 
 def parse_loans(workbook):
+    """Active (unreturned) loans, same shape as parseLoans() in apps-script/api.gs."""
     if 'Loans' not in workbook.sheetnames:
         return []
-    sheet = workbook['Loans']
-    rows = list(sheet.iter_rows(values_only=True))
+    rows = list(workbook['Loans'].iter_rows(values_only=True))
     if not rows:
         return []
     idx = header_index(rows[0])
@@ -146,58 +179,48 @@ def parse_loans(workbook):
     for row in rows[1:]:
         def cell(name):
             i = idx.get(name)
-            return row[i] if i is not None else None
+            return row[i] if i is not None and i < len(row) else None
 
-        book = cell('booktitle')
-        if not book:
+        book = text(cell('booktitle'))
+        if not book or cell('datereturned'):
             continue
-
-        date_returned = cell('datereturned')
-        if date_returned:
-            continue  # only active (unreturned) loans
-
-        date_lent = cell('datelent')
-        if hasattr(date_lent, 'strftime'):
-            date_lent = date_lent.strftime('%d/%m/%Y')
-        elif date_lent:
-            date_lent = str(date_lent).strip()
-        else:
-            date_lent = ''
-
         loans.append({
-            'id': str(cell('loanid') or '').strip(),
-            'book': str(book).strip(),
-            'lentBy': str(cell('lentbyfamilymember') or '').strip(),
-            'borrowedBy': str(cell('borrowedbyexternal') or '').strip(),
-            'dateLent': date_lent,
+            'id': text(cell('loanid')),
+            'book': book,
+            'library': text(cell('library')),
+            'lentBy': text(cell('lentbyfamilymember')),
+            'borrowedBy': text(cell('borrowedbyexternal')),
+            'dateLent': dmy_date(cell('datelent')),
+            'expectedReturn': dmy_date(cell('expectedreturn')),
+            'notes': text(cell('notes')),
         })
     return loans
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--file-id', default=os.environ.get('LIBRARY_FILE_ID', DEFAULT_FILE_ID))
+    parser.add_argument('--xlsx', help='read this exported .xlsx instead of downloading the sheet')
     parser.add_argument('--out-dir', default='data')
     args = parser.parse_args()
 
-    print(f'Downloading spreadsheet {args.file_id}…')
-    xlsx_bytes = download_xlsx(args.file_id)
-    workbook = openpyxl.load_workbook(xlsx_bytes, data_only=True)
+    if args.xlsx:
+        source = args.xlsx
+    else:
+        print(f'Downloading spreadsheet {args.file_id}…')
+        source = download_xlsx(args.file_id)
+    workbook = openpyxl.load_workbook(source, data_only=True, read_only=True)
 
     books = parse_books(workbook)
     loans = parse_loans(workbook)
 
     os.makedirs(args.out_dir, exist_ok=True)
-    books_path = os.path.join(args.out_dir, 'books.json')
-    loans_path = os.path.join(args.out_dir, 'loans.json')
+    for name, data in (('books.json', books), ('loans.json', loans)):
+        with open(os.path.join(args.out_dir, name), 'w', encoding='utf-8') as f:
+            # One book per line: small diffs in the nightly commit, still readable.
+            f.write('[\n' + ',\n'.join(json.dumps(x, ensure_ascii=False) for x in data) + '\n]\n')
 
-    with open(books_path, 'w', encoding='utf-8') as f:
-        json.dump(books, f, ensure_ascii=False, indent=2)
-    with open(loans_path, 'w', encoding='utf-8') as f:
-        json.dump(loans, f, ensure_ascii=False, indent=2)
-
-    print(f'Wrote {len(books)} books to {books_path}')
-    print(f'Wrote {len(loans)} loans to {loans_path}')
+    print(f'Wrote {len(books)} books and {len(loans)} active loans to {args.out_dir}/')
 
 
 if __name__ == '__main__':
