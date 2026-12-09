@@ -477,7 +477,7 @@ function yearCardHTML(readYear, readAll) {
   const top = Math.max(1, ...per), now = new Date().getMonth();
   return `<section class="year" aria-label="Il tuo ${YEAR}: ${plural(readYear.length, 'libro letto', 'libri letti')}">
     <button type="button" class="year-n" data-go="s-read"><b>${readYear.length}</b><span>${readYear.length === 1 ? 'libro letto' : 'libri letti'} nel ${YEAR}</span></button>
-    <div class="bars" aria-hidden="true">${per.map((n, i) => `<span class="bar${i === now ? ' cur' : ''}${i > now ? ' fut' : ''}${n ? '' : ' zero'}"><em>${n || ''}</em><i style="--h:${n ? Math.max(10, Math.round((n / top) * 100)) : 0}%"></i><small>${MONTHS[i]}</small></span>`).join('')}</div>
+    <div class="bars" aria-hidden="true">${per.map((n, i) => `<span class="mbar${i === now ? ' cur' : ''}${i > now ? ' fut' : ''}${n ? '' : ' zero'}"><em>${n || ''}</em><i style="--h:${n ? Math.max(10, Math.round((n / top) * 100)) : 0}%"></i><small>${MONTHS[i]}</small></span>`).join('')}</div>
     <button type="button" class="year-all" data-go="s-read" data-all="1">${plural(readAll, 'libro', 'libri')} in tutto ${ICON.chev}</button>
   </section>`;
 }
@@ -516,14 +516,13 @@ function renderIo() {
   const next = S.books.filter((b) => S.me in b.toRead && !(S.me in b.reading)).sort((a, b) => (a.toRead[S.me] || '').localeCompare(b.toRead[S.me] || '') || a._t.localeCompare(b._t));
   const recent = S.books.filter((b) => b.added).sort((a, b) => b.added.localeCompare(a.added)).slice(0, 18);
   const series = seriesAll().filter((s) => s.list.length > 1);
-  // In giro: lent ones first (the late ones first of all), then the ones in your hands.
-  const around = lent.slice().sort((a, b) => lateBy(b) - lateBy(a)).map((l) => cellHTML(bookOfLoan(l), `a ${l.borrowedBy}${lateBy(l) > 0 ? ' · in ritardo' : ''}`))
-    .concat(held.map((b) => cellHTML(b, 'con te')));
+  // Lent: the late ones first, then the longest out.
+  const lentSorted = lent.slice().sort((a, b) => lateBy(b) - lateBy(a) || (a.date || '').localeCompare(b.date || ''));
   const pills = [
-    reading.length ? `<button type="button" class="pill" data-go="s-now"><b>${reading.length}</b> in lettura</button>` : '',
-    next.length ? `<button type="button" class="pill" data-go="s-next"><b>${next.length}</b> da leggere</button>` : '',
-    held.length ? `<button type="button" class="pill" data-go="s-around"><b>${held.length}</b> con te</button>` : '',
-    lent.length ? `<button type="button" class="pill" data-go="s-around"><b>${lent.length}</b> ${lent.length === 1 ? 'prestato' : 'prestati'}</button>` : '',
+    reading.length ? `<button type="button" class="ipill" data-go="s-now"><b>${reading.length}</b> in lettura</button>` : '',
+    next.length ? `<button type="button" class="ipill" data-go="s-next"><b>${next.length}</b> da leggere</button>` : '',
+    held.length ? `<button type="button" class="ipill" data-go="s-held"><b>${held.length}</b> con te</button>` : '',
+    lent.length ? `<button type="button" class="ipill" data-go="s-lent"><b>${lent.length}</b> ${lent.length === 1 ? 'prestato' : 'prestati'}</button>` : '',
   ].join('');
   const nothing = !held.length && !lent.length && !read.length && !next.length && !reading.length;
   v.innerHTML = `<div class="lt"><h1 class="large">I miei libri</h1><button type="button" class="ib me" id="meFace" aria-label="Sei ${esc(S.me)}: cambia persona">${face(S.me, 44)}</button></div>${notice()}
@@ -531,7 +530,8 @@ function renderIo() {
     <section class="shelf-s" id="s-now">${reading.length ? `<div class="nows${reading.length > 1 ? ' many' : ''}">${reading.map(nowCardHTML).join('')}</div>` : next.length ? nextUpHTML(next[0]) : ''}</section>
     ${read.length ? yearCardHTML(readYear, read.length) : ''}
     ${next.length ? `<section class="shelf-s" id="s-next"><div class="shelf-h"><h2>Da leggere</h2><span class="cnt">${next.length}</span></div><div class="strip">${next.map((b) => cellHTML(b, whereIs(b), true)).join('')}</div></section>` : ''}
-    ${around.length ? `<section class="shelf-s" id="s-around"><div class="shelf-h"><h2>In giro</h2><span class="cnt">${around.length}</span></div><div class="strip">${around.join('')}</div></section>` : ''}
+    ${held.length ? `<section class="shelf-s" id="s-held"><div class="shelf-h"><h2>Con te</h2><span class="cnt">${held.length}</span></div><div class="strip">${held.map((b) => cellHTML(b, whereFrom(b), true)).join('')}</div></section>` : ''}
+    ${lent.length ? `<section class="shelf-s" id="s-lent"><div class="shelf-h"><h2>Hai prestato</h2><span class="cnt">${lent.length}</span></div><div class="strip">${lentSorted.map((l) => cellHTML(bookOfLoan(l), `a ${l.borrowedBy}${lateBy(l) > 0 ? ' · in ritardo' : l.date ? ' · ' + sinceLabel(l.date) : ''}`)).join('')}</div></section>` : ''}
     ${read.length ? readHTML(readYear, readBefore) : ''}
     ${nothing ? '<p class="hint">Qui compariranno il libro che stai leggendo, quelli che vuoi leggere, quelli che hai in mano o hai prestato e quelli che hai letto: apri un libro dalla Libreria e scegli Da leggere, Sto leggendo o Letto.</p>' : ''}
     ${stripHTML('s-recent', 'Aggiunti di recente', recent, (b) => (b.added ? fmtDay(b.added) : ''))}
@@ -550,6 +550,9 @@ function renderIo() {
   $$('[data-start]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'start'); if (b) act('setReading', withId(b, { member: S.me, on: true }), 'Buona lettura!').catch(() => {}); }));
   $$('[data-series]', v).forEach((s) => (s.onclick = () => openSeries(s.dataset.series)));
 }
+
+// A book in your hands: the shelf it goes back to.
+const whereFrom = (b) => (b.shelf ? 'da ' + shelfShort(b.shelf) : '');
 
 // Where to find a book on the Da leggere list.
 function whereIs(b) {
