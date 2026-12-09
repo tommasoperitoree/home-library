@@ -45,8 +45,11 @@ t('prepareSheet: BookIDs, ReadLog, loans by BookID, no formulas, no summary tabs
   const d = get({ action: 'books' });
   assert.equal(d.books[0].id, 'B0001');
   assert.equal(new Set(d.books.map((b) => b.id)).size, d.books.length, 'every book has its own id');
-  const { id, ...rest } = d.books[0];
-  assert.deepEqual(rest, FIRST, 'nothing else changed');
+  const { id, subjects, ...rest } = d.books[0];
+  const { subjects: oldSubjects, ...first } = FIRST;
+  assert.deepEqual(rest, first, 'nothing else changed');
+  assert.equal(oldSubjects, 'Sublime');
+  assert.equal(subjects, undefined, 'a heading that maps to no subject goes');
   assert.deepEqual(d.books.filter((b) => b.rb).map((b) => b.rb), BOOKS.filter((b) => b.rb).map((b) => b.rb), 'who read what survived');
   const lent = BOOKS.find((b) => b.t === d.loans[0].book);
   assert.ok(d.loans[0].bookId && d.books.find((b) => b.id === d.loans[0].bookId).t === lent.t);
@@ -220,6 +223,22 @@ const sbn = (url) => {
   return null;
 };
 
+t('cleanSubjects: old headings become subjects from the list, or go', () => {
+  const R6 = makeRuntime();
+  const books = () => R6.get({ action: 'books' }).books;
+  const raw = books().filter((b) => b.subjects);
+  assert.ok(raw.length > 100);
+  const r = R6.ctx.cleanSubjects();
+  assert.equal(r.replaced + r.cleared, raw.filter((b) => !R6.ctx.isClassified_(b.subjects)).length);
+  const after = books();
+  assert.ok(after.every((b) => !b.subjects || R6.ctx.isClassified_(b.subjects)), 'only names from the list are left');
+  const find = (s) => after.find((b) => b.r === raw.find((x) => x.subjects === s).r).subjects;
+  assert.equal(find('astronomia - libri per ragazzi, universo - libri per ragazzi'), 'Ragazzi, Scienze');
+  assert.equal(find('Sublime'), undefined);
+  assert.equal(find('giussani, luigi'), undefined);
+  assert.deepEqual({ ...R6.ctx.cleanSubjects() }, { replaced: 0, cleared: 0 }, 'nothing left to do the second time');
+});
+
 t('scanIsbn: duplicate, then a found book with cover and subjects', () => {
   assert.equal(post({ action: 'scanIsbn', token: T, isbn: '9788806219352', library: 'x' }).status, 'duplicate');
   const R2 = makeRuntime({ fetch: (url) => sbn(url) || (url.includes('ibs.it') ? img(jpeg(536, 800)) : { code: 404 }) });
@@ -264,7 +283,8 @@ t('backfill: covers and subjects, only the same book by title, resumes, then pau
   const books = R4.get({ action: 'books' }).books;
   assert.ok(!books.some((b) => (b.cover || '').includes('wrong')));
   const isbn13 = books.filter((b) => /^97[89]\d{10}$/.test(String(b.isbn).replace(/[^0-9]/g, '')));
-  assert.ok(isbn13.every((b) => b.cover && /^Narrativa/.test(b.subjects)), 'every ISBN book got the mocked cover and its Dewey subject first');
+  assert.ok(isbn13.every((b) => b.cover && R4.ctx.isClassified_(b.subjects)), 'every ISBN book got the mocked cover and subjects from the list');
+  assert.ok(isbn13.filter((b) => !BOOKS.find((x) => x.r === b.r).subjects).every((b) => b.subjects === 'Narrativa'), 'books without headings got their Dewey subject');
   assert.ok(books.filter((b) => !b.isbn).every((b) => !b.cover), 'title-only books never take a non-matching hit');
 });
 

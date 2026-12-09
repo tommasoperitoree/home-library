@@ -8,6 +8,7 @@ function onOpen() {
     .createMenu('📚 Libreria')
     .addItem('Link per collegare l\'app', 'showConnectLink')        // api.gs
     .addItem('Cerca copertine e argomenti mancanti', 'backfillNow')  // covers.gs
+    .addItem('Riordina gli argomenti', 'cleanSubjects')              // subjects.gs
     .addSeparator()
     .addItem('Prepara il foglio per l\'app (una volta)', 'prepareSheet')
     .addToUi();
@@ -52,6 +53,7 @@ function prepareSheet() {
       '• Books: colonna BookID (un codice per ogni libro); via Status, Active Loans e ReadBy; "Scanned time" diventa "Added"\n' +
       '• chi ha letto cosa passa nel nuovo foglio ReadLog (BookID, Reader, Finished)\n' +
       '• Loans: colonna BookID\n' +
+      '• Subjects: solo argomenti della lista (le vecchie etichette vengono sostituite o tolte)\n' +
       '• via colori, evidenziazioni, menu a tendina e colonne nascoste\n' +
       '• eliminati ' + DERIVED_SHEETS.join(', ') + ' e Wishlist se è vuota\n\n' +
       'Si può tornare indietro da File → Cronologia versioni. Continuare?', ui.ButtonSet.OK_CANCEL);
@@ -143,7 +145,11 @@ function prepareSheet_(ss) {
   });
   done.push('Tolti colori, evidenziazioni e menu a tendina');
 
-  // 7. Summary tabs.
+  // 7. Subjects: only names from the list (subjects.gs).
+  const subj = cleanSubjects_(ss);
+  if (subj.replaced || subj.cleared) done.push(`Subjects: ${subj.replaced} sostituiti con argomenti della lista, ${subj.cleared} svuotati`);
+
+  // 8. Summary tabs.
   const wish = ss.getSheetByName('Wishlist');
   const drop = DERIVED_SHEETS.concat(wish && wish.getLastRow() <= 1 ? ['Wishlist'] : []);
   drop.forEach((name) => {
