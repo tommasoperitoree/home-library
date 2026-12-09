@@ -73,6 +73,7 @@ function setupDropdowns() {
 
 // Returns how many columns got a rule.
 function setupDropdowns_(ss) {
+  if (ss.getSheetByName('ReadLog')) _readLogWithStart_(ss); // an older ReadLog gets its Started column
   const list = (values) => SpreadsheetApp.newDataValidation().requireValueInList(values, true).setAllowInvalid(true).build();
   const date = () => SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build();
   const books = ss.getSheetByName('Books');

@@ -598,11 +598,15 @@ function _personLog_(ss, name, create) {
   return { sheet, values, c: { id: header.indexOf('bookid'), reader: header.indexOf('reader'), finished: header.indexOf(normalizeHeaderKey(PERSON_LOGS[name])), started: header.indexOf('started') } };
 }
 const _readLog_ = (ss, create) => _personLog_(ss, 'ReadLog', create);
-// The ReadLog with a Started column (added at the end of an older one).
+// The ReadLog with a Started column: an older one gets it just before
+// Finished (BookID | Reader | Started | Finished), or at the end.
 function _readLogWithStart_(ss) {
   let log = _readLog_(ss, true);
   if (log.c.started < 0) {
-    log.sheet.getRange(1, log.values[0].length + 1).setValue('Started');
+    if (log.c.finished >= 0) {
+      log.sheet.insertColumnBefore(log.c.finished + 1);
+      log.sheet.getRange(1, log.c.finished + 1).setValue('Started');
+    } else log.sheet.getRange(1, log.values[0].length + 1).setValue('Started');
     log = _readLog_(ss, false);
   }
   return log;

@@ -737,3 +737,22 @@ t('Importa letture reads the private Import tab', () => {
   assert.equal(plan.add.length, 3);
   assert.equal(plan.formats.length, 1);
 });
+
+t('Rifai i menu a tendina: an older ReadLog gets Started before Finished, rows kept', () => {
+  const R = makeRuntime();
+  R.prepare();
+  const ss = R.ctx.SpreadsheetApp.openById();
+  const log = ss.getSheetByName('ReadLog');
+  const before = log.getDataRange().getValues();
+  const s = before[0].indexOf('Started');
+  log.deleteColumn(s + 1); // the layout before Sto leggendo
+  const head = () => log.getDataRange().getValues()[0].filter(Boolean);
+  const old = log.getDataRange().getValues();
+  assert.deepEqual(head(), ['BookID', 'Reader', 'Finished']);
+  R.ctx.setupDropdowns_(ss);
+  const now = log.getDataRange().getValues();
+  assert.deepEqual(head(), ['BookID', 'Reader', 'Started', 'Finished']);
+  assert.deepEqual(now.slice(1).map((r) => [r[0], r[1], r[3]]), old.slice(1).map((r) => [r[0], r[1], r[2]]), 'every read keeps its book, reader and date');
+  R.ctx.setupDropdowns_(ss);
+  assert.deepEqual(head(), ['BookID', 'Reader', 'Started', 'Finished'], 'only once');
+});
