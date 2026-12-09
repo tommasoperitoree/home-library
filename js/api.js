@@ -2,15 +2,14 @@
 // spreadsheet (apps-script/api.gs), and turns its compact JSON into the
 // objects the rest of the app uses.
 //
-// Reading needs nothing: anyone with the app can see the catalogue (the same
-// data is already in data/books.json in this public repo). Writing needs the
-// sheet's WRITE_TOKEN, which never appears in this repository: each device
+// The library is private: reading it and writing to it both need the sheet's
+// WRITE_TOKEN, which never appears in this public repository. Each device
 // receives it once through a connection link (sheet menu 📚 Libreria → Link
 // per collegare l'app, or ⋯ → Collegamento on a device that already has it)
-// and keeps it in localStorage.
+// and keeps it in localStorage, with the last copy of the library.
 //
-// `?demo` runs the whole app on the bundled data with an in-memory stand-in
-// for the script, so nothing is ever written to the sheet.
+// `?demo` runs the whole app on an invented library (data/demo/) with an
+// in-memory stand-in for the script, so nothing is ever written anywhere.
 
 import { LS, toISO, todayISO, sleep } from './ui.js';
 
@@ -61,6 +60,7 @@ function setConfig(c) {
 export function disconnect() {
   cfg = {};
   LS.del(CFG_KEY);
+  LS.del(CACHE_KEY); // the library stays private on a device that's no longer connected
 }
 export const apiUrl = () => cfg.u || DEFAULT_URL;
 export const canWrite = () => demo || !!cfg.t;
@@ -159,19 +159,19 @@ export function cached() {
   return c ? normalize(c) : null;
 }
 
-/** Fresh data from the sheet. Throws when it can't be reached. */
+/** Fresh data from the sheet. Throws NOT_CONNECTED without a token, UNAUTHORIZED with a wrong one. */
 export async function load() {
   if (demo) return normalize(await demoServer.books());
-  const raw = await fetchJSON(`${apiUrl()}?action=books`, { cache: 'no-store' }, 45000);
+  if (!cfg.t) throw new Error('NOT_CONNECTED');
+  // A POST, so the token isn't in the URL (and in the script's logs).
+  const raw = await fetchJSON(apiUrl(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: 'books', token: cfg.t }),
+    cache: 'no-store',
+  }, 45000);
   LS.set(CACHE_KEY, raw);
   return normalize(raw);
-}
-
-/** The copy GitHub Actions commits every night: the last resort offline. */
-export async function bundled() {
-  const get = (u) => fetch(u).then((r) => (r.ok ? r.json() : [])).catch(() => []);
-  const [books, loans] = await Promise.all([get('data/books.json'), get('data/loans.json')]);
-  return normalize({ books, loans });
 }
 
 /** Catalogue lookup (SBN → Open Library → Google Books) done by the script. */
@@ -211,7 +211,7 @@ export const snapshot = (state) => normalize(rawOf(state));
 
 /** Keep the offline copy in step after a successful write. */
 export function saveCache(state) {
-  if (demo) return;
+  if (demo || !cfg.t) return; // nothing is kept on a device that isn't connected
   LS.set(CACHE_KEY, { ...rawOf(state), updatedAt: new Date().toISOString() });
 }
 function toApi(b) {
@@ -250,7 +250,7 @@ const demoServer = (() => {
   async function ready() {
     if (db) return db;
     const get = (u) => fetch(u).then((r) => r.json()).catch(() => []);
-    const [books, loans] = await Promise.all([get('data/books.json'), get('data/loans.json')]);
+    const [books, loans] = await Promise.all([get('data/demo/books.json'), get('data/demo/loans.json')]);
     db = { books: books.map((b, i) => ({ ...b, r: b.r || i + 2, id: b.id || bid(i + 1) })), loans, review: [{ isbn: '9791255022077', library: 'Libreria - scala', status: 'Manca Titolo', added: todayISO() }] };
     return db;
   }

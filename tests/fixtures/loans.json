@@ -1,6 +1,42 @@
 [
-{"id": "L005", "book": "Harry Potter and the philosopher's stone", "library": "", "lentBy": "Tommi", "borrowedBy": "Cate Zac", "dateLent": "01/09/2026", "expectedReturn": "", "notes": ""},
-{"id": "L006", "book": "Il treno delle spighe dorate. Cronaca di una missione in Siberia", "library": "", "lentBy": "Tommi", "borrowedBy": "Guti", "dateLent": "13/11/2026", "expectedReturn": "15/12/2026", "notes": ""},
-{"id": "L007", "book": "Castità : la riconciliazione dei sensi", "library": "", "lentBy": "Tommi", "borrowedBy": "Anna Torl", "dateLent": "13/10/2026", "expectedReturn": "", "notes": ""},
-{"id": "L008", "book": "Come orizzonte l'universo. Intervista di Mattia Ferraresi a mons. Massimo Camisasca e suor Rachele Paiusco", "library": "", "lentBy": "Tommi", "borrowedBy": "Gio Roca", "dateLent": "13/10/2026", "expectedReturn": "", "notes": ""}
+ {
+  "id": "L005",
+  "book": "Titolo 73",
+  "library": "",
+  "lentBy": "Tommi",
+  "borrowedBy": "Amico 1",
+  "dateLent": "01/09/2026",
+  "expectedReturn": "",
+  "notes": ""
+ },
+ {
+  "id": "L006",
+  "book": "Titolo 205. Titolo 206",
+  "library": "",
+  "lentBy": "Tommi",
+  "borrowedBy": "Amico 2",
+  "dateLent": "13/11/2026",
+  "expectedReturn": "15/12/2026",
+  "notes": ""
+ },
+ {
+  "id": "L007",
+  "book": "Titolo 3 : parte 1",
+  "library": "",
+  "lentBy": "Tommi",
+  "borrowedBy": "Amico 3",
+  "dateLent": "13/10/2026",
+  "expectedReturn": "",
+  "notes": ""
+ },
+ {
+  "id": "L008",
+  "book": "Titolo 554. Titolo 555. Titolo 556",
+  "library": "",
+  "lentBy": "Tommi",
+  "borrowedBy": "Amico 4",
+  "dateLent": "13/10/2026",
+  "expectedReturn": "",
+  "notes": ""
+ }
 ]

@@ -438,6 +438,10 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 @media (prefers-reduced-transparency: reduce) {
   .glass, .bar::before, .slog { background-color: var(--bg2) !important; background-image: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 }
+/* ---------- not connected: no library, only how to connect ---------- */
+.empty.locked .btns { justify-content: center; margin-top: 22px; }
+.empty.locked a.bt { text-decoration: none; color: var(--label); background: var(--fill); }
+
 /* ---------- Io: reading now, the year, Letti ---------- */
 .pills { display: flex; flex-wrap: wrap; gap: 8px; margin: -6px 0 20px; }
 .ipill { height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: var(--fill); color: var(--label); font-size: 14px; cursor: pointer; }
