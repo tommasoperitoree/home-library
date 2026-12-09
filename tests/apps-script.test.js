@@ -568,6 +568,27 @@ t('Da leggere: on and off per person, and off once finished', () => {
   assert.equal(R8.sheets.ToRead.getLastRow(), 1, 'a deleted book leaves the lists');
 });
 
+t('Sto leggendo: starting takes it off Da leggere, finishing ends it, deleting clears it', () => {
+  const R14 = makeRuntime();
+  R14.prepare();
+  const [a, b] = R14.get({ action: 'books' }).books;
+  R14.post({ action: 'setToRead', token: T, id: a.id, member: 'Tommi' });
+  let r = R14.post({ action: 'setReading', token: T, id: a.id, member: 'Tommi' });
+  assert.match(r.book.rn.Tommi, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(r.book.tr, undefined, 'started: off Da leggere');
+  assert.deepEqual(head('Reading', R14), ['BookID', 'Reader', 'Started']);
+  r = R14.post({ action: 'setReading', token: T, id: a.id, member: 'Mamma', date: '2026-11-02' });
+  assert.equal(r.book.rn.Mamma, '2026-11-02');
+  r = R14.post({ action: 'setReading', token: T, id: a.id, member: 'Mamma', on: false });
+  assert.deepEqual(Object.keys(r.book.rn), ['Tommi']);
+  r = R14.post({ action: 'setRead', token: T, id: a.id, member: 'Tommi', date: '2026-12-08' });
+  assert.equal(r.book.rn, undefined, 'finished: no longer reading');
+  R14.post({ action: 'setReading', token: T, id: b.id, member: 'Tommi' });
+  assert.ok('Tommi' in R14.get({ action: 'books' }).books.find((x) => x.id === b.id).rn);
+  R14.post({ action: 'deleteBook', token: T, id: b.id });
+  assert.equal(R14.sheets.Reading.getLastRow(), 1, 'a deleted book leaves Reading');
+});
+
 t('Importa letture: reads and Da leggere added once, unknown BookIDs and finished books skipped', () => {
   const R9 = makeRuntime();
   R9.prepare();

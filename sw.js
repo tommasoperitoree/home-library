@@ -11,7 +11,7 @@
 // show at once from then on. Both hosts allow CORS, so the responses are
 // ordinary ones, not opaque: they take their real size in storage. The other
 // cover hosts don't, and stay with the browser's own cache.
-const CACHE = 'libreria-v14';
+const CACHE = 'libreria-v15';
 const COVERS = 'libreria-covers-v1';
 const COVER_HOSTS = ['covers.openlibrary.org'];
 const MAX_COVERS = 1500;
