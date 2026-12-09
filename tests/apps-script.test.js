@@ -223,6 +223,58 @@ t('covers by ISBN: the first real cover wins, placeholders are skipped', () => {
   assert.equal(R3.ctx.findCoverForBook_({ isbn: '8804709677' }), 'https://www.ibs.it/images/9788804709671_0_536_0_75.jpg', 'ISBN-10 is looked up as 13');
 });
 
+t('covers by ISBN: a sharp cover beats an earlier thumbnail; else the largest', () => {
+  const R5 = makeRuntime({
+    fetch: (url) => {
+      if (url.includes('ibs.it')) return img(jpeg(200, 307)); // IBS's small one
+      if (url.includes('books.google.com')) return img(jpeg(128, 184));
+      if (url.includes('libraccio')) return img(jpeg(1000, 1540));
+      return { code: 404 };
+    },
+  });
+  assert.match(R5.ctx.findCoverForBook_({ isbn: '9788804709671' }), /libraccio/);
+  const R6 = makeRuntime({ fetch: (url) => (url.includes('ibs.it') ? img(jpeg(200, 307)) : url.includes('books.google.com') ? img(jpeg(128, 184)) : { code: 404 }) });
+  assert.match(R6.ctx.findCoverForBook_({ isbn: '9788804709671' }), /ibs\.it/, 'no sharp one: the largest');
+});
+
+t('Migliora le copertine: dead and blurry covers replaced, sharp ones and hand-picked search covers kept', () => {
+  const R7 = makeRuntime({
+    fetch: (url) => {
+      if (url.startsWith('https://dead.example/')) return { code: 404 };
+      if (url.startsWith('https://grey.example/')) return img(jpeg(128, 184)); // Google's blank book
+      if (url.startsWith('https://square.example/')) return img(jpeg(500, 500)); // a picture book
+      if (url.startsWith('https://blurry.example/')) return img(jpeg(150, 230));
+      if (url.startsWith('https://sharp.example/')) return img(jpeg(536, 800));
+      if (url.includes('libraccio')) return img(jpeg(1000, 1540));
+      return { code: 404 };
+    },
+  });
+  R7.prepare();
+  const noIsbn2 = R7.get({ action: 'books' }).books.filter((b) => !b.isbn)[1];
+  const books = R7.get({ action: 'books' }).books;
+  const withIsbn = books.filter((b) => /^97[89]\d{10}$/.test(String(b.isbn).replace(/[^0-9]/g, ''))).slice(0, 3);
+  const noIsbn = books.find((b) => !b.isbn);
+  const set = (b, cover) => R7.post({ action: 'setCover', token: T, id: b.id, cover });
+  set(withIsbn[0], 'https://dead.example/a.jpg');
+  set(withIsbn[1], 'https://blurry.example/b.jpg');
+  set(withIsbn[2], 'https://sharp.example/c.jpg');
+  set(noIsbn, 'https://blurry.example/d.jpg');
+  set(noIsbn2, 'https://grey.example/e.jpg');
+  const withIsbn3 = books.filter((b) => /^97[89]\d{10}$/.test(String(b.isbn).replace(/[^0-9]/g, '')))[3];
+  set(withIsbn3, 'https://square.example/f.jpg');
+  R7.ctx.upgradeCovers();
+  let guard = 0;
+  while (R7.props.BACKFILL_CURSOR !== '2' && guard++ < 100) R7.ctx.backfillBooks();
+  assert.equal(R7.props.COVER_UPGRADE, undefined, 'one pass, then back to the usual rhythm');
+  const after = Object.fromEntries(R7.get({ action: 'books' }).books.map((b) => [b.id, b.cover]));
+  assert.match(after[withIsbn[0].id], /libraccio/, 'dead link replaced');
+  assert.match(after[withIsbn[1].id], /libraccio/, 'blurry replaced by the same ISBN');
+  assert.equal(after[withIsbn[2].id], 'https://sharp.example/c.jpg', 'sharp kept');
+  assert.equal(after[noIsbn.id], 'https://blurry.example/d.jpg', 'no ISBN: a blurry cover is never swapped for a search guess');
+  assert.equal(after[noIsbn2.id], undefined, 'a placeholder with nothing better is cleared');
+  assert.equal(after[withIsbn3.id], 'https://square.example/f.jpg', 'a square picture-book cover is kept');
+});
+
 t('subjects: from the Dewey number', () => {
   const d = (x) => [...R.ctx.deweySubjects_(x)];
   assert.deepEqual(d('853.92 (21.) NARRATIVA ITALIANA, 2000-'), ['Narrativa']);

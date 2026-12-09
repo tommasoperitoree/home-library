@@ -178,7 +178,10 @@ const whenQuiet = (fn) => setTimeout(() => (window.requestIdleCallback || ((f) =
 // A cover link that answers 404 (many old Open Library ones do): look for
 // another, or clear it so the sheet's own backfill tries again later.
 const healing = new Set();
-onDeadCover(async (url) => {
+// One at a time: a screen full of placeholders shouldn't start a dozen searches at once.
+let healQueue = Promise.resolve();
+onDeadCover((url) => { healQueue = healQueue.then(() => heal(url)).catch(() => {}); });
+async function heal(url) {
   if (S.offline || !S.loaded) return;
   for (const b of S.books.filter((x) => safeCover(x.cover) === url && !healing.has(x.id))) {
     healing.add(b.id);
@@ -192,7 +195,7 @@ onDeadCover(async (url) => {
     }
     api.saveCache(S);
   }
-});
+}
 // Resolves to the number of covers found, or null when the sheet can't be reached.
 async function backgroundCovers(force) {
   if (S.offline || !S.loaded) return force ? null : 0;

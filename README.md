@@ -78,7 +78,7 @@ Deploy → New deployment → type "Web app", "Execute as: Me", "Who has access:
 
 ### 3. Connect the phones
 
-The sheet's menu, 📚 Libreria, has: Link per collegare l'app, Cerca copertine e argomenti mancanti, Riordina gli argomenti, Rifai i menu a tendina, Unisci i doppioni, Sistema i titoli (Titolo. Sottotitolo), Prepara il foglio per l'app.
+The sheet's menu, 📚 Libreria, has: Link per collegare l'app, Cerca copertine e argomenti mancanti, Riordina gli argomenti, Rifai i menu a tendina, Unisci i doppioni, Sistema i titoli (Titolo. Sottotitolo), Migliora le copertine, Prepara il foglio per l'app.
 
 Reload the sheet and choose 📚 Libreria → **Link per collegare l'app**. Open that link on every phone and computer in the house: the app connects itself and remembers it. On a phone that is already connected the same link is in ⋯ → Collegamento. The link holds the key, so send it only to people who live here. If it ever leaks, run `rotateWriteToken` again and send the new link: devices with the old one become read-only.
 
@@ -88,11 +88,11 @@ To install the app: on an iPhone, open it in Safari → Share → Add to Home Sc
 
 Every way a book arrives looks for its cover straight away: the app's scanner and ISBN search, the manual form (from the browser, before saving), the enrichment trigger and the iOS Shortcut. A new book shows up with its cover, no waiting.
 
-Sources by ISBN, best first: **IBS / laFeltrinelli** (the largest Italian catalogue, which has almost every Italian ISBN), Open Library, Google Books, Amazon and Libraccio. Without an ISBN, or with no hit: Google Books and Open Library searched by title and author, accepting a result only when title and author match. Every image is measured: a cover is book-shaped, which throws out the shops' square "Copertina in arrivo", Amazon's 1×1 pixel and Google's 128×170 "image not available".
+Sources by ISBN, best first: **IBS / laFeltrinelli** (the largest Italian catalogue, which has almost every Italian ISBN), Open Library, Google Books, Amazon and Libraccio. Without an ISBN, or with no hit: Google Books, Open Library and Apple Books searched by title and author, accepting a result only when title and author match. Every image is measured: a cover is book-shaped, which throws out the shops' square "Copertina in arrivo", Amazon's 1×1 pixel and Google's 128×170 "image not available"; and a sharp one (300 px wide or more) wins over a thumbnail from a source earlier in the list.
 
 For the books already in the sheet two things fill the gaps:
 
-- **The script**, every 10 minutes, walks the Books sheet and fills the cover column (and Subjects) for about 30 books at a time. When it has tried them all it waits a week before trying the misses again. 📚 Libreria → Cerca copertine e argomenti mancanti runs a batch right away.
+- **The script**, every 10 minutes, walks the Books sheet and fills the cover column (and Subjects) for about 30 books at a time. When it has tried them all it waits a week before trying the misses again. 📚 Libreria → Cerca copertine e argomenti mancanti runs a batch right away. 📚 Libreria → **Migliora le copertine** makes one pass that also checks the covers already there: a dead link is searched again, a blurry one (under 300 px wide) is swapped for a sharper cover of the same ISBN; a sharp cover, or a blurry one on a book without ISBN, is left alone.
 - **The app**, a few seconds after it opens, searches from the browser for up to 60 books and saves what it finds. ⋯ → Copertine shows how many are missing and searches more at once.
 
 If a wrong cover slips through, open the book → Cambia copertina, pick another or choose "Disegnata". You can also paste any image link into the cover column. It may be called **Cover URL** or **Cover** (also "Cover image" or "Copertina"): the script and the nightly copy accept all of them.
