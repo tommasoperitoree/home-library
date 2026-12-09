@@ -97,10 +97,13 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
   -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent);
 }
 .bar.scrolled::before { opacity: 1; }
-.bar-in { position: relative; max-width: 1180px; margin: 0 auto; height: 56px; padding: 0 16px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
-.bar-t { grid-column: 2; font-weight: 600; font-size: 17px; opacity: 0; transform: translateY(4px); transition: opacity .2s, transform .2s; white-space: nowrap; }
+.bar-in { position: relative; max-width: 1180px; margin: 0 auto; height: 56px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* title on the left, your face and ⋯ + side by side on the right: always one row */
+.bar-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 17px; opacity: 0; transform: translateY(4px); transition: opacity .2s, transform .2s; white-space: nowrap; }
 .bar.scrolled .bar-t { opacity: 1; transform: none; }
-.bar-r { grid-column: 3; justify-self: end; display: flex; border-radius: 22px; }
+.bar-end { flex: none; display: flex; align-items: center; gap: 8px; }
+.bar-r { display: flex; border-radius: 22px; }
+.bar .ib.me { width: 44px; height: 44px; }
 .ib { width: 44px; height: 44px; border: 0; background: none; color: var(--label); border-radius: 22px; display: grid; place-items: center; cursor: pointer; padding: 0; transition: transform .12s ease-out, background-color .15s; }
 .ib:active { transform: scale(.9); background: var(--fill); }
 .ib svg.i { width: 23px; height: 23px; }
@@ -409,9 +412,10 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   body.has-index .page { padding-right: 28px; }
   .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 14px; }
   .large { font-size: 32px; }
-  .strip { margin: 0 -16px 28px; padding-left: 16px; padding-right: 16px; }
+  .strip, .ystrip { margin: 0 -16px 28px; padding-left: 16px; padding-right: 16px; }
+  .ystrip { scroll-padding-inline: 16px; }
   .chips { margin: 0 -16px 18px; padding: 2px 16px; }
-  .bar-in { padding: 0 12px; }
+  .bar-in { padding: 0 16px; }
   .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats .stat b { font-size: 24px; }
   .dsheet { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: calc(100dvh - var(--top) - 8px); translate: none; border-radius: 28px 28px 0 0; }
@@ -490,6 +494,15 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .seg.mini button { font-size: 13px; }
 h3.yr { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 10px; font: 700 18px/1.2 var(--round); }
 h3.yr small { font: 400 13px var(--sys); color: var(--label2); }
+/* Letti · Sempre: every year in one sideways row; a year's heading sticks to
+   the left edge until the next year arrives */
+.ystrip { display: flex; overflow-x: auto; margin: 0 -20px 30px; padding: 0 20px 6px; scroll-padding-inline: 20px; scroll-snap-type: x proximity; scrollbar-width: none; }
+.ystrip::-webkit-scrollbar { display: none; }
+.ygrp { flex: none; display: flex; flex-direction: column; }
+.ygrp + .ygrp { margin-left: 18px; padding-left: 18px; border-left: .5px solid var(--sep); }
+.ygrp h3.yr { position: sticky; left: 0; align-self: flex-start; padding-right: 12px; }
+.yrow { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(100px, 27vw, 132px); gap: 16px; }
+.yrow .cell { scroll-snap-align: start; }
 #s-read .grid { margin-bottom: 30px; }
 /* the book page: your reading of it */
 .rstate { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 18px; }
@@ -506,7 +519,12 @@ h3.yr small { font: 400 13px var(--sys); color: var(--label2); }
   .io-top #s-now { display: flex; flex-direction: column; overflow: hidden; }
   .io-top #s-now > .now, .io-top .nows { flex: 1; margin: 0; max-width: none; }
   .io-top .nows .now { max-width: none; height: 100%; box-sizing: border-box; }
-  .io-top .ndots { margin: 6px 0 0; max-width: none; }
+  /* the dots sit inside the card, bottom right, so both cards keep one height */
+  .io-top #s-now { position: relative; }
+  .io-top .ndots { position: absolute; right: 12px; bottom: 14px; margin: 0; }
+  /* on a wide page a count far right is lost: keep it by its heading */
+  .shelf-h { justify-content: flex-start; gap: 10px; }
+  .shelf-h .seg { margin-left: auto; }
   .io-top .year { max-width: none; grid-template-rows: 1fr auto; align-content: stretch; }
   .io-top .year .bars { align-self: end; }
 }
@@ -516,3 +534,4 @@ h3.yr small { font: 400 13px var(--sys); color: var(--label2); }
   :root { --label2: rgba(60, 60, 67, .85); --sep: rgba(60, 60, 67, .5); --glass: rgba(255, 255, 255, .92); }
   .glass { box-shadow: 0 0 0 1px var(--label3), 0 8px 28px -8px var(--glass-sh); }
 }
+#v-io > .large { margin-bottom: 14px; }
