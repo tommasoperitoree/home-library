@@ -17,7 +17,7 @@ The README explains how to set things up; this file is the backlog.
 - Covers everywhere: real covers when known (bottom-aligned at their own aspect ratio), cloth-bound drawn covers otherwise; background search from the browser, saved to the sheet.
 - Connection link (`#connect=`) instead of a token in the source; read-only until a device is connected.
 - Offline: last copy in localStorage, then the nightly `data/*.json`; network-first service worker.
-- Home-screen icon in the iOS 26 Liquid Glass style; Android shortcuts Aggiungi / Cerca; `?demo` mode on the bundled data.
+- Home-screen icon in the iOS 26 Liquid Glass style, "Elle + ramo": a glass book on a lit glass shelf with the branch from the stairs leaning over it, on the wall's terracotta. The other designs considered are in `icons/proposals/`. Android shortcuts Aggiungi / Cerca; `?demo` mode on the bundled data.
 
 ### The script
 
