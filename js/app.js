@@ -446,7 +446,9 @@ const sinceLabel = (iso) => {
 // things you do with it.
 function nowCardHTML(b) {
   const since = startedOn(b, S.me) ? sinceLabel(startedOn(b, S.me)) : '';
-  const meta = [since && since[0].toUpperCase() + since.slice(1), whereIs(b)].filter(Boolean).join(' · ');
+  // where it is only when that's news: not "ce l'hai tu" on the book you're reading
+  const where = b.heldBy === S.me ? '' : whereIs(b);
+  const meta = [since && since[0].toUpperCase() + since.slice(1), where].filter(Boolean).join(' · ');
   return `<article class="now">
     <button type="button" class="now-cover" data-open="${esc(b.id)}" aria-label="Apri ${esc(b.title)}"><span class="cbox">${coverHTML(b)}</span></button>
     <div class="now-b">
@@ -528,7 +530,7 @@ function renderIo() {
   const nothing = !held.length && !lent.length && !read.length && !next.length && !reading.length;
   v.innerHTML = `<div class="lt"><h1 class="large">I miei libri</h1><button type="button" class="ib me" id="meFace" aria-label="Sei ${esc(S.me)}: cambia persona">${face(S.me, 44)}</button></div>${notice()}
     ${pills ? `<div class="pills">${pills}</div>` : ''}
-    ${reading.length || next.length || read.length ? `<div class="io-top">${reading.length || next.length ? `<section class="shelf-s" id="s-now">${reading.length ? `<div class="nows${reading.length > 1 ? ' many' : ''}">${reading.map(nowCardHTML).join('')}</div>` : nextUpHTML(next[0])}</section>` : ''}
+    ${reading.length || next.length || read.length ? `<div class="io-top">${reading.length || next.length ? `<section class="shelf-s" id="s-now">${reading.length ? `<div class="nows${reading.length > 1 ? ' many' : ''}">${reading.map(nowCardHTML).join('')}</div>${reading.length > 1 ? `<div class="ndots" role="tablist" aria-label="Libri che stai leggendo">${reading.map((b, i) => `<button type="button" role="tab" class="ndot${i ? '' : ' on'}" data-dot="${i}" aria-label="${esc(b.title)}"${i ? '' : ' aria-selected="true"'}></button>`).join('')}</div>` : ''}` : nextUpHTML(next[0])}</section>` : ''}
     ${read.length ? yearCardHTML(readYear, read.length) : ''}</div>` : ''}
     ${next.length ? `<section class="shelf-s" id="s-next"><div class="shelf-h"><h2>Da leggere</h2><span class="cnt">${next.length}</span></div><div class="strip">${next.map((b) => cellHTML(b, whereIs(b), true)).join('')}</div></section>` : ''}
     ${held.length ? `<section class="shelf-s" id="s-held"><div class="shelf-h"><h2>Con te</h2><span class="cnt">${held.length}</span></div><div class="strip">${held.map((b) => cellHTML(b, whereFrom(b), true)).join('')}</div></section>` : ''}
@@ -546,6 +548,15 @@ function renderIo() {
   $$('[data-readall]', v).forEach((s) => (s.onclick = () => { S.ioReadAll = s.dataset.readall === '1'; renderIo(); }));
   $$('[data-open]', v).forEach((s) => (s.onclick = () => { const b = S.byId.get(s.dataset.open); if (b) openDetail(b, s.closest('.now')?.querySelector('.now-cover')); }));
   const book = (el, k) => S.byId.get(el.dataset[k]);
+  // Several books at once: one card at a time, snapping, with dots to follow and jump.
+  const nows = $('.nows.many', v);
+  if (nows) {
+    const dots = $$('.ndot', v);
+    const at = () => Math.round(nows.scrollLeft / Math.max(1, nows.clientWidth));
+    const mark = () => { const i = at(); dots.forEach((d, j) => { d.classList.toggle('on', i === j); d.setAttribute('aria-selected', String(i === j)); }); };
+    nows.addEventListener('scroll', () => requestAnimationFrame(mark), { passive: true });
+    dots.forEach((d) => (d.onclick = () => nows.scrollTo({ left: Number(d.dataset.dot) * nows.clientWidth, behavior: 'smooth' })));
+  }
   $$('[data-done]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'done'); if (b) act('setRead', withId(b, { member: S.me, read: true, date: todayISO() }), `Finito: ${b.title}`).catch(() => {}); }));
   $$('[data-stop]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'stop'); if (b) act('setReading', withId(b, { member: S.me, on: false }), 'Tolto da Sto leggendo').catch(() => {}); }));
   $$('[data-start]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'start'); if (b) act('setReading', withId(b, { member: S.me, on: true }), 'Buona lettura!').catch(() => {}); }));
