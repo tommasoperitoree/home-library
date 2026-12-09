@@ -3,7 +3,7 @@
 // Only this site's own files go through here: the sheet, the catalogues and
 // the cover images are fetched directly (the app keeps its own copy of the
 // data in localStorage).
-const CACHE = 'libreria-v7';
+const CACHE = 'libreria-v8';
 const SHELL = [
   './', 'index.html', 'manifest.json', 'css/style.css',
   'js/app.js', 'js/api.js', 'js/covers.js', 'js/family.js', 'js/scanner.js', 'js/ui.js',
