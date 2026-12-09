@@ -1,6 +1,7 @@
-// ISBN enrichment — runs as a time-driven trigger, buffering scan-only adds
-// (books added with just an ISBN, no title — see handleAddBook in api.gs)
-// and filling in Title/Author/Publisher/Year/Language/Subjects/Cover URL.
+// Catalogue lookups (SBN, Open Library) and the enrichment trigger, which
+// fills in books added with just an ISBN (Title/Author/Publisher/Year/
+// Language/Subjects/Cover URL), sweeps ToReview, and gives a BookID to any
+// row typed into the sheet by hand.
 //
 // Ported from the standalone enrich_books_from_isbn.py script (which targeted
 // an Airtable base that's no longer part of this project) — same lookup
@@ -56,6 +57,7 @@ function runEnrichmentBatch() {
   if (guard && !guard.tryLock(0)) return;
   try {
     const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    assignMissingBookIds_(ss); // api.gs
     enrichBooksBatch_(ss);
     processToReviewBatch_(ss);
   } finally {
@@ -81,7 +83,7 @@ function enrichBooksBatch_(ss) {
     coverUrl: header.indexOf('coverurl'),
     library: header.indexOf('library'),
     copies: header.indexOf('copies'),
-    scannedTime: header.indexOf('scannedtime'),
+    added: header.indexOf('added') >= 0 ? header.indexOf('added') : header.indexOf('scannedtime'),
   };
   if (idx.title < 0 || idx.isbn < 0) return;
 
@@ -170,7 +172,7 @@ function moveNotFoundRowsToToReview_(ss, booksIdx, entries) {
     set('ISBN', entry.isbn);
     if (booksIdx.library >= 0) set('Library', row[booksIdx.library]);
     if (booksIdx.copies >= 0) set('Copies', row[booksIdx.copies] || 1);
-    if (booksIdx.scannedTime >= 0) set('Scanned time', row[booksIdx.scannedTime]);
+    if (booksIdx.added >= 0) set('Scanned time', row[booksIdx.added]);
 
     reviewSheet.appendRow(newRow);
     booksSheet.deleteRow(entry.sheetRow);
@@ -301,6 +303,8 @@ function lookupIsbn_(isbn) {
 
   if (result) {
     result.coverUrl = findCoverForBook_({ isbn, title: result.title, author: result.author }); // covers.gs
+    // No Dewey number or useful heading: Google Books' categories, when it answers.
+    if (!result.subjects) result.subjects = formatSubjects_(subjectsFor_({ words: [googleCategories_(isbn)] })) || null;
     // SBN usually gives the language; Open Library (jscmd=data) never does.
     if (!result.language) result.language = languageFromIsbn_(isbn);
     return result;
@@ -312,8 +316,8 @@ function lookupIsbn_(isbn) {
   return erred ? undefined : null;
 }
 
-function lookupSbn_(isbn) {
-  const url = 'https://opac.sbn.it/opacmobilegw/search.json?isbn=' + encodeURIComponent(isbn);
+// Parsed JSON, or undefined when the request failed (network, non-200, bad body).
+function fetchJson_(url) {
   let resp;
   try {
     resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
@@ -321,90 +325,85 @@ function lookupSbn_(isbn) {
     return undefined;
   }
   if (resp.getResponseCode() !== 200) return undefined;
-
-  let data;
   try {
-    data = JSON.parse(resp.getContentText());
+    return JSON.parse(resp.getContentText());
   } catch (e) {
     return undefined;
   }
-  if (!data || data.error) return undefined;
-  if (!data.briefRecords || !data.briefRecords.length) return null;
+}
 
-  const record = data.briefRecords[0];
-  let title = record.titolo;
-  if (title && title.indexOf(' / ') !== -1) {
-    title = title.split(' / ')[0];
+// The SBN record for an ISBN: the brief record, its language and subject
+// headings, and the Dewey number from the full record (a second request,
+// only for books SBN has). null = not in SBN, undefined = SBN didn't answer.
+function sbnRecord_(isbn) {
+  const data = fetchJson_('https://opac.sbn.it/opacmobilegw/search.json?isbn=' + encodeURIComponent(isbn));
+  if (!data || data.error) return undefined;
+  const record = (data.briefRecords || [])[0];
+  if (!record) return null;
+  let language = null;
+  const soggetti = [];
+  for (const facet of data.facetRecords || []) {
+    const values = facet.facetValues || [];
+    if (facet.facetName === 'lingua' && Array.isArray(values[0]) && values[0].length > 1) language = normalizeLanguage(String(values[0][1]));
+    if (facet.facetName === 'soggettof') values.forEach((v) => { if (Array.isArray(v) && v[0] && soggetti.indexOf(String(v[0]).trim()) < 0) soggetti.push(String(v[0]).trim()); });
   }
+  let dewey = '';
+  if (record.codiceIdentificativo) {
+    const full = fetchJson_('https://opac.sbn.it/opacmobilegw/full.json?bid=' + encodeURIComponent(record.codiceIdentificativo));
+    if (full && full.classificazioneDewey) dewey = String(full.classificazioneDewey);
+  }
+  return { record, language, soggetti: soggetti.join('; '), dewey };
+}
+
+function lookupSbn_(isbn) {
+  const sbn = sbnRecord_(isbn);
+  if (!sbn) return sbn; // null or undefined, see above
+  const record = sbn.record;
+  let title = record.titolo;
+  if (title && title.indexOf(' / ') !== -1) title = title.split(' / ')[0];
   if (title) title = title.replace(/^'+/, '').trim();
   if (!title) return null;
-
   const pub = parsePubblicazione_(record.pubblicazione);
-
-  let language = null;
-  let subjects = null;
-  const facets = data.facetRecords || [];
-  for (const facet of facets) {
-    if (facet.facetName === 'lingua' && facet.facetValues && facet.facetValues.length) {
-      const fv = facet.facetValues[0];
-      if (Array.isArray(fv) && fv.length > 1) {
-        language = normalizeLanguage(String(fv[1]));
-      }
-    }
-    if (facet.facetName === 'soggettof' && facet.facetValues && facet.facetValues.length) {
-      const names = {};
-      for (const fvv of facet.facetValues) {
-        if (Array.isArray(fvv) && fvv.length && fvv[0]) {
-          names[String(fvv[0]).trim()] = true;
-        }
-      }
-      const sorted = Object.keys(names).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
-      if (sorted.length) subjects = sorted.join(', ');
-    }
-  }
-
   return {
     source: 'OPAC SBN',
     title: title,
     author: formatAuthorName_(record.autorePrincipale),
     publisher: pub.publisher,
     year: pub.year,
-    language: language,
-    subjects: subjects,
+    language: sbn.language,
+    subjects: formatSubjects_(subjectsFor_({ dewey: sbn.dewey, words: [sbn.soggetti] })) || null, // subjects.gs
+  };
+}
+
+// Open Library's edition record: title, authors, publishers, date, and its
+// Dewey number and subjects when it has them. null / undefined as above.
+function openLibraryRecord_(isbn) {
+  const data = fetchJson_('https://openlibrary.org/api/books?bibkeys=ISBN:' + encodeURIComponent(isbn) + '&format=json&jscmd=data');
+  if (data === undefined) return undefined;
+  const record = data && data['ISBN:' + isbn];
+  if (!record || !record.title) return null;
+  const classes = record.classifications || {};
+  return {
+    title: record.title,
+    authors: (record.authors || []).map((a) => a.name).filter(Boolean).join(', '),
+    publishers: (record.publishers || []).map((p) => p.name).filter(Boolean).join(', '),
+    date: record.publish_date || '',
+    dewey: String((classes.dewey_decimal_class || [])[0] || ''),
+    subjects: (record.subjects || []).map((x) => x.name || x).filter(Boolean).join('; '),
   };
 }
 
 function lookupOpenLibrary_(isbn) {
-  const url = 'https://openlibrary.org/api/books?bibkeys=ISBN:' + encodeURIComponent(isbn) + '&format=json&jscmd=data';
-  let resp;
-  try {
-    resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-  } catch (e) {
-    return undefined;
-  }
-  if (resp.getResponseCode() !== 200) return undefined;
-
-  let data;
-  try {
-    data = JSON.parse(resp.getContentText());
-  } catch (e) {
-    return undefined;
-  }
-
-  const record = data['ISBN:' + isbn];
-  if (!record || !record.title) return null;
-
-  const authors = (record.authors || []).map((a) => a.name).filter(Boolean).join(', ') || null;
-  const publishers = (record.publishers || []).map((p) => p.name).filter(Boolean).join(', ') || null;
-
+  const ol = openLibraryRecord_(isbn);
+  if (!ol) return ol;
   return {
     source: 'Open Library',
-    title: record.title,
-    author: authors,
-    publisher: publishers,
-    year: record.publish_date || null,
+    title: ol.title,
+    author: ol.authors || null,
+    publisher: ol.publishers || null,
+    year: ol.date || null,
     language: null,
-    subjects: null,
+    subjects: formatSubjects_(subjectsFor_({ dewey: ol.dewey, words: [ol.subjects] })) || null,
   };
 }
 
@@ -460,34 +459,4 @@ function languageFromIsbn_(raw) {
 
 function cleanIsbn_(raw) {
   return String(raw || '').replace(/[^0-9Xx]/g, '');
-}
-
-// ONE-OFF MIGRATION — run once manually from the Apps Script editor's
-// function picker. Handles rows left stuck in Books with the old sentinel
-// title from before moveNotFoundRowsToToReview_ existed: clears their Title
-// back to blank (restoring the normal "pending enrichment" state) and runs
-// runEnrichmentBatch() immediately, which re-confirms the miss and moves
-// them to ToReview via the current logic — no separate move code needed
-// here. Safe to re-run; a no-op once no sentinel rows remain.
-function migrateStuckNotFoundRows_oneOff() {
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  const sheet = ss.getSheetByName('Books');
-  if (!sheet) return;
-
-  const values = sheet.getDataRange().getValues();
-  const header = values[0].map(normalizeHeaderKey);
-  const titleCol = header.indexOf('title');
-  if (titleCol < 0) return;
-
-  const SENTINEL = '⚠️ ISBN non trovato — inserisci manualmente';
-  let cleared = 0;
-  for (let r = 1; r < values.length; r++) {
-    if (String(values[r][titleCol] || '').trim() === SENTINEL) {
-      sheet.getRange(r + 1, titleCol + 1).setValue('');
-      cleared++;
-    }
-  }
-
-  Logger.log('Cleared ' + cleared + ' stuck "not found" row(s).');
-  if (cleared > 0) runEnrichmentBatch();
 }

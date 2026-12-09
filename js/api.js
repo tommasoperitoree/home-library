@@ -72,10 +72,12 @@ export function connectLink() {
 /* ---------- shapes ---------- */
 
 // Server/sync format (see parseBooks in apps-script/api.gs):
-//   { r, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, rb, added }
+//   { r, id, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, rb, rd, added }
+// `id` here is the app's own key: the BookID when the row has one.
 export function fromApi(c, i = 0) {
   return {
-    id: c.r ? 'r' + c.r : 'i' + i + ':' + c.t,
+    id: c.id ? String(c.id) : c.r ? 'r' + c.r : 'i' + i + ':' + c.t,
+    bookId: String(c.id || ''),
     row: c.r || 0,
     title: String(c.t || ''),
     author: String(c.a || ''),
@@ -92,12 +94,14 @@ export function fromApi(c, i = 0) {
     notes: String(c.notes || ''),
     copies: Number(c.copies) || 1,
     readBy: Array.isArray(c.rb) ? c.rb : [],
+    readOn: c.rd && typeof c.rd === 'object' ? c.rd : {}, // { reader: 'yyyy-mm-dd' finished }
     added: toISO(c.added),
   };
 }
 function loanFromApi(l) {
   return {
     id: String(l.id || ''),
+    bookId: String(l.bookId || ''),
     title: String(l.book || ''),
     shelf: String(l.library || ''),
     lentBy: String(l.lentBy || ''),
@@ -182,12 +186,13 @@ export async function call(action, fields) {
 export function saveCache(state) {
   if (demo) return;
   const books = state.books.map(toApi);
-  const loans = state.loans.map((l) => ({ id: l.id, book: l.title, library: l.shelf, lentBy: l.lentBy, borrowedBy: l.borrowedBy, dateLent: l.date, expectedReturn: l.due, notes: l.notes }));
+  const loans = state.loans.map((l) => ({ id: l.id, bookId: l.bookId, book: l.title, library: l.shelf, lentBy: l.lentBy, borrowedBy: l.borrowedBy, dateLent: l.date, expectedReturn: l.due, notes: l.notes }));
   LS.set(CACHE_KEY, { books, loans, updatedAt: new Date().toISOString() });
 }
 function toApi(b) {
   const c = { t: b.title, a: b.author };
   if (b.row) c.r = b.row;
+  if (b.bookId) c.id = b.bookId;
   if (b.shelf) c.l = b.shelf;
   if (b.lang && b.lang !== 'Italian') c.lang = b.lang;
   if (b.heldBy) c.h = b.heldBy;
@@ -201,6 +206,7 @@ function toApi(b) {
   if (b.notes) c.notes = b.notes;
   if (b.copies > 1) c.copies = b.copies;
   if (b.readBy.length) c.rb = b.readBy;
+  if (Object.keys(b.readOn || {}).length) c.rd = b.readOn;
   if (b.added) c.added = b.added;
   return c;
 }
@@ -217,11 +223,13 @@ const demoServer = (() => {
     if (db) return db;
     const get = (u) => fetch(u).then((r) => r.json()).catch(() => []);
     const [books, loans] = await Promise.all([get('data/books.json'), get('data/loans.json')]);
-    db = { books: books.map((b, i) => ({ ...b, r: b.r || i + 2 })), loans };
+    db = { books: books.map((b, i) => ({ ...b, r: b.r || i + 2, id: b.id || bid(i + 1) })), loans };
     return db;
   }
   const clone = (o) => JSON.parse(JSON.stringify(o));
-  const find = (p) => db.books.find((b) => b.r === p.row && b.t === p.title) || db.books.find((b) => b.t === p.title);
+  const bid = (n) => 'B' + String(n).padStart(4, '0');
+  const newId = () => bid(Math.max(0, ...db.books.map((b) => +String(b.id).slice(1) || 0)) + 1);
+  const find = (p) => (p.id && db.books.find((b) => b.id === p.id)) || db.books.find((b) => b.r === p.row && b.t === p.title) || db.books.find((b) => b.t === p.title);
   const need = (p) => { const b = find(p); if (!b) throw new Error('book not found: ' + p.title); return b; };
   const nextRow = () => Math.max(1, ...db.books.map((b) => b.r)) + 1;
   const key = (s) => String(s || '').replace(/[^0-9X]/gi, '');
@@ -233,27 +241,35 @@ const demoServer = (() => {
       await ready();
       await sleep(220);
       if (a === 'addBook') {
-        const b = { r: nextRow(), t: p.title, a: p.author || '', added: todayISO() };
+        const b = { r: nextRow(), id: newId(), t: p.title, a: p.author || '', added: todayISO() };
         if (p.shelf) b.l = p.shelf;
         if (p.language && p.language !== 'Italian') b.lang = p.language;
-        for (const [k, v] of [['isbn', p.isbn], ['pub', p.publisher], ['year', p.year], ['cover', p.coverUrl], ['sn', p.seriesName], ['so', p.seriesOrder], ['notes', p.notes]]) if (v) b[k] = v;
+        for (const [k, v] of [['isbn', p.isbn], ['pub', p.publisher], ['year', p.year], ['cover', p.coverUrl], ['sn', p.seriesName], ['so', p.seriesOrder], ['notes', p.notes], ['subjects', p.subjects]]) if (v) b[k] = v;
         db.books.push(b);
         return ok(b);
       }
       if (a === 'setHeldBy') { const b = need(p); if (p.heldBy) b.h = p.heldBy; else delete b.h; if (p.library !== undefined) b.l = p.library; return ok(b); }
       if (a === 'setLibrary') { const b = need(p); b.l = p.library; return ok(b); }
-      if (a === 'setRead') { const b = need(p); const rb = (b.rb || []).filter((m) => m !== p.member); if (p.read) rb.push(p.member); b.rb = rb; return ok(b, { readBy: rb }); }
+      if (a === 'setRead') {
+        const b = need(p);
+        const rb = (b.rb || []).filter((m) => m !== p.member);
+        const rd = { ...(b.rd || {}) };
+        delete rd[p.member];
+        if (p.read !== false) { rb.push(p.member); rd[p.member] = p.date || todayISO(); }
+        b.rb = rb; b.rd = rd;
+        return ok(b, { readBy: rb });
+      }
       if (a === 'setCover') { const b = need(p); b.cover = p.cover; return ok(b); }
       if (a === 'updateBook') {
         const b = need(p), q = p.patch || {};
-        const map = { title: 't', author: 'a', publisher: 'pub', year: 'year', language: 'lang', isbn: 'isbn', notes: 'notes', seriesName: 'sn', seriesOrder: 'so', cover: 'cover', copies: 'copies', library: 'l' };
+        const map = { title: 't', author: 'a', publisher: 'pub', year: 'year', language: 'lang', isbn: 'isbn', notes: 'notes', seriesName: 'sn', seriesOrder: 'so', cover: 'cover', copies: 'copies', library: 'l', subjects: 'subjects' };
         for (const k in q) if (map[k]) { if (q[k] === '' || q[k] === null) delete b[map[k]]; else b[map[k]] = q[k]; }
         if (q.title && q.title !== p.title) db.loans.forEach((l) => { if (l.book === p.title) l.book = q.title; });
         return ok(b);
       }
       if (a === 'deleteBook') { const b = need(p); db.books = db.books.filter((x) => x !== b); return { ok: true }; }
       if (a === 'lendBook') {
-        const l = { id: 'L' + String(db.loans.length + 10).padStart(3, '0'), book: p.title, library: p.library || '', lentBy: p.lentBy, borrowedBy: p.borrowedBy, dateLent: todayISO(), expectedReturn: p.expectedReturn || '', notes: p.notes || '' };
+        const l = { id: 'L' + String(db.loans.length + 10).padStart(3, '0'), bookId: find(p)?.id || '', book: p.title, library: p.library || '', lentBy: p.lentBy, borrowedBy: p.borrowedBy, dateLent: todayISO(), expectedReturn: p.expectedReturn || '', notes: p.notes || '' };
         db.loans.push(l);
         return { ok: true, loanId: l.id, loan: clone(l) };
       }
@@ -262,8 +278,8 @@ const demoServer = (() => {
         if (!l) throw new Error('loan not found');
         db.loans = db.loans.filter((x) => x !== l);
         if (p.library === undefined) return { ok: true };
-        let b = find({ title: p.title });
-        if (!b) { b = { r: nextRow(), t: p.title, a: '', l: p.library, added: todayISO() }; db.books.push(b); return ok(b, { addedToBooks: true }); }
+        let b = find({ id: p.id || l.bookId, title: p.title });
+        if (!b) { b = { r: nextRow(), id: newId(), t: p.title, a: '', l: p.library, added: todayISO() }; db.books.push(b); return ok(b, { addedToBooks: true }); }
         b.l = p.library; delete b.h;
         return ok(b);
       }
@@ -272,7 +288,7 @@ const demoServer = (() => {
         if (ex.length) return { ok: true, status: 'duplicate', isbn: p.isbn };
         const m = LOOK[p.isbn];
         if (!m) return { ok: true, status: 'notFound', isbn: p.isbn };
-        const b = { r: nextRow(), t: m.title, a: m.author, isbn: p.isbn, pub: m.publisher, year: m.year, l: p.library, added: todayISO() };
+        const b = { r: nextRow(), id: newId(), t: m.title, a: m.author, isbn: p.isbn, pub: m.publisher, year: m.year, l: p.library, added: todayISO() };
         db.books.push(b);
         return ok(b, { status: 'added' });
       }
@@ -281,8 +297,8 @@ const demoServer = (() => {
         const src = p.isbn ? db.books.find((x) => key(x.isbn) === key(p.isbn)) : need(p);
         const same = db.books.find((x) => (p.isbn ? key(x.isbn) === key(p.isbn) : x.t === src.t) && (x.l || '') === p.library);
         if (same) { same.copies = (same.copies || 1) + 1; return ok(same, { status: 'incremented', copies: same.copies }); }
-        const b = { ...clone(src), r: nextRow(), l: p.library, copies: 1, added: todayISO() };
-        delete b.h; delete b.rb;
+        const b = { ...clone(src), r: nextRow(), id: newId(), l: p.library, copies: 1, added: todayISO() };
+        delete b.h; delete b.rb; delete b.rd;
         db.books.push(b);
         return ok(b, { status: 'added', copies: 1 });
       }

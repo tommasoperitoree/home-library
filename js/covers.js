@@ -3,9 +3,10 @@
 // no artwork for.
 //
 // Finding covers on the web happens in the browser (fast, parallel, and it
-// doesn't spend the script's URL-fetch quota): Open Library, Google Books and
-// Amazon by ISBN, then Google Books and Open Library searches by title and
-// author for books without one. A cover found for a book without one is
+// doesn't spend the script's URL-fetch quota): IBS/laFeltrinelli (which has
+// almost every Italian ISBN), Open Library, Google Books, Amazon and
+// Libraccio by ISBN, then Google Books and Open Library searches by title and
+// author for books without one. Same sources as apps-script/covers.gs. A cover found for a book without one is
 // saved to the sheet (setCover), so every phone gets it; the Apps Script
 // backfill (apps-script/covers.gs) does the same job from the server side.
 
@@ -64,9 +65,10 @@ function probe(url, ms = 8000) {
     im.src = url;
   });
 }
-// Amazon answers a missing cover with a 1×1 gif, Google with a wide
-// "image not available" card: a real cover is book-shaped.
-const looksLikeCover = (r) => r && r.w >= 60 && r.h >= 90 && r.h > r.w * 1.15;
+// A real cover is book-shaped. That rules out the shops' square "Copertina
+// in arrivo", Amazon's 1×1 gif and Google's "image not available" (128×170
+// exactly, the one placeholder that is portrait).
+const looksLikeCover = (r) => r && r.w >= 70 && r.h >= 110 && r.h > r.w * 1.15 && !(r.w === 128 && r.h === 170);
 
 async function getJSON(url, ms = 9000) {
   const ctl = new AbortController();
@@ -102,9 +104,11 @@ const gbImage = (links) => {
 async function byIsbn(isbn) {
   const ten = isbn10(isbn);
   const urls = [
+    `https://www.ibs.it/images/${isbn}_0_536_0_75.jpg`,
     `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`,
     `https://books.google.com/books/content?vid=ISBN${isbn}&printsec=frontcover&img=1&zoom=1&fife=w600`,
     ten && `https://images-na.ssl-images-amazon.com/images/P/${ten}.01.LZZZZZZZ.jpg`,
+    `https://www.libraccio.it/images/${isbn}_0_0_0_0.jpg`,
   ].filter(Boolean);
   const sizes = await Promise.all(urls.map((u) => probe(u)));
   return urls.filter((_, i) => looksLikeCover(sizes[i]));

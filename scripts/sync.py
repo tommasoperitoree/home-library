@@ -2,8 +2,8 @@
 """Sync the family library spreadsheet into data/books.json and data/loans.json.
 
 Downloads the Google Sheets file (exported as .xlsx) from Google Drive using a
-service account, parses the "Books" and "Loans" sheets, and writes the compact
-JSON formats consumed by the PWA.
+service account, parses the "Books", "ReadLog" and "Loans" sheets, and writes
+the compact JSON formats consumed by the PWA.
 
 Requirements:
     pip install openpyxl requests google-auth google-api-python-client
@@ -118,10 +118,44 @@ def dmy_date(value):
     return text(value)
 
 
+# Same order as FAMILY_MEMBERS in apps-script/api.gs and MEMBERS in js/family.js.
+FAMILY = ['Papà', 'Mamma', 'Tommi', 'Vitto', 'Checco', 'Giachi', 'Gio', 'Ale']
+
+
+def family_order(names):
+    rank = lambda n: (FAMILY.index(n) if n in FAMILY else len(FAMILY), n)
+    return sorted(set(names), key=rank)
+
+
+def parse_reads(workbook):
+    """{BookID: {reader: 'yyyy-mm-dd' or ''}} from ReadLog, like readsByBook_() in api.gs."""
+    if 'ReadLog' not in workbook.sheetnames:
+        return {}
+    rows = list(workbook['ReadLog'].iter_rows(values_only=True))
+    if not rows:
+        return {}
+    idx = header_index(rows[0])
+    reads = {}
+    for row in rows[1:]:
+        def cell(name):
+            i = idx.get(name)
+            return row[i] if i is not None and i < len(row) else None
+        book_id, reader = text(cell('bookid')), text(cell('reader'))
+        if not book_id or not reader:
+            continue
+        finished = cell('finished')
+        day = finished.strftime('%Y-%m-%d') if hasattr(finished, 'strftime') else ''
+        per_book = reads.setdefault(book_id, {})
+        if reader not in per_book or day > per_book[reader]:
+            per_book[reader] = day
+    return reads
+
+
 def parse_books(workbook):
     """Same compact shape as parseBooks() in apps-script/api.gs."""
     if 'Books' not in workbook.sheetnames:
         return []
+    reads = parse_reads(workbook)
     rows = list(workbook['Books'].iter_rows(values_only=True))
     if not rows:
         return []
@@ -139,6 +173,7 @@ def parse_books(workbook):
 
         book = {'r': row_number, 't': title, 'a': text(cell('author'))}
         optional = {
+            'id': text(cell('bookid')),
             'l': text(cell('library')),
             'lang': normalize_language(text(cell('language'))),
             'h': text(cell('heldby')),
@@ -150,7 +185,8 @@ def parse_books(workbook):
             'cover': text(cell('coverurl')),
             'subjects': text(cell('subjects')),
             'notes': text(cell('notes')),
-            'added': iso_date(cell('scannedtime')),
+            # "Added" was called "Scanned time" before prepareSheet.
+            'added': iso_date(cell('added') if 'added' in idx else cell('scannedtime')),
         }
         book.update({k: v for k, v in optional.items() if v})
 
@@ -158,9 +194,16 @@ def parse_books(workbook):
         if isinstance(copies, (int, float)) and copies > 1:
             book['copies'] = int(copies)
 
-        read_by = [n.strip() for n in re.split(r'[,;]', text(cell('readby'))) if n.strip()]
-        if read_by:
-            book['rb'] = read_by
+        # Who read it: ReadLog, plus the old ReadBy column until prepareSheet folds it in.
+        when = dict(reads.get(book.get('id'), {}))
+        for name in re.split(r'[,;]', text(cell('readby'))):
+            if name.strip():
+                when.setdefault(name.strip(), '')
+        if when:
+            book['rb'] = family_order(when)
+            dated = {n: when[n] for n in book['rb'] if when[n]}
+            if dated:
+                book['rd'] = dated
 
         books.append(book)
     return books
@@ -186,6 +229,7 @@ def parse_loans(workbook):
             continue
         loans.append({
             'id': text(cell('loanid')),
+            'bookId': text(cell('bookid')),
             'book': book,
             'library': text(cell('library')),
             'lentBy': text(cell('lentbyfamilymember')),
