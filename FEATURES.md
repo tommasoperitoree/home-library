@@ -16,7 +16,8 @@ The README explains how to set things up; this file is the backlog.
 - Adding: shelf first, then continuous camera scanning (BarcodeDetector or ZXing), a photo of the back cover, a typed or dictated ISBN (catalogue lookup → review form), or a manual form with live cover preview and cover picker. Duplicates show every shelf with a copies stepper and "una copia anche qui".
 - Covers everywhere: real covers when known (bottom-aligned at their own aspect ratio), cloth-bound drawn covers otherwise; background search from the browser, saved to the sheet.
 - Connection link (`#connect=`) instead of a token in the source; read-only until a device is connected.
-- Offline: last copy in localStorage, then the nightly `data/*.json`; network-first service worker.
+- Offline: last copy in localStorage, then the nightly `data/*.json`; network-first service worker that falls back to the saved files after 2.5 s on a slow connection.
+- Speed: Open Library covers (≈2 s each through archive.org) are kept by the service worker after the first load; each cover's shape is remembered so frames don't jump; a refresh that brings nothing new doesn't redraw; a cover link that answers 404 is replaced (or cleared for the backfill); the automatic cover search waits until the screen's covers have loaded.
 - Home-screen icon in the iOS 26 Liquid Glass style, "Elle + ramo": a glass book on a lit glass shelf with the branch from the stairs leaning over it, on the wall's terracotta. The other designs considered are in `icons/proposals/`. Android shortcuts Aggiungi / Cerca; `?demo` mode on the bundled data.
 
 ### The script
