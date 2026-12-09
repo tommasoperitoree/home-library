@@ -132,6 +132,22 @@ def family_order(names):
     return sorted(set(names), key=rank)
 
 
+FORMATS = ['Kindle', 'Apple Books', 'eBook', 'Audiolibro']
+FORMAT_ALIASES = {'kindle': 'Kindle', 'kindleedition': 'Kindle', 'amazonkindle': 'Kindle', 'applebooks': 'Apple Books',
+                  'ibooks': 'Apple Books', 'apple': 'Apple Books', 'ebook': 'eBook', 'epub': 'eBook', 'pdf': 'eBook',
+                  'digitale': 'eBook', 'audiolibro': 'Audiolibro', 'audiobook': 'Audiolibro', 'audible': 'Audiolibro'}
+
+
+def normalize_formats(value):
+    out = []
+    for x in value.split(','):
+        x = x.strip()
+        if x:
+            out.append(FORMAT_ALIASES.get(re.sub(r'[^a-z]', '', x.lower()), x))
+    out = list(dict.fromkeys(out))
+    return sorted(out, key=lambda f: FORMATS.index(f) if f in FORMATS else len(FORMATS))
+
+
 def parse_reads(workbook, sheet='ReadLog', date_col='finished'):
     """{BookID: {reader: 'yyyy-mm-dd' or ''}} from ReadLog (or ToRead with date_col 'added'),
     like readsByBook_() / toReadByBook_() in api.gs."""
@@ -204,6 +220,11 @@ def parse_books(workbook):
         copies = max(int(copies) if isinstance(copies, (int, float)) else 1, len(shelves), 1)
         if copies > 1:
             book['copies'] = copies
+
+        # Digital copies we own (Kindle, Apple Books…), like normalizeFormats_() in api.gs.
+        formats = normalize_formats(text(cell('format')))
+        if formats:
+            book['f'] = ', '.join(formats)
 
         # Who read it: ReadLog, plus the old ReadBy column until prepareSheet folds it in.
         when = dict(reads.get(book.get('id'), {}))

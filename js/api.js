@@ -72,9 +72,11 @@ export function connectLink() {
 /* ---------- shapes ---------- */
 
 // Server/sync format (see parseBooks in apps-script/api.gs):
-//   { r, id, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, rb, rd, tr, added }
+//   { r, id, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, f, rb, rd, tr, added }
+// `f` lists the digital copies we own ("Kindle, Apple Books"); with no shelf the book is digital only.
 // `l` lists the book's shelves, "A, B"; `copies` is never fewer than them.
 // `id` here is the app's own key: the BookID when the row has one.
+export const FORMATS = ['Kindle', 'Apple Books', 'eBook', 'Audiolibro'];
 export const splitShelves = (v) => [...new Set(String(v || '').split(',').map((x) => x.trim()).filter(Boolean))];
 const copiesFor = (raw, shelves) => Math.max(1, shelves.length, Math.floor(Number(raw)) || 1);
 export function fromApi(c, i = 0) {
@@ -98,6 +100,7 @@ export function fromApi(c, i = 0) {
     subjects: String(c.subjects || ''),
     notes: String(c.notes || ''),
     copies: copiesFor(c.copies, shelves),
+    formats: splitShelves(c.f),
     readBy: Array.isArray(c.rb) ? c.rb : [],
     readOn: c.rd && typeof c.rd === 'object' ? c.rd : {}, // { reader: 'yyyy-mm-dd' finished }
     toRead: c.tr && typeof c.tr === 'object' ? c.tr : {}, // { reader: 'yyyy-mm-dd' added to their Da leggere }
@@ -226,6 +229,7 @@ function toApi(b) {
   if (b.subjects) c.subjects = b.subjects;
   if (b.notes) c.notes = b.notes;
   if (b.copies > 1) c.copies = b.copies;
+  if (b.formats?.length) c.f = b.formats.join(', ');
   if (b.readBy.length) c.rb = b.readBy;
   if (Object.keys(b.readOn || {}).length) c.rd = b.readOn;
   if (Object.keys(b.toRead || {}).length) c.tr = b.toRead;
@@ -287,7 +291,7 @@ const demoServer = (() => {
         const b = { r: nextRow(), id: newId(), t: p.title, a: p.author || '', added: todayISO() };
         setShelves(b, splitShelves(p.shelf));
         if (p.language && p.language !== 'Italian') b.lang = p.language;
-        for (const [k, v] of [['isbn', p.isbn], ['pub', p.publisher], ['year', p.year], ['cover', p.coverUrl], ['sn', p.seriesName], ['so', p.seriesOrder], ['notes', p.notes], ['subjects', p.subjects]]) if (v) b[k] = v;
+        for (const [k, v] of [['isbn', p.isbn], ['pub', p.publisher], ['year', p.year], ['cover', p.coverUrl], ['sn', p.seriesName], ['so', p.seriesOrder], ['notes', p.notes], ['subjects', p.subjects], ['f', p.format]]) if (v) b[k] = v;
         db.books.push(b);
         if (p.isbn) db.review = db.review.filter((x) => key(x.isbn) !== key(p.isbn));
         return ok(b);
@@ -332,7 +336,7 @@ const demoServer = (() => {
       if (a === 'setCover') { const b = need(p); b.cover = p.cover; return ok(b); }
       if (a === 'updateBook') {
         const b = need(p), q = p.patch || {};
-        const map = { title: 't', author: 'a', publisher: 'pub', year: 'year', language: 'lang', isbn: 'isbn', notes: 'notes', seriesName: 'sn', seriesOrder: 'so', cover: 'cover', copies: 'copies', library: 'l', subjects: 'subjects' };
+        const map = { title: 't', author: 'a', publisher: 'pub', year: 'year', language: 'lang', isbn: 'isbn', notes: 'notes', seriesName: 'sn', seriesOrder: 'so', cover: 'cover', copies: 'copies', library: 'l', subjects: 'subjects', format: 'f' };
         for (const k in q) if (map[k]) { if (q[k] === '' || q[k] === null) delete b[map[k]]; else b[map[k]] = q[k]; }
         setShelves(b, shelvesOf(b));
         if (q.title && q.title !== p.title) db.loans.forEach((l) => { if (l.book === p.title) l.book = q.title; });

@@ -36,6 +36,7 @@ The README explains how to set things up; this file is the backlog.
 - Subjects: 25 Dewey-based subjects (`subjects.gs`, `js/family.js`), from SBN's Dewey number, then subject headings / Open Library / Google categories; chips on the book page and in the forms, an Argomento filter with "Da classificare".
 - BookID column; writes find a book by BookID first; loans store the BookID.
 - ReadLog sheet (BookID, Reader, Finished): "Segna come letto" asks the day you finished; Io shows "Letti nel 2026" and the rest; Famiglia counts this year's reads.
+- Digital books: Books column Format (Kindle, Apple Books, eBook, Audiolibro; `f` in the JSON). Digital only = a format and no shelf: status "Su Kindle", no take/lend/copies, "In casa" leaves it out, Copie counts paper only; Scaffale filter, sort by shelf and Famiglia have a group per format. Add with Scaffale → Digitale in the + sheet (the scanner is off for it); a known ISBN gets the format added instead of a paper copy.
 - ToRead sheet (BookID, Reader, Added): "Aggiungi a Da leggere" on a book's page; marking it read takes it off (`setToRead`, `setRead`). "Importa letture" brings reads and Da leggere from `imports/letture.json` (Goodreads/Bookshelf exports matched to BookIDs).
 - One backfill every 10 minutes for covers, subjects and BookIDs.
 - `prepareSheet`: the sheet becomes a database only (no formulas, colours, summary tabs). HomeLibrary_v2.gs, EnrichISBNBooks_v2.gs, Code_v2.gs replaced by `sheet.gs`; the iOS Shortcut runs the app's scan path.

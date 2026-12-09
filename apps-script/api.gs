@@ -12,10 +12,12 @@
 // summary tabs. Columns are found by header name, so their order is free.
 //   Books     BookID, Title, Author, Library, Copies, ISBN, Publisher, Year,
 //             Language, Held By, Subjects, Notes, Cover URL (or Cover), Added,
-//             SeriesName, SeriesOrder
+//             SeriesName, SeriesOrder, Format
 //             One row per book (per edition): Library lists every shelf it
 //             is on ("A, B"), Copies counts them all and is never fewer than
-//             the shelves.
+//             the shelves. Format lists the digital copies we own (Kindle,
+//             Apple Books, eBook, Audiolibro); a book with a Format and no
+//             shelf is digital only. Copies counts paper only.
 //   Loans     LoanID, BookID, Book Title, Library, Lent By (family member),
 //             Borrowed By (external), Date Lent, Expected Return,
 //             Date Returned, Notes
@@ -151,7 +153,8 @@ function withLock_(fn, ms) {
 // Compact book format shared with scripts/sync.py and js/api.js:
 //   { r: row, id: BookID, t: title, a: author, l: shelves ("A, B"), lang (omitted when
 //     Italian), h: held by, sn/so: series name/order, isbn, pub, year, cover,
-//     subjects, notes, copies (when > 1), added: 'yyyy-mm-dd',
+//     subjects, notes, copies (when > 1), f: digital formats ("Kindle, Apple Books"),
+//     added: 'yyyy-mm-dd',
 //     rb: [read by, family order], rd: { reader: 'yyyy-mm-dd' finished },
 //     tr: { reader: 'yyyy-mm-dd' added to their Da leggere } }
 // `reads` is readsByBook_(), `toRead` toReadByBook_(): { BookID: { reader: 'yyyy-mm-dd' or '' } }.
@@ -159,7 +162,7 @@ function withLock_(fn, ms) {
 function _bookReader_(header, reads, toRead) {
   const idx = {};
   ['bookid', 'title', 'author', 'library', 'language', 'heldby', 'seriesname', 'seriesorder', 'isbn', 'publisher', 'year',
-    'coverurl', 'subjects', 'notes', 'copies', 'readby'].forEach((k) => { idx[k] = header.indexOf(k); });
+    'coverurl', 'subjects', 'notes', 'copies', 'readby', 'format'].forEach((k) => { idx[k] = header.indexOf(k); });
   idx.added = header.indexOf('added') >= 0 ? header.indexOf('added') : header.indexOf('scannedtime');
   const tz = Session.getScriptTimeZone();
   return (row, rowNum) => {
@@ -184,6 +187,7 @@ function _bookReader_(header, reads, toRead) {
     put('notes', str('notes'));
     const copies = copiesFor_(raw('copies'), splitShelves_(str('library')));
     if (copies > 1) book.copies = copies;
+    put('f', joinShelves_(normalizeFormats_(str('format'))));
     const added = raw('added');
     if (isDate_(added)) book.added = Utilities.formatDate(added, tz, 'yyyy-MM-dd');
     // Who read it: the ReadLog, plus the old ReadBy column until prepareSheet folds it in.
@@ -391,6 +395,7 @@ function handleAddBook(ss, p) {
       seriesname: p.seriesName,
       seriesorder: _numberish_(p.seriesOrder),
       heldby: p.heldBy,
+      format: joinShelves_(normalizeFormats_(p.format)),
       added: new Date(),
     });
     // A book typed in for a scanned ISBN no catalogue knew: it's no longer waiting.
@@ -405,7 +410,7 @@ function handleAddBook(ss, p) {
 const PATCH_COLUMNS = {
   title: 'title', author: 'author', publisher: 'publisher', year: 'year', language: 'language',
   isbn: 'isbn', notes: 'notes', subjects: 'subjects', seriesName: 'seriesname', seriesOrder: 'seriesorder',
-  cover: 'coverurl', copies: 'copies', library: 'library',
+  cover: 'coverurl', copies: 'copies', library: 'library', format: 'format',
 };
 function handleUpdateBook(ss, p) {
   const patch = p.patch || {};
@@ -414,6 +419,7 @@ function handleUpdateBook(ss, p) {
     const i = _needBookIndex_(t, p);
     const rowNum = i + 1;
     const oldTitle = String(t.values[i][t.col('title')] || '').trim();
+    if ('format' in patch) _ensureColumn_(t, 'Format');
     for (const key in patch) {
       const colKey = PATCH_COLUMNS[key];
       const c = colKey ? t.col(colKey) : -1;
@@ -425,6 +431,7 @@ function handleUpdateBook(ss, p) {
       if (key === 'seriesOrder') v = _numberish_(v);
       if (key === 'copies') v = Math.max(1, Math.floor(Number(v)) || 1);
       if (key === 'library') v = joinShelves_(splitShelves_(v));
+      if (key === 'format') v = joinShelves_(normalizeFormats_(v));
       if (key === 'language') v = v ? normalizeLanguage(v) : '';
       if (key === 'subjects') v = formatSubjects_(Array.isArray(patch[key]) ? patch[key] : v);
       t.sheet.getRange(rowNum, c + 1).setValue(v);
@@ -1018,7 +1025,10 @@ function _appendBooksRow_(ss, fields) {
   if ('library' in fields) fields.library = joinShelves_(splitShelves_(fields.library));
   if (fields.title) fields.title = tidyTitle_(fields.title);
   fields.copies = copiesFor_(fields.copies, splitShelves_(fields.library));
+  // Digital only: no paper copy to count.
+  if (fields.format && !splitShelves_(fields.library).length) fields.copies = '';
   const t = _booksTable_(ss);
+  if (fields.format) _ensureColumn_(t, 'Format');
   // "Added" was called "Scanned time" before prepareSheet.
   if ('added' in fields && t.header.indexOf('added') < 0) fields.scannedtime = fields.added;
   if ('scannedtime' in fields && t.header.indexOf('scannedtime') < 0) fields.added = fields.scannedtime;
@@ -1032,6 +1042,33 @@ function _appendBooksRow_(ss, fields) {
   }
   t.sheet.appendRow(row);
   return t.sheet.getLastRow();
+}
+
+// Digital formats, in this order; anything else typed by hand is kept as is.
+const FORMATS = ['Kindle', 'Apple Books', 'eBook', 'Audiolibro'];
+function normalizeFormats_(value) {
+  const canon = (x) => {
+    const k = String(x).toLowerCase().replace(/[^a-z]/g, '');
+    if (k === 'kindle' || k === 'kindleedition' || k === 'amazonkindle') return 'Kindle';
+    if (k === 'applebooks' || k === 'ibooks' || k === 'apple') return 'Apple Books';
+    if (k === 'ebook' || k === 'epub' || k === 'pdf' || k === 'digitale') return 'eBook';
+    if (k === 'audiolibro' || k === 'audiobook' || k === 'audible') return 'Audiolibro';
+    return String(x).trim();
+  };
+  const list = splitShelves_(Array.isArray(value) ? value.join(', ') : value).map(canon).filter(Boolean);
+  const rank = (f) => (FORMATS.indexOf(f) >= 0 ? FORMATS.indexOf(f) : FORMATS.length);
+  return Array.from(new Set(list)).sort((a, b) => rank(a) - rank(b));
+}
+
+// Adds a column at the end of Books when the sheet doesn't have it yet.
+function _ensureColumn_(t, name) {
+  const key = normalizeHeaderKey(name);
+  if (t.col(key) >= 0) return t.col(key);
+  const c = t.header.length;
+  t.sheet.getRange(1, c + 1).setValue(name);
+  t.header.push(key);
+  t.values.forEach((r, i) => { r[c] = i === 0 ? name : ''; });
+  return c;
 }
 
 // Appends a ToReview row from { 'Header Name': value }.

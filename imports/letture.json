@@ -264,5 +264,175 @@
   "list": "toread",
   "date": "",
   "note": "Bookshelf: All'origine della pretesa cristiana"
+ },
+ {
+  "id": "B0691",
+  "format": "Kindle",
+  "note": "Goodreads: Night, Kindle Edition (la copia di carta è già in casa)"
+ },
+ {
+  "book": {
+   "title": "Il ciclo dell'eredità",
+   "author": "Christopher Paolini",
+   "isbn": "8858626850",
+   "publisher": "Rizzoli",
+   "year": "2012",
+   "language": "Italian"
+  },
+  "format": "Kindle",
+  "reader": "Tommi",
+  "list": "read",
+  "date": "2016-10-23",
+  "note": "Goodreads: Kindle Edition, read"
+ },
+ {
+  "book": {
+   "title": "Disarming Beauty: Essays on Faith, Truth, and Freedom",
+   "author": "Julián Carrón",
+   "isbn": "",
+   "publisher": "University of Notre Dame Press",
+   "year": "2017",
+   "language": "English"
+  },
+  "format": "Kindle",
+  "reader": "Tommi",
+  "list": "own",
+  "date": "",
+  "note": "Goodreads: Kindle Edition, currently-reading"
+ },
+ {
+  "book": {
+   "title": "A Wrinkle in Time",
+   "author": "Madeleine L'Engle",
+   "isbn": "",
+   "publisher": "Square Fish",
+   "year": "2007",
+   "language": "English"
+  },
+  "format": "Kindle",
+  "reader": "Tommi",
+  "list": "read",
+  "date": "2018-04-23",
+  "note": "Goodreads: Kindle Edition, read"
+ },
+ {
+  "book": {
+   "title": "Set All Afire: A Novel of St. Francis Xavier",
+   "author": "Louis de Wohl",
+   "isbn": "9781681494302",
+   "publisher": "Ignatius Press",
+   "year": "2010",
+   "language": "English"
+  },
+  "format": "Kindle",
+  "reader": "Tommi",
+  "list": "own",
+  "date": "",
+  "note": "Goodreads: Kindle Edition, currently-reading"
+ },
+ {
+  "book": {
+   "title": "Uncle Tom's Cabin",
+   "author": "Harriet Beecher Stowe",
+   "isbn": "",
+   "publisher": "",
+   "year": "2012",
+   "language": "English"
+  },
+  "format": "Kindle",
+  "reader": "Tommi",
+  "list": "own",
+  "date": "",
+  "note": "Goodreads: Kindle Edition, currently-reading"
+ },
+ {
+  "book": {
+   "title": "The Hobbit",
+   "author": "J.R.R. Tolkien",
+   "isbn": "",
+   "publisher": "Houghton Mifflin Harcourt",
+   "year": "2012",
+   "language": "English"
+  },
+  "format": "eBook",
+  "reader": "Tommi",
+  "list": "own",
+  "date": "",
+  "note": "Goodreads: ebook, currently-reading"
+ },
+ {
+  "book": {
+   "title": "Harry Potter: The Complete Collection",
+   "author": "J.K. Rowling",
+   "isbn": "",
+   "publisher": "Pottermore Publishing",
+   "year": "2015",
+   "language": "English"
+  },
+  "format": "Kindle",
+  "reader": "Tommi",
+  "list": "read",
+  "date": "2016-07-30",
+  "note": "Goodreads: Kindle Edition, read"
+ },
+ {
+  "book": {
+   "title": "The Lord of the Rings",
+   "author": "J.R.R. Tolkien",
+   "isbn": "",
+   "publisher": "Houghton Mifflin Harcourt",
+   "year": "2012",
+   "language": "English"
+  },
+  "format": "eBook",
+  "reader": "Tommi",
+  "list": "own",
+  "date": "",
+  "note": "Goodreads: ebook, currently-reading"
+ },
+ {
+  "book": {
+   "title": "Ender's Game",
+   "author": "Orson Scott Card",
+   "isbn": "",
+   "publisher": "Tor Books",
+   "year": "2010",
+   "language": "English"
+  },
+  "format": "eBook",
+  "reader": "Tommi",
+  "list": "own",
+  "date": "",
+  "note": "Goodreads: ebook, currently-reading"
+ },
+ {
+  "book": {
+   "title": "Harry Potter and the Cursed Child: Parts One and Two",
+   "author": "John Tiffany",
+   "isbn": "",
+   "publisher": "Pottermore",
+   "year": "2016",
+   "language": "English"
+  },
+  "format": "Kindle",
+  "reader": "Tommi",
+  "list": "read",
+  "date": "2016-08-02",
+  "note": "Goodreads: Kindle Edition, read"
+ },
+ {
+  "book": {
+   "title": "Christ, God's Companionship with Man",
+   "author": "Luigi Giussani",
+   "isbn": "9780773597310",
+   "publisher": "McGill-Queen's University Press",
+   "year": "2015",
+   "language": "English"
+  },
+  "format": "Kindle",
+  "reader": "Tommi",
+  "list": "toread",
+  "date": "",
+  "note": "Goodreads: Kindle Edition, to-read"
  }
 ]
