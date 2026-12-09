@@ -28,13 +28,22 @@ It works offline from the last copy it downloaded, follows light and dark mode, 
 
 ```
 Google Sheet ──► Apps Script web app (apps-script/) ──► the app (index.html, js/, css/)
-     ▲                                                        on GitHub Pages
-     └── GitHub Action, every night ──► data/books.json ──► offline fallback
+     │               ▲ deployed by GitHub Actions on merge     on GitHub Pages
+     └── GitHub Action, every night ──► private repo home-library-data (backup)
 ```
 
 The sheet is only the app's database: tabs **Books**, **Loans**, **ReadLog**, **ToRead** and **ToReview**, no formulas, colours or summary tabs (the app shows all of that). An Apps Script bound to the sheet answers the app: it reads the catalogue, writes changes, looks ISBNs up in the catalogues and finds covers and subjects. It also keeps serving the family's iOS Shortcut for scanning.
 
-Anyone with the app can read the catalogue. Writing needs a key (`WRITE_TOKEN`), which never appears in this public repository: each phone receives it once through a connection link (see step 3) and keeps it.
+## Privacy
+
+This repository is public; the library isn't. What the family owns, who has which book, who read what and the loans (with the names of people outside the family) live only in the Google Sheet, which is shared with the family alone, and in the private repository `home-library-data` (the nightly backup).
+
+- **Reading and writing both need a key** (`WRITE_TOKEN`), which never appears here: each device receives it once through a connection link (see step 3) and keeps it, with its last copy of the library. A device without it shows only "Collega questo dispositivo" and a link to the demo; disconnecting it deletes its copy.
+- **The demo** (`?demo`) runs on an invented library, `data/demo/`, written by `scripts/make_demo.py`: well-known books on the family's shelves, made-up reads, loans and borrowers.
+- **Imports** of reading history go into the sheet as an **Import** tab (see **Reads from other apps** below), never into a file here.
+- `.gitignore` keeps `backup/`, `data/books.json`, `data/loans.json`, `imports/` and `Import*.csv` out of commits.
+
+What is public: the code, the shelf names and the family's first names and drawn faces (`js/family.js`), the web app's URL (useless without the key) and the sheet's ID (it opens nothing: the sheet isn't shared publicly).
 
 ```
 index.html               the page
@@ -48,7 +57,8 @@ js/ui.js                 helpers: menus, sheets, toasts, icons
 sw.js, manifest.json     offline start and installation
 icons/                   app icon, the family's faces, and the icon designs not chosen (icons/proposals/)
 apps-script/             the Apps Script project, one file per file
-scripts/sync.py          nightly copy of the sheet into data/
+scripts/sync.py          nightly backup of the sheet (into the private repository)
+scripts/make_demo.py     the invented library the demo runs on (data/demo/)
 scripts/make_icon.py     draws the app icon and the other designs
 tests/                   tests for the Apps Script code (node --test)
 ```
@@ -74,13 +84,15 @@ Optional, in Project Settings → Script Properties: `GOOGLE_BOOKS_API_KEY` (a f
 
 Deploy → New deployment → type "Web app", "Execute as: Me", "Who has access: Anyone". If a deployment already exists, use Deploy → Manage deployments → pencil → Version: "New version" instead, so the URL stays the same. The URL ends in `/exec` and is written in `js/api.js` (`DEFAULT_URL`).
 
-"Anyone" means the URL answers without a Google sign-in, which would get in the way on the phones. Without the key it can only read.
+"Anyone" means the URL answers without a Google sign-in, which would get in the way on the phones. Without the key it answers nothing but "unauthorized" (the iOS Shortcut has its own `WEBAPP_SECRET`).
+
+From then on, merges to `main` deploy by themselves: see [Automatic deploys](#automatic-deploys).
 
 ### 3. Connect the phones
 
 The sheet's menu, 📚 Libreria, has: Link per collegare l'app, Cerca copertine e argomenti mancanti, Rifai i menu a tendina, Unisci i doppioni, Importa letture. The one-time jobs (`prepareSheet`, `tidyTitles`, `upgradeCovers`, `cleanSubjects`) are no longer in the menu: run them from the Apps Script editor (select the function, ▶ Esegui) if ever needed.
 
-Reload the sheet and choose 📚 Libreria → **Link per collegare l'app**. Open that link on every phone and computer in the house: the app connects itself and remembers it. On a phone that is already connected the same link is in ⋯ → Collegamento. The link holds the key, so send it only to people who live here. If it ever leaks, run `rotateWriteToken` again and send the new link: devices with the old one become read-only.
+Reload the sheet and choose 📚 Libreria → **Link per collegare l'app**. Open that link on every phone and computer in the house: the app connects itself and remembers it. On a phone that is already connected the same link is in ⋯ → Collegamento. The link holds the key, so send it only to people who live here. If it ever leaks, run `rotateWriteToken` again and send the new link: devices with the old one lose access (and their saved copy) until they open the new one.
 
 To install the app: on an iPhone, open it in Safari → Share → Add to Home Screen. On Android, open it in Chrome → ⋮ → Install app (long-press the icon for "Aggiungi libri" and "Cerca"). On first use the app asks who you are; tap your face.
 
@@ -129,17 +141,36 @@ The sheet can still be edited by hand. Columns are found by their header, so the
 
 The family's Shortcut (scan → POST with `secret`) keeps working unchanged: requests carrying `secret` go to `_routeShortcut` in `api.gs`, which now runs the same lookup as the app's scanner, so found books arrive with their cover and subjects. It still answers `{ ok, message }`; a book already in Books counts one more copy, on that shelf (added to its shelves if it wasn't there).
 
-## Nightly copy
+## Digital books and imports
 
 **Digital books** (Kindle, Apple Books, eBook, Audiolibro) live in the same catalogue, in the Books column **Format**, which the script adds the first time one arrives. A book can be on a shelf and on Kindle at once; with a format and no shelf it is digital only: it shows "Su Kindle" instead of a shelf, has no paper copies to count and can't be taken or lent, but can be read and put on Da leggere. To add one: + → Scaffale → Digitale · Kindle (or Apple Books…), then type the ISBN or insert it by hand; or tick the format in a book's Modifica. The Scaffale filter and Famiglia list the digital ones per format. In the sheet, Format is a dropdown like Library; for several formats in one cell set its Display style to Chip with "Allow multiple selections" (Data → Data validation), as for Library.
 
-**Reads from other apps** (Goodreads, Bookshelf, StoryGraph…): their CSV exports are matched to the library's BookIDs once (by ISBN, then title and author, with the doubtful ones checked by hand) into `imports/letture.json`, a list of `{ id, reader, list: "read" | "toread", date }`, plus `{ id, format }` (we also own a house book in digital) and `{ book: { title, author, isbn… }, format, reader, list, date }` (a digital book not yet in the catalogue: added once, with its cover). `{ id, format, replace: true }` sets a book's formats outright instead of adding to them. Covers for new books are searched for up to 2½ minutes; the rest come from "Cerca copertine e argomenti mancanti". 📚 Libreria → **Importa letture** reads that file from the published app, shows how many reads and Da leggere it would add (pairs already there are skipped, so running it twice is harmless) and adds them.
+**Reads from other apps** (Goodreads, Bookshelf, StoryGraph, Kindle, Apple Books…): their exports are matched to the library's BookIDs once (by ISBN, then title and author, with the doubtful ones checked by hand) into a CSV with the columns `BookID, Reader, List, Date, Format, Replace, Title, Author, ISBN, Publisher, Year, Language`. One row is a read (`List` read, `Date` finished) or a Da leggere (`toread`), a house book we also own digitally (`BookID` and `Format`; `Replace` yes sets the formats outright), or a digital book not yet in the catalogue (`Title`, `Author`… and `Format`: added once, with its cover). The CSV goes into the sheet as a tab named **Import** (File → Import → Upload → "Insert new sheet(s)", then rename the tab), so it is as private as the rest of the sheet. 📚 Libreria → **Importa letture** reads that tab, shows what it would add (what's already there is skipped, so running it twice is harmless) and adds it; then the tab can be deleted. Covers for new books are searched for up to 2½ minutes; the rest come from "Cerca copertine e argomenti mancanti". The files used so far are kept outside the repository.
 
-`.github/workflows/sync.yml` runs `scripts/sync.py` every night: it downloads the sheet with a service account and commits `data/books.json` and `data/loans.json` (with BookIDs and reading dates from ReadLog), in the same format the script serves. The app uses them only when it has never reached the sheet on that device. To set it up: create a Google Cloud service account with Drive read access, share the sheet with its email (Viewer), and save its JSON key as the repository secret `GOOGLE_SERVICE_ACCOUNT_JSON`. To run it by hand: `python3 scripts/sync.py`, or `python3 scripts/sync.py --xlsx export.xlsx` on a file you exported yourself.
+## Nightly backup
+
+`.github/workflows/sync.yml` runs `scripts/sync.py` every night: it downloads the sheet with a service account and writes `books.json` and `loans.json` (with BookIDs, reads and reading now), in the same format the script serves, into the **private** repository `tommasoperitoree/home-library-data`, never into this one. Setup:
+
+1. A Google Cloud service account with Drive read access, the sheet shared with its email (Viewer), its JSON key saved as the secret `GOOGLE_SERVICE_ACCOUNT_JSON` of this repository.
+2. The private repository `home-library-data`, with a deploy key that can write (its Settings → Deploy keys), whose private half is the secret `DATA_DEPLOY_KEY` of this repository.
+
+Without `DATA_DEPLOY_KEY` the job does nothing. By hand: `python3 scripts/sync.py` (writes `backup/`, which git ignores), or `--xlsx export.xlsx` on a file you exported yourself.
 
 ## Updating
 
-The app updates itself as soon as GitHub Pages publishes the repository. When a file in `apps-script/` changes, paste it into the script editor and deploy a new version of the existing deployment (step 2), so the URL stays the same.
+The app updates itself as soon as GitHub Pages publishes the repository. The script too, once automatic deploys are set up.
+
+### Automatic deploys
+
+`.github/workflows/deploy.yml` runs on every merge to `main` that changes `apps-script/` (and by hand from the Actions tab): it runs the tests, uploads the `.gs` files to the sheet's Apps Script project with [clasp](https://github.com/google/clasp), makes a new version and points the existing web app deployment at it, so the URL never changes. The menu and the triggers use the new code at once; the app, as soon as the deployment moves. It keeps the project's own settings file (`appsscript.json`) as it is in the editor, and stops without changing anything if the project holds a script file that isn't in `apps-script/` (an upload replaces the whole project).
+
+Setup, once:
+
+1. Turn on "Google Apps Script API" at <https://script.google.com/home/usersettings>.
+2. On a computer: `npx @google/clasp@3.4.1 login`, signing in as the sheet's owner (or as a Google account that only has edit access to this sheet, so the key it leaves can do nothing else). It writes `~/.clasprc.json`.
+3. In this repository, Settings → Secrets and variables → Actions: the secret `CLASPRC_JSON` with the contents of that file; the variables `SCRIPT_ID` (Apps Script → Project Settings → Script ID) and `DEPLOYMENT_ID` (Deploy → Manage deployments → the web app's Deployment ID).
+
+To go back to an earlier version: Deploy → Manage deployments → pencil → pick it; or revert the merge. Without the setup, paste the files into the editor and deploy a new version of the existing deployment (step 2), as before. If clasp's sign-in expires (a changed Google password, months without deploys), the job fails saying so: log in again and update the secret.
 
 ## Development
 
@@ -150,6 +181,6 @@ python3 -m http.server 8000      # then http://localhost:8000/?demo
 node --test                      # tests for the Apps Script code
 ```
 
-`?demo` runs the app on `data/books.json` with an in-memory stand-in for the script: every action works and nothing is saved. Barcode reading uses the browser's `BarcodeDetector` where there is one and [ZXing](https://github.com/zxing-js/library) otherwise, loaded from jsDelivr only when needed; dictation uses the Web Speech API in Italian.
+`?demo` runs the app on the invented library in `data/demo/` (`python3 scripts/make_demo.py` rewrites it, with dates relative to today) with an in-memory stand-in for the script: every action works and nothing is saved. Barcode reading uses the browser's `BarcodeDetector` where there is one and [ZXing](https://github.com/zxing-js/library) otherwise, loaded from jsDelivr only when needed; dictation uses the Web Speech API in Italian.
 
 The look follows Apple's Human Interface Guidelines for iOS 26: system font and colours, inset grouped lists, large titles, sheets, a floating tab bar, and Liquid Glass only on controls that float over content. The design and the cover approach are adapted from [filmauri/libreria](https://github.com/filmauri/libreria). Book data comes from [SBN](https://opac.sbn.it), [Open Library](https://openlibrary.org) and [Google Books](https://books.google.com).

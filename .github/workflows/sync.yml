@@ -1,4 +1,9 @@
-name: Sync library data
+name: Back up the library
+
+# Every night, a copy of the sheet (books, loans, reads) goes to the PRIVATE
+# repository tommasoperitoree/home-library-data, never to this public one.
+# Needs two secrets: GOOGLE_SERVICE_ACCOUNT_JSON (reads the sheet) and
+# DATA_DEPLOY_KEY (an SSH deploy key with write access to the private repo).
 
 on:
   schedule:
@@ -6,35 +11,49 @@ on:
   workflow_dispatch: {}
 
 jobs:
-  sync:
+  backup:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    env:
+      HAS_KEY: ${{ secrets.DATA_DEPLOY_KEY != '' }}
     steps:
-      - name: Checkout repo
+      - name: Checkout the code
         uses: actions/checkout@v4
 
+      - name: Checkout the private backup repository
+        if: env.HAS_KEY == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: tommasoperitoree/home-library-data
+          ssh-key: ${{ secrets.DATA_DEPLOY_KEY }}
+          path: backup
+
       - name: Set up Python
+        if: env.HAS_KEY == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       - name: Install dependencies
+        if: env.HAS_KEY == 'true'
         run: pip install openpyxl google-auth google-api-python-client
 
-      - name: Run sync script
+      - name: Copy the sheet
+        if: env.HAS_KEY == 'true'
         env:
           GOOGLE_SERVICE_ACCOUNT_JSON_CONTENT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-        run: python scripts/sync.py
+        run: python scripts/sync.py --out-dir backup
 
-      - name: Commit changes if data updated
+      - name: Commit to the private repository if anything changed
+        if: env.HAS_KEY == 'true'
+        working-directory: backup
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet -- data/books.json data/loans.json; then
-            git add data/books.json data/loans.json
-            git commit -m "chore: sync library data"
-            git push
-          else
-            echo "No changes to commit."
-          fi
+          git add books.json loans.json
+          if git diff --cached --quiet; then echo "No changes."; else git commit -m "Backup $(date -u +%F)" && git push; fi
+
+      - name: No backup key
+        if: env.HAS_KEY != 'true'
+        run: echo "DATA_DEPLOY_KEY is not set, so there is no backup. See README → Nightly backup."
