@@ -12,12 +12,15 @@
 // summary tabs. Columns are found by header name, so their order is free.
 //   Books     BookID, Title, Author, Library, Copies, ISBN, Publisher, Year,
 //             Language, Held By, Subjects, Notes, Cover URL (or Cover), Added,
-//             SeriesName, SeriesOrder, Format
+//             SeriesName, SeriesOrder, Format, BorrowedFrom
 //             One row per book (per edition): Library lists every shelf it
 //             is on ("A, B"), Copies counts them all and is never fewer than
 //             the shelves. Format lists the digital copies we own (Kindle,
 //             Apple Books, eBook, Audiolibro); a book with a Format and no
 //             shelf is digital only. Copies counts paper only.
+//             Format "Da altri" with no shelf: a book someone lent us to read,
+//             not ours; BorrowedFrom says who. Once it gets a shelf or a
+//             digital format of ours, "Da altri" and BorrowedFrom go.
 //   Loans     LoanID, BookID, Book Title, Library, Lent By (family member),
 //             Borrowed By (external), Date Lent, Expected Return,
 //             Date Returned, Notes
@@ -168,6 +171,7 @@ function withLock_(fn, ms) {
 //   { r: row, id: BookID, t: title, a: author, l: shelves ("A, B"), lang (omitted when
 //     Italian), h: held by, sn/so: series name/order, isbn, pub, year, cover,
 //     subjects, notes, copies (when > 1), f: digital formats ("Kindle, Apple Books"),
+//     or "Da altri" for a book lent to us; bf: who lent it,
 //     added: 'yyyy-mm-dd',
 //     rb: [read by, family order], rd: { reader: 'yyyy-mm-dd' finished },
 //     tr: { reader: 'yyyy-mm-dd' added to their Da leggere },
@@ -179,7 +183,7 @@ function withLock_(fn, ms) {
 function _bookReader_(header, reads, toRead, reading, order) {
   const idx = {};
   ['bookid', 'title', 'author', 'library', 'language', 'heldby', 'seriesname', 'seriesorder', 'isbn', 'publisher', 'year',
-    'coverurl', 'subjects', 'notes', 'copies', 'readby', 'format'].forEach((k) => { idx[k] = header.indexOf(k); });
+    'coverurl', 'subjects', 'notes', 'copies', 'readby', 'format', 'borrowedfrom'].forEach((k) => { idx[k] = header.indexOf(k); });
   idx.added = header.indexOf('added') >= 0 ? header.indexOf('added') : header.indexOf('scannedtime');
   const tz = Session.getScriptTimeZone();
   return (row, rowNum) => {
@@ -205,6 +209,7 @@ function _bookReader_(header, reads, toRead, reading, order) {
     const copies = copiesFor_(raw('copies'), splitShelves_(str('library')));
     if (copies > 1) book.copies = copies;
     put('f', joinShelves_(normalizeFormats_(str('format'))));
+    put('bf', str('borrowedfrom'));
     const added = raw('added');
     if (isDate_(added)) book.added = Utilities.formatDate(added, tz, 'yyyy-MM-dd');
     // Who read it: the ReadLog, plus the old ReadBy column until prepareSheet folds it in.
@@ -417,6 +422,7 @@ function handleAddBook(ss, p) {
       seriesorder: _numberish_(p.seriesOrder),
       heldby: p.heldBy,
       format: joinShelves_(normalizeFormats_(p.format)),
+      borrowedfrom: String(p.borrowedFrom || '').trim(),
       added: new Date(),
     });
     // A book typed in for a scanned ISBN no catalogue knew: it's no longer waiting.
@@ -426,12 +432,13 @@ function handleAddBook(ss, p) {
 }
 
 // patch: any of title, author, publisher, year, language, isbn, notes,
-// subjects, seriesName, seriesOrder, cover, copies, library. A new title is
+// subjects, seriesName, seriesOrder, cover, copies, library, format,
+// borrowedFrom. A new title is
 // carried over to the Loans rows that point at the old one.
 const PATCH_COLUMNS = {
   title: 'title', author: 'author', publisher: 'publisher', year: 'year', language: 'language',
   isbn: 'isbn', notes: 'notes', subjects: 'subjects', seriesName: 'seriesname', seriesOrder: 'seriesorder',
-  cover: 'coverurl', copies: 'copies', library: 'library', format: 'format',
+  cover: 'coverurl', copies: 'copies', library: 'library', format: 'format', borrowedFrom: 'borrowedfrom',
 };
 function handleUpdateBook(ss, p) {
   const patch = p.patch || {};
@@ -441,6 +448,7 @@ function handleUpdateBook(ss, p) {
     const rowNum = i + 1;
     const oldTitle = String(t.values[i][t.col('title')] || '').trim();
     if ('format' in patch) _ensureColumn_(t, 'Format');
+    if ('borrowedFrom' in patch && String(patch.borrowedFrom || '').trim()) _ensureColumn_(t, 'BorrowedFrom');
     for (const key in patch) {
       const colKey = PATCH_COLUMNS[key];
       const c = colKey ? t.col(colKey) : -1;
@@ -459,6 +467,7 @@ function handleUpdateBook(ss, p) {
       t.values[i][c] = v;
     }
     if ('copies' in patch || 'library' in patch) _keepCopies_(t, i);
+    _ownedNow_(t, i);
     const newTitle = patch.title ? tidyTitle_(patch.title) : '';
     if (newTitle && newTitle !== oldTitle) _renameInLoans_(ss, oldTitle, newTitle);
     return _bookResponse_(ss, rowNum);
@@ -833,6 +842,26 @@ function _setShelves_(t, i, shelves) {
   t.sheet.getRange(i + 1, c + 1).setValue(v);
   t.values[i][c] = v;
   _keepCopies_(t, i);
+  _ownedNow_(t, i);
+}
+
+// A book lent to us ("Da altri") that now has a shelf or a digital copy of
+// ours is ours: drop "Da altri" and who lent it.
+function _ownedNow_(t, i) {
+  const fc = t.col('format');
+  if (fc < 0) return;
+  const formats = normalizeFormats_(t.values[i][fc]);
+  if (formats.indexOf(NOT_OURS) < 0) return;
+  const own = formats.filter((f) => f !== NOT_OURS);
+  if (!_shelvesAt_(t, i).length && !own.length) return;
+  const v = joinShelves_(own);
+  t.sheet.getRange(i + 1, fc + 1).setValue(v);
+  t.values[i][fc] = v;
+  const bc = t.col('borrowedfrom');
+  if (bc >= 0 && t.values[i][bc] !== '') {
+    t.sheet.getRange(i + 1, bc + 1).setValue('');
+    t.values[i][bc] = '';
+  }
 }
 
 // Copies ≥ number of shelves, ≥ 1. Returns the copies now in the row.
@@ -904,7 +933,9 @@ function _addCopiesAt_(t, i, library, delta) {
   library = String(library || '').trim();
   const shelves = _shelvesAt_(t, i);
   const c = t.col('copies');
-  const had = c >= 0 ? copiesFor_(t.values[i][c], shelves) : 1;
+  // Digital only or lent to us: no paper copy yet, so the first shelf brings one, not two.
+  const paperless = !shelves.length && t.col('format') >= 0 && normalizeFormats_(t.values[i][t.col('format')]).length > 0;
+  const had = c >= 0 && !paperless ? copiesFor_(t.values[i][c], shelves) : paperless ? 0 : 1;
   const isNew = !!library && shelves.indexOf(library) < 0;
   if (isNew) shelves.push(library);
   if (c >= 0) {
@@ -1161,8 +1192,14 @@ function _appendBooksRow_(ss, fields) {
   fields.copies = copiesFor_(fields.copies, splitShelves_(fields.library));
   // Digital only: no paper copy to count.
   if (fields.format && !splitShelves_(fields.library).length) fields.copies = '';
+  // On a shelf or digital of ours, it isn't lent to us.
+  const formats = normalizeFormats_(fields.format || '');
+  const own = formats.filter((f) => f !== NOT_OURS);
+  if (formats.length !== own.length && (splitShelves_(fields.library).length || own.length)) { fields.format = joinShelves_(own); fields.borrowedfrom = ''; }
+  if (formats.indexOf(NOT_OURS) < 0) fields.borrowedfrom = '';
   const t = _booksTable_(ss);
   if (fields.format) _ensureColumn_(t, 'Format');
+  if (fields.borrowedfrom) _ensureColumn_(t, 'BorrowedFrom');
   // "Added" was called "Scanned time" before prepareSheet.
   if ('added' in fields && t.header.indexOf('added') < 0) fields.scannedtime = fields.added;
   if ('scannedtime' in fields && t.header.indexOf('scannedtime') < 0) fields.added = fields.scannedtime;
@@ -1180,6 +1217,8 @@ function _appendBooksRow_(ss, fields) {
 
 // Digital formats, in this order; anything else typed by hand is kept as is.
 const FORMATS = ['Kindle', 'Apple Books', 'eBook', 'Audiolibro'];
+// Not a format we own: a book someone lent us to read. Always last.
+const NOT_OURS = 'Da altri';
 function normalizeFormats_(value) {
   const canon = (x) => {
     const k = String(x).toLowerCase().replace(/[^a-z]/g, '');
@@ -1187,10 +1226,11 @@ function normalizeFormats_(value) {
     if (k === 'applebooks' || k === 'ibooks' || k === 'apple') return 'Apple Books';
     if (k === 'ebook' || k === 'epub' || k === 'pdf' || k === 'digitale') return 'eBook';
     if (k === 'audiolibro' || k === 'audiobook' || k === 'audible') return 'Audiolibro';
+    if (k === 'daaltri' || k === 'prestatodaaltri' || k === 'nonnostro' || k === 'borrowed') return NOT_OURS;
     return String(x).trim();
   };
   const list = splitShelves_(Array.isArray(value) ? value.join(', ') : value).map(canon).filter(Boolean);
-  const rank = (f) => (FORMATS.indexOf(f) >= 0 ? FORMATS.indexOf(f) : FORMATS.length);
+  const rank = (f) => (FORMATS.indexOf(f) >= 0 ? FORMATS.indexOf(f) : f === NOT_OURS ? FORMATS.length + 1 : FORMATS.length);
   return Array.from(new Set(list)).sort((a, b) => rank(a) - rank(b));
 }
 

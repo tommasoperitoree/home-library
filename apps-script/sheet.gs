@@ -85,7 +85,7 @@ function setupDropdowns_(ss) {
   }
   const shelves = SHELVES.concat(inSheet.sort());
   const rules = {
-    Books: { library: list(shelves), language: list(LANGUAGE_VALUES), heldby: list(FAMILY_MEMBERS), subjects: list(SUBJECTS), format: list(FORMATS), added: date(), scannedtime: date() },
+    Books: { library: list(shelves), language: list(LANGUAGE_VALUES), heldby: list(FAMILY_MEMBERS), subjects: list(SUBJECTS), format: list(FORMATS.concat([NOT_OURS])), added: date(), scannedtime: date() },
     Loans: { library: list(shelves), lentbyfamilymember: list(FAMILY_MEMBERS), lentby: list(FAMILY_MEMBERS), datelent: date(), expectedreturn: date(), datereturned: date() },
     ReadLog: { reader: list(FAMILY_MEMBERS), started: date(), finished: date() },
     ToRead: { reader: list(FAMILY_MEMBERS), added: date() },

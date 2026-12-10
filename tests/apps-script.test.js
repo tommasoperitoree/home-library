@@ -683,6 +683,37 @@ t('digital books: Format column, digital-only rows count no paper copy, formats 
   assert.equal(r.book.f, undefined);
 });
 
+t('books lent to us: Da altri + BorrowedFrom, read like any book, dropped once it is ours', () => {
+  const R = makeRuntime();
+  R.prepare();
+  let r = R.post({ action: 'addBook', token: T, title: 'Stoner', author: 'John Williams', isbn: '9788806226398', format: 'da altri', borrowedFrom: 'Zia Carla' });
+  assert.equal(r.book.f, 'Da altri');
+  assert.equal(r.book.bf, 'Zia Carla');
+  assert.equal(r.book.l, undefined, 'no shelf');
+  assert.ok(head('Books', R).includes('BorrowedFrom'));
+  assert.equal(R.sheets.Books._data()[r.row - 1][head('Books', R).indexOf('Copies')], '', 'no paper copy of ours');
+  const id = r.book.id;
+  R.post({ action: 'setRead', token: T, id, title: 'Stoner', member: 'Tommi', read: true, date: '2026-11-02' });
+  let b = R.get({ action: 'books' }).books.find((x) => x.id === id);
+  assert.equal(b.rd.Tommi, '2026-11-02');
+  // We bought it: a copy on a shelf makes it ours, with one copy (not two).
+  r = R.post({ action: 'addCopyToShelf', token: T, id, title: 'Stoner', isbn: '9788806226398', library: 'Cubotti - mansarda' });
+  assert.equal(r.book.l, 'Cubotti - mansarda');
+  assert.equal(r.book.f, undefined, 'Da altri dropped');
+  assert.equal(r.book.bf, undefined, 'who lent it dropped');
+  assert.equal(r.book.copies, undefined, 'one copy');
+  assert.equal(r.book.rd.Tommi, '2026-11-02', 'the read stays');
+  // Bought on Kindle instead: Kindle stays, Da altri goes.
+  r = R.post({ action: 'addBook', token: T, title: 'Il nome della rosa', author: 'Umberto Eco', format: 'Da altri', borrowedFrom: 'Luca' });
+  r = R.post({ action: 'updateBook', token: T, id: r.book.id, patch: { format: 'Da altri, Kindle' } });
+  assert.equal(r.book.f, 'Kindle');
+  assert.equal(r.book.bf, undefined);
+  // Added straight onto a shelf: never "Da altri".
+  r = R.post({ action: 'addBook', token: T, title: 'Lessico famigliare', author: 'Natalia Ginzburg', shelf: 'Cubotti - mansarda', format: 'Da altri', borrowedFrom: 'Luca' });
+  assert.equal(r.book.f, undefined);
+  assert.equal(r.book.bf, undefined);
+});
+
 t('Importa letture: new digital books once, a Kindle copy added to a paper book, reads follow', () => {
   const R11 = makeRuntime({ fetch: (url) => (url.includes('ibs.it') ? img(jpeg(536, 800)) : { code: 404 }) });
   R11.prepare();

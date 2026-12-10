@@ -316,6 +316,9 @@ button.badge { cursor: pointer; }
 .status.late .dotc { background: var(--red); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 18%, transparent); }
 .status.digital .dotc { background: var(--purple, #8e6bd8); box-shadow: 0 0 0 4px color-mix(in srgb, var(--purple, #8e6bd8) 18%, transparent); }
 .cs.digital { color: var(--purple, #8e6bd8); }
+/* lent to us: read here, not ours */
+.status.other .dotc { background: var(--label2); box-shadow: 0 0 0 4px color-mix(in srgb, var(--label2) 18%, transparent); }
+.cs.other { color: var(--label2); font-style: italic; }
 .status.held .dotc { background: var(--blue); box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 18%, transparent); }
 .status small { display: block; color: var(--label2); font-size: 13px; margin-top: 1px; }
 .stepper { display: inline-flex; align-items: center; border-radius: 10px; background: var(--fill); overflow: hidden; }
