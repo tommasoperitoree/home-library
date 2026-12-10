@@ -146,7 +146,7 @@ function prepareSheet() {
       '• chi ha letto cosa passa nel nuovo foglio ReadLog (BookID, Reader, Finished)\n' +
       '• Loans: colonna BookID\n' +
       '• Subjects: solo argomenti della lista (le vecchie etichette vengono sostituite o tolte)\n' +
-      '• via colori, evidenziazioni e colonne nascoste; menu a tendina rifatti con le liste dell\'app\n' +
+      '• via colori, evidenziazioni e colonne nascoste; menu a tendina dove mancano (quelli già fatti restano)\n' +
       '• eliminati ' + DERIVED_SHEETS.join(', ') + ' e Wishlist se è vuota\n\n' +
       'Si può tornare indietro da File → Cronologia versioni. Continuare?', ui.ButtonSet.OK_CANCEL);
     if (ok !== ui.Button.OK) return;
@@ -232,12 +232,14 @@ function prepareSheet_(ss) {
     done.push(`Loans: colonna BookID (${out.filter((x) => x[0]).length} su ${out.length} prestiti collegati)`);
   }
 
-  // 6. No visuals: colours, highlighting, dropdowns, hidden columns, banding.
+  // 6. No visuals: colours, highlighting, hidden columns, banding. Dropdowns
+  // stay: setupDropdowns_ only adds them where a column has none, so chips
+  // and multiple selections set by hand survive a second run.
   ['Books', 'Loans', 'ReadLog', 'ToRead', 'ToReview'].forEach((name) => {
     const sh = ss.getSheetByName(name);
     if (!sh) return;
     sh.setConditionalFormatRules([]);
-    sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).setBackground(null).setFontColor(null).setFontWeight(null).clearDataValidations();
+    sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).setBackground(null).setFontColor(null).setFontWeight(null);
     sh.showColumns(1, sh.getMaxColumns());
     sh.getBandings().forEach((b) => b.remove());
     sh.setTabColor(null);
