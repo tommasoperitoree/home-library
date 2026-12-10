@@ -104,6 +104,7 @@ export function fromApi(c, i = 0) {
     readBy: Array.isArray(c.rb) ? c.rb : [],
     readOn: c.rd && typeof c.rd === 'object' ? c.rd : {}, // { reader: 'yyyy-mm-dd' finished }
     toRead: c.tr && typeof c.tr === 'object' ? c.tr : {}, // { reader: 'yyyy-mm-dd' added to their Da leggere }
+    toReadOrder: c.tp && typeof c.tp === 'object' ? c.tp : {}, // { reader: n } their Da leggere order, 1 first
     reading: c.rn && typeof c.rn === 'object' ? c.rn : {}, // { reader: 'yyyy-mm-dd' started reading it }
     added: toISO(c.added),
   };
@@ -234,6 +235,7 @@ function toApi(b) {
   if (b.readBy.length) c.rb = b.readBy;
   if (Object.keys(b.readOn || {}).length) c.rd = b.readOn;
   if (Object.keys(b.toRead || {}).length) c.tr = b.toRead;
+  if (Object.keys(b.toReadOrder || {}).length) c.tp = b.toReadOrder;
   if (Object.keys(b.reading || {}).length) c.rn = b.reading;
   if (b.added) c.added = b.added;
   return c;
@@ -325,7 +327,7 @@ const demoServer = (() => {
         delete rd[p.member];
         if (p.read !== false) { rb.push(p.member); rd[p.member] = p.date || todayISO(); }
         b.rb = rb; b.rd = rd;
-        if (p.read !== false) for (const k of ['tr', 'rn']) if (b[k]) { delete b[k][p.member]; if (!Object.keys(b[k]).length) delete b[k]; }
+        if (p.read !== false) for (const k of ['tr', 'tp', 'rn']) if (b[k]) { delete b[k][p.member]; if (!Object.keys(b[k]).length) delete b[k]; }
         return ok(b, { readBy: rb });
       }
       if (a === 'setToRead') {
@@ -333,14 +335,27 @@ const demoServer = (() => {
         delete tr[p.member];
         if (p.on !== false) tr[p.member] = todayISO();
         if (Object.keys(tr).length) b.tr = tr; else delete b.tr;
+        if (b.tp) { delete b.tp[p.member]; if (!Object.keys(b.tp).length) delete b.tp; }
         return ok(b);
+      }
+      if (a === 'setToReadOrder') {
+        const order = {};
+        for (const b of db.books) {
+          if (!b.tr || !(p.member in b.tr)) continue;
+          const k = (p.ids || []).indexOf(b.id);
+          const tp = { ...(b.tp || {}) };
+          delete tp[p.member];
+          if (k >= 0) { tp[p.member] = order[b.id] = k + 1; }
+          if (Object.keys(tp).length) b.tp = tp; else delete b.tp;
+        }
+        return { ok: true, order };
       }
       if (a === 'setReading') {
         const b = need(p), rn = { ...(b.rn || {}) };
         delete rn[p.member];
         if (p.on !== false) {
           rn[p.member] = p.date || todayISO();
-          if (b.tr) { delete b.tr[p.member]; if (!Object.keys(b.tr).length) delete b.tr; }
+          for (const k of ['tr', 'tp']) if (b[k]) { delete b[k][p.member]; if (!Object.keys(b[k]).length) delete b[k]; }
         }
         if (Object.keys(rn).length) b.rn = rn; else delete b.rn;
         return ok(b);

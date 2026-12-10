@@ -45,7 +45,7 @@ const DEFAULT_APP_URL = 'https://tommasoperitoree.github.io/home-library/';
 
 function _libraryPayload_(ss) {
   return {
-    books: parseBooks(ss.getSheetByName('Books'), readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss)),
+    books: parseBooks(ss.getSheetByName('Books'), readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss), toReadOrder_(ss)),
     loans: parseLoans(ss.getSheetByName('Loans')),
     review: parseReview_(ss),
     updatedAt: new Date().toISOString(),
@@ -103,6 +103,7 @@ const ACTIONS = {
   removeShelf: handleRemoveShelf,
   setRead: handleSetRead,
   setToRead: handleSetToRead,
+  setToReadOrder: handleSetToReadOrder,
   setReading: handleSetReading,
   setCover: handleSetCover,
   setCopies: handleSetCopies,
@@ -170,11 +171,12 @@ function withLock_(fn, ms) {
 //     added: 'yyyy-mm-dd',
 //     rb: [read by, family order], rd: { reader: 'yyyy-mm-dd' finished },
 //     tr: { reader: 'yyyy-mm-dd' added to their Da leggere },
+//     tp: { reader: n, their Da leggere order, 1 first },
 //     rn: { reader: 'yyyy-mm-dd' started reading it } }
 // `reads` is readsByBook_(), `toRead` toReadByBook_(), `reading` readingByBook_():
 // { BookID: { reader: 'yyyy-mm-dd' or '' } }.
 
-function _bookReader_(header, reads, toRead, reading) {
+function _bookReader_(header, reads, toRead, reading, order) {
   const idx = {};
   ['bookid', 'title', 'author', 'library', 'language', 'heldby', 'seriesname', 'seriesorder', 'isbn', 'publisher', 'year',
     'coverurl', 'subjects', 'notes', 'copies', 'readby', 'format'].forEach((k) => { idx[k] = header.indexOf(k); });
@@ -217,16 +219,18 @@ function _bookReader_(header, reads, toRead, reading) {
     }
     const wants = toRead && book.id && toRead[book.id];
     if (wants && Object.keys(wants).length) book.tr = Object.assign({}, wants);
+    const place = order && book.id && order[book.id];
+    if (place && Object.keys(place).length) book.tp = Object.assign({}, place);
     const now = reading && book.id && reading[book.id];
     if (now && Object.keys(now).length) book.rn = Object.assign({}, now);
     return book;
   };
 }
 
-function parseBooks(sheet, reads, toRead, reading) {
+function parseBooks(sheet, reads, toRead, reading, order) {
   if (!sheet) return [];
   const rows = sheet.getDataRange().getValues();
-  const read = _bookReader_(rows.shift().map(normalizeHeaderKey), reads, toRead, reading);
+  const read = _bookReader_(rows.shift().map(normalizeHeaderKey), reads, toRead, reading, order);
   const books = [];
   rows.forEach((row, i) => {
     const b = read(row, i + 2);
@@ -313,7 +317,7 @@ function _bookAt_(ss, rowNum) {
   const sheet = ss.getSheetByName('Books');
   const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
   const row = sheet.getRange(rowNum, 1, 1, header.length).getValues()[0];
-  return _bookReader_(header, readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss))(row, rowNum);
+  return _bookReader_(header, readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss), toReadOrder_(ss))(row, rowNum);
 }
 
 function _bookResponse_(ss, rowNum, extra) {
@@ -637,6 +641,20 @@ function _byBook_(log, col, keep) {
 const readsByBook_ = (ss) => { const log = _readLog_(ss, false); return _byBook_(log, 'finished', (row) => !_isOpen_(log, row)); };
 /** Each person's Da leggere: { BookID: { reader: 'yyyy-mm-dd' added, or '' } }. */
 const toReadByBook_ = (ss) => _byBook_(_personLog_(ss, 'ToRead', false));
+/** Each person's Da leggere order, from ToRead's Priority column: { BookID: { reader: n } }, 1 first. */
+function toReadOrder_(ss) {
+  const out = {};
+  const log = _personLog_(ss, 'ToRead', false);
+  if (!log || log.c.id < 0 || log.c.reader < 0) return out;
+  const c = log.values[0].map(normalizeHeaderKey).indexOf('priority');
+  if (c < 0) return out;
+  for (let r = 1; r < log.values.length; r++) {
+    const row = log.values[r];
+    const id = String(row[log.c.id] || '').trim(), who = String(row[log.c.reader] || '').trim(), n = Number(row[c]);
+    if (id && who && n > 0) (out[id] = out[id] || {})[who] = n;
+  }
+  return out;
+}
 /** What each person is reading now (ReadLog rows with Started, no Finished): { BookID: { reader: 'yyyy-mm-dd' } }. */
 const readingByBook_ = (ss) => { const log = _readLog_(ss, false); return _byBook_(log, 'started', (row) => _isOpen_(log, row)); };
 
@@ -733,6 +751,30 @@ function handleSetToRead(ss, p) {
     _deleteToRead_(ss, id, member);
     if (p.on !== false) _appendToLog_(_personLog_(ss, 'ToRead', true), id, member, new Date());
     return _bookResponse_(ss, i + 1);
+  });
+}
+
+// { member, ids: [BookID, …] }: the member's Da leggere in this order. ToRead
+// gets a Priority column (1 first); their rows not in `ids` lose their number
+// and come after, oldest first, like a book just added.
+function handleSetToReadOrder(ss, p) {
+  const member = String(p.member || '').trim();
+  if (!member) return jsonResponse({ error: 'member is required' });
+  const ids = (Array.isArray(p.ids) ? p.ids : []).map((x) => String(x || '').trim());
+  return withLock_(() => {
+    const log = _personLog_(ss, 'ToRead', false);
+    if (!log || log.c.id < 0 || log.c.reader < 0) return jsonResponse({ ok: true, order: {} });
+    let c = log.values[0].map(normalizeHeaderKey).indexOf('priority');
+    if (c < 0) { c = log.values[0].length; log.sheet.getRange(1, c + 1).setValue('Priority'); }
+    const order = {};
+    const col = log.values.slice(1).map((row) => {
+      if (String(row[log.c.reader] || '').trim() !== member) return [c < row.length ? row[c] : ''];
+      const id = String(row[log.c.id] || '').trim(), k = ids.indexOf(id);
+      if (k >= 0) order[id] = k + 1;
+      return [k >= 0 ? k + 1 : ''];
+    });
+    if (col.length) log.sheet.getRange(2, c + 1, col.length, 1).setValues(col);
+    return jsonResponse({ ok: true, order });
   });
 }
 

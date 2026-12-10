@@ -90,7 +90,7 @@ function mergeBook(nb, oldId) {
   derive();
   return nb;
 }
-const stubBook = (l) => prep({ id: 'stub:' + l.id, row: 0, title: l.title, author: '', shelf: l.shelf, shelves: l.shelf ? [l.shelf] : [], lang: 'Italian', heldBy: '', series: '', seriesNo: '', isbn: '', publisher: '', year: '', cover: '', subjects: '', notes: '', copies: 1, formats: [], readBy: [], readOn: {}, toRead: {}, reading: {}, added: '', bookId: '', stub: true });
+const stubBook = (l) => prep({ id: 'stub:' + l.id, row: 0, title: l.title, author: '', shelf: l.shelf, shelves: l.shelf ? [l.shelf] : [], lang: 'Italian', heldBy: '', series: '', seriesNo: '', isbn: '', publisher: '', year: '', cover: '', subjects: '', notes: '', copies: 1, formats: [], readBy: [], readOn: {}, toRead: {}, toReadOrder: {}, reading: {}, added: '', bookId: '', stub: true });
 const bookOfLoan = (l) => S.byId.get(l.key) || stubBook(l);
 // How the script finds a book: its BookID, else the row it was on and its title.
 const ref = (b) => ({ id: b.bookId || undefined, row: b.row, title: b.title });
@@ -512,16 +512,19 @@ function yearCardHTML(readYear, readAll) {
   </section>`;
 }
 
-// Letti: this year as a wall of covers, or every year, newest first.
-function readHTML(readYear, readBefore) {
-  const all = S.ioReadAll || !readYear.length;
+// Letti: the last 12 months as a row of covers, or every year, newest first.
+function readHTML(read) {
+  const since = new Date(); since.setFullYear(since.getFullYear() - 1);
+  const from = since.toISOString().slice(0, 10);
+  const recent = read.filter((b) => readOn(b, S.me) >= from);
+  const all = S.ioReadAll || !recent.length;
   const cap = (b) => (readOn(b, S.me) ? fmtDay(readOn(b, S.me)) : '');
-  const seg = readBefore.length && readYear.length ? `<div class="seg mini" role="radiogroup" aria-label="Letti" style="--n:2;--i:${all ? 1 : 0}"><span class="thumb"></span><button type="button" role="radio" aria-checked="${!all}" data-readall="0">${YEAR}</button><button type="button" role="radio" aria-checked="${all}" data-readall="1">Sempre</button></div>` : '';
+  const seg = recent.length && recent.length < read.length ? `<div class="seg mini" role="radiogroup" aria-label="Letti" style="--n:2;--i:${all ? 1 : 0}"><span class="thumb"></span><button type="button" role="radio" aria-checked="${!all}" data-readall="0">Ultimi 12 mesi</button><button type="button" role="radio" aria-checked="${all}" data-readall="1">Sempre</button></div>` : '';
   let body;
-  if (!all) body = `<div class="strip">${readYear.map((b) => cellHTML(b, `finito il ${fmtDay(readOn(b, S.me))}`, true)).join('')}</div>`;
+  if (!all) body = `<div class="strip">${recent.map((b) => cellHTML(b, `finito il ${fmtDay(readOn(b, S.me))}`, true)).join('')}</div>`;
   else {
     const years = new Map();
-    readYear.concat(readBefore).forEach((b) => { const y = readOn(b, S.me).slice(0, 4) || ''; if (!years.has(y)) years.set(y, []); years.get(y).push(b); });
+    read.forEach((b) => { const y = readOn(b, S.me).slice(0, 4) || ''; if (!years.has(y)) years.set(y, []); years.get(y).push(b); });
     const keys = [...years.keys()].sort((a, b) => (a ? (b ? b.localeCompare(a) : -1) : 1));
     // One row for every year: each year's heading stays put while its books
     // scroll under it, until the next year's books push it away.
@@ -541,11 +544,11 @@ function renderIo() {
   const read = S.books.filter((b) => b.readBy.includes(S.me));
   const byFinish = (a, b) => readOn(b, S.me).localeCompare(readOn(a, S.me)) || a._t.localeCompare(b._t);
   const readYear = read.filter((b) => readOn(b, S.me).startsWith(YEAR)).sort(byFinish);
-  const readBefore = read.filter((b) => !readOn(b, S.me).startsWith(YEAR)).sort(byFinish);
   // Leggendo ora: the one started last first.
   const reading = S.books.filter((b) => S.me in b.reading).sort((a, b) => startedOn(b, S.me).localeCompare(startedOn(a, S.me)) || a._t.localeCompare(b._t));
-  // Da leggere: oldest wish first, like a queue.
-  const next = S.books.filter((b) => S.me in b.toRead && !(S.me in b.reading)).sort((a, b) => (a.toRead[S.me] || '').localeCompare(b.toRead[S.me] || '') || a._t.localeCompare(b._t));
+  // Da leggere: the order you dragged them into, then the rest oldest wish first, like a queue.
+  const place = (b) => b.toReadOrder?.[S.me] || Infinity;
+  const next = S.books.filter((b) => S.me in b.toRead && !(S.me in b.reading)).sort((a, b) => place(a) - place(b) || (a.toRead[S.me] || '').localeCompare(b.toRead[S.me] || '') || a._t.localeCompare(b._t));
   const recent = S.books.filter((b) => b.added).sort((a, b) => b.added.localeCompare(a.added)).slice(0, 18);
   const series = seriesAll().filter((s) => s.list.length > 1);
   // Lent: the late ones first, then the longest out.
@@ -561,10 +564,10 @@ function renderIo() {
     ${pills ? `<div class="pills">${pills}</div>` : ''}
     ${reading.length || next.length || read.length ? `<div class="io-top">${reading.length || next.length ? `<section class="shelf-s" id="s-now">${reading.length ? `<div class="nows${reading.length > 1 ? ' many' : ''}">${reading.map(nowCardHTML).join('')}</div>${reading.length > 1 ? `<div class="ndots" role="tablist" aria-label="Libri che stai leggendo">${reading.map((b, i) => `<button type="button" role="tab" class="ndot${i ? '' : ' on'}" data-dot="${i}" aria-label="${esc(b.title)}"${i ? '' : ' aria-selected="true"'}></button>`).join('')}</div>` : ''}` : nextUpHTML(next[0])}</section>` : ''}
     ${read.length ? yearCardHTML(readYear, read.length) : ''}</div>` : ''}
-    ${next.length ? `<section class="shelf-s" id="s-next"><div class="shelf-h"><h2>Da leggere</h2><span class="cnt">${next.length}</span></div><div class="strip">${next.map((b) => cellHTML(b, whereIs(b), true)).join('')}</div></section>` : ''}
+    ${next.length ? `<section class="shelf-s" id="s-next"><div class="shelf-h"><h2>Da leggere</h2><span class="cnt">${next.length}</span></div><div class="strip sortable" id="nextStrip" title="Tieni premuto e trascina per cambiare l'ordine">${next.map((b) => cellHTML(b, whereIs(b), true)).join('')}</div></section>` : ''}
     ${held.length ? `<section class="shelf-s" id="s-held"><div class="shelf-h"><h2>Con te</h2><span class="cnt">${held.length}</span></div><div class="strip">${held.map((b) => cellHTML(b, whereFrom(b), true)).join('')}</div></section>` : ''}
     ${lent.length ? `<section class="shelf-s" id="s-lent"><div class="shelf-h"><h2>Hai prestato</h2><span class="cnt">${lent.length}</span></div><div class="strip">${lentSorted.map((l) => cellHTML(bookOfLoan(l), `a ${l.borrowedBy}${lateBy(l) > 0 ? ' · in ritardo' : l.date ? ' · ' + sinceLabel(l.date) : ''}`)).join('')}</div></section>` : ''}
-    ${read.length ? readHTML(readYear, readBefore) : ''}
+    ${read.length ? readHTML(read.slice().sort(byFinish)) : ''}
     ${nothing ? '<p class="hint">Qui compariranno il libro che stai leggendo, quelli che vuoi leggere, quelli che hai in mano o hai prestato e quelli che hai letto: apri un libro dalla Libreria e scegli Da leggere, Sto leggendo o Letto.</p>' : ''}
     ${stripHTML('s-recent', 'Aggiunti di recente', recent, (b) => (b.added ? fmtDay(b.added) : ''))}
     ${series.length ? `<section class="shelf-s"><div class="shelf-h"><h2>Serie</h2></div><div class="strip">${series.map((s) => `<button type="button" class="cell" data-series="${esc(s.name)}"><span class="cbox">${coverHTML(s.list[0])}</span><span class="ct">${esc(s.name)}</span><span class="ca sysf">${plural(s.list.length, 'volume', 'volumi')}</span></button>`).join('')}</div></section>` : ''}`;
@@ -589,6 +592,89 @@ function renderIo() {
   $$('[data-stop]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'stop'); if (b) act('setReading', withId(b, { member: S.me, on: false }), 'Tolto da Sto leggendo').catch(() => {}); }));
   $$('[data-start]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'start'); if (b) act('setReading', withId(b, { member: S.me, on: true }), 'Buona lettura!').catch(() => {}); }));
   $$('[data-series]', v).forEach((s) => (s.onclick = () => openSeries(s.dataset.series)));
+  const ns = $('#nextStrip', v);
+  if (ns && api.canWrite()) sortable(ns, saveNextOrder);
+}
+
+// Da leggere in a new order: shown at once, then saved as ToRead's Priority.
+function saveNextOrder(ids) {
+  const books = ids.map((id) => S.byId.get(id)).filter(Boolean);
+  const before = books.map((b) => ({ ...b.toReadOrder }));
+  books.forEach((b, i) => { b.toReadOrder = { ...b.toReadOrder, [S.me]: i + 1 }; });
+  api.saveCache(S);
+  renderIo();
+  api.call('setToReadOrder', { member: S.me, ids: books.map((b) => b.bookId || b.id) })
+    .then(() => tick(true))
+    .catch((e) => {
+      console.error(e);
+      tick(false);
+      books.forEach((b, i) => { b.toReadOrder = before[i]; });
+      api.saveCache(S);
+      renderIo();
+      toast(navigator.onLine === false ? 'Sei offline: l\'ordine non è stato salvato' : humanError(e.message), 4200);
+    });
+}
+
+// Hold a cover (touch) or drag it (mouse) sideways along the strip; `done(ids)`
+// gets the new order if it changed. A drag swallows the click that opens the book.
+function sortable(strip, done) {
+  let cell = null, timer = 0, x0 = 0, y0 = 0, lastX = 0, shift = 0, scroll0 = 0, raf = 0, auto = 0, swallow = false, start = '';
+  const cells = () => $$('[data-id]', strip);
+  const order = () => cells().map((c) => c.dataset.id).join('\n');
+  const lifted = () => cell?.classList.contains('lifted');
+  const follow = () => { cell.style.transform = `translateX(${lastX - x0 + strip.scrollLeft - scroll0 - shift}px) scale(1.06)`; };
+  const place = () => {
+    // it goes before the first other cover whose middle is right of the finger
+    const after = cells().find((c) => c !== cell && lastX < c.getBoundingClientRect().left + c.getBoundingClientRect().width / 2);
+    if (after ? after.previousElementSibling !== cell : strip.lastElementChild !== cell) {
+      cell.style.transform = '';
+      const was = cell.getBoundingClientRect().left;
+      strip.insertBefore(cell, after || null);
+      shift += cell.getBoundingClientRect().left - was; // stays under the finger after the move
+    }
+    follow();
+    const r = strip.getBoundingClientRect();
+    auto = lastX < r.left + 40 ? -8 : lastX > r.right - 40 ? 8 : 0; // near an edge: scroll
+  };
+  const loop = () => { if (auto) { strip.scrollLeft += auto; place(); } raf = requestAnimationFrame(loop); };
+  const lift = () => {
+    start = order(); scroll0 = strip.scrollLeft; shift = 0;
+    cell.classList.add('lifted'); strip.classList.add('sorting');
+    navigator.vibrate?.(10);
+    raf = requestAnimationFrame(loop);
+  };
+  const end = () => {
+    clearTimeout(timer); cancelAnimationFrame(raf); auto = 0;
+    if (lifted()) {
+      swallow = true; setTimeout(() => (swallow = false), 0);
+      cell.classList.remove('lifted'); cell.style.transform = ''; strip.classList.remove('sorting');
+      if (order() !== start) done(cells().map((c) => c.dataset.id));
+    }
+    cell = null;
+  };
+  strip.addEventListener('pointerdown', (e) => {
+    const c = e.target.closest('[data-id]');
+    if (!c || e.button > 0) return;
+    cell = c; x0 = lastX = e.clientX; y0 = e.clientY;
+    if (e.pointerType !== 'mouse') timer = setTimeout(() => { if (cell) lift(); }, 350);
+  });
+  strip.addEventListener('pointermove', (e) => {
+    if (!cell) return;
+    lastX = e.clientX;
+    if (!lifted()) {
+      if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) < 8) return;
+      if (e.pointerType !== 'mouse') { clearTimeout(timer); cell = null; return; } // a swipe: let it scroll
+      lift();
+      strip.setPointerCapture(e.pointerId);
+    }
+    place();
+  });
+  strip.addEventListener('pointerup', end);
+  strip.addEventListener('pointercancel', end);
+  // a lifted cover: the page and the strip don't scroll under the finger
+  strip.addEventListener('touchmove', (e) => { if (lifted()) e.preventDefault(); }, { passive: false });
+  strip.addEventListener('contextmenu', (e) => { if (cell) e.preventDefault(); });
+  strip.addEventListener('click', (e) => { if (swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
 
 // A book in your hands: the shelf it goes back to.

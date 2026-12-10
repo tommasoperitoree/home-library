@@ -500,7 +500,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .year-all { justify-self: end; display: inline-flex; align-items: center; gap: 4px; padding: 6px 0 0; border: 0; background: none; color: var(--tint); font-size: 14px; cursor: pointer; }
 .year-all .chev { width: 7px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; }
 .shelf-h .cnt { font: 600 15px var(--round); color: var(--label2); }
-.seg.mini { --n: 2; height: 30px; width: 170px; flex: none; }
+.seg.mini { --n: 2; height: 30px; width: 220px; flex: none; }
 .seg.mini button { font-size: 13px; }
 h3.yr { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 10px; font: 700 18px/1.2 var(--round); }
 h3.yr small { font: 400 13px var(--sys); color: var(--label2); }
@@ -545,3 +545,8 @@ h3.yr small { font: 400 13px var(--sys); color: var(--label2); }
   .glass { box-shadow: 0 0 0 1px var(--label3), 0 8px 28px -8px var(--glass-sh); }
 }
 #v-io > .large { margin-bottom: 14px; }
+/* Da leggere: hold a cover and drag it to change the order */
+.sortable .cell { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.sortable.sorting { scroll-snap-type: none; }
+.cell.lifted { position: relative; z-index: 2; transition: none; }
+.cell.lifted .cv { box-shadow: 0 4px 8px rgba(0, 0, 0, .18), 0 22px 36px -12px rgba(0, 0, 0, .55); }
