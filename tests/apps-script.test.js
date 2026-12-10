@@ -568,6 +568,26 @@ t('Da leggere: on and off per person, and off once finished', () => {
   assert.equal(R8.sheets.ToRead.getLastRow(), 1, 'a deleted book leaves the lists');
 });
 
+t('Da leggere order: Priority column, per person, gone when re-added', () => {
+  const R = makeRuntime();
+  R.prepare();
+  const [a, b, c] = R.get({ action: 'books' }).books;
+  [a, b, c].forEach((x) => R.post({ action: 'setToRead', token: T, id: x.id, member: 'Tommi' }));
+  R.post({ action: 'setToRead', token: T, id: a.id, member: 'Mamma' });
+  const r = R.post({ action: 'setToReadOrder', token: T, member: 'Tommi', ids: [c.id, a.id] });
+  assert.deepEqual({ ...r.order }, { [c.id]: 1, [a.id]: 2 });
+  assert.deepEqual(head('ToRead', R), ['BookID', 'Reader', 'Added', 'Priority']);
+  let books = R.get({ action: 'books' }).books;
+  const by = (id) => books.find((x) => x.id === id);
+  assert.deepEqual({ ...by(c.id).tp }, { Tommi: 1 });
+  assert.deepEqual({ ...by(a.id).tp }, { Tommi: 2 }, 'Mamma has no order');
+  assert.equal(by(b.id).tp, undefined, 'not in the list: no number');
+  R.post({ action: 'setToRead', token: T, id: c.id, member: 'Tommi', on: false });
+  R.post({ action: 'setToRead', token: T, id: c.id, member: 'Tommi' });
+  books = R.get({ action: 'books' }).books;
+  assert.equal(by(c.id).tp, undefined, 'taken off and back: at the end');
+});
+
 t('Reading the library needs the token (GET and POST)', () => {
   const R15 = makeRuntime();
   R15.prepare();

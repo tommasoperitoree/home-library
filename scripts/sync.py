@@ -186,12 +186,38 @@ def parse_reads(workbook, sheet='ReadLog', date_col='finished', reading=False):
     return reads
 
 
+def parse_order(workbook):
+    """{BookID: {reader: n}} from ToRead's Priority column, like toReadOrder_() in api.gs."""
+    if 'ToRead' not in workbook.sheetnames:
+        return {}
+    rows = list(workbook['ToRead'].iter_rows(values_only=True))
+    if not rows:
+        return {}
+    idx = header_index(rows[0])
+    if 'priority' not in idx:
+        return {}
+    order = {}
+    for row in rows[1:]:
+        def cell(name):
+            i = idx.get(name)
+            return row[i] if i is not None and i < len(row) else None
+        book_id, reader = text(cell('bookid')), text(cell('reader'))
+        try:
+            n = float(cell('priority'))
+        except (TypeError, ValueError):
+            continue
+        if book_id and reader and n > 0:
+            order.setdefault(book_id, {})[reader] = int(n) if n == int(n) else n
+    return order
+
+
 def parse_books(workbook):
     """Same compact shape as parseBooks() in apps-script/api.gs."""
     if 'Books' not in workbook.sheetnames:
         return []
     reads = parse_reads(workbook)
     to_read = parse_reads(workbook, 'ToRead', 'added')
+    order = parse_order(workbook)
     reading = parse_reads(workbook, reading=True)
     rows = list(workbook['Books'].iter_rows(values_only=True))
     if not rows:
@@ -254,6 +280,8 @@ def parse_books(workbook):
         # Each person's Da leggere.
         if to_read.get(book.get('id')):
             book['tr'] = dict(to_read[book['id']])
+        if order.get(book.get('id')):
+            book['tp'] = dict(order[book['id']])
 
         # What each person is reading now.
         if reading.get(book.get('id')):
