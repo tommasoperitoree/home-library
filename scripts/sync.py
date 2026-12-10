@@ -136,7 +136,10 @@ def family_order(names):
 FORMATS = ['Kindle', 'Apple Books', 'eBook', 'Audiolibro']
 FORMAT_ALIASES = {'kindle': 'Kindle', 'kindleedition': 'Kindle', 'amazonkindle': 'Kindle', 'applebooks': 'Apple Books',
                   'ibooks': 'Apple Books', 'apple': 'Apple Books', 'ebook': 'eBook', 'epub': 'eBook', 'pdf': 'eBook',
-                  'digitale': 'eBook', 'audiolibro': 'Audiolibro', 'audiobook': 'Audiolibro', 'audible': 'Audiolibro'}
+                  'digitale': 'eBook', 'audiolibro': 'Audiolibro', 'audiobook': 'Audiolibro', 'audible': 'Audiolibro',
+                  'daaltri': 'Da altri', 'prestatodaaltri': 'Da altri', 'nonnostro': 'Da altri', 'borrowed': 'Da altri'}
+# A book lent to us to read, not ours: always last.
+NOT_OURS = 'Da altri'
 
 
 def normalize_formats(value):
@@ -146,7 +149,7 @@ def normalize_formats(value):
         if x:
             out.append(FORMAT_ALIASES.get(re.sub(r'[^a-z]', '', x.lower()), x))
     out = list(dict.fromkeys(out))
-    return sorted(out, key=lambda f: FORMATS.index(f) if f in FORMATS else len(FORMATS))
+    return sorted(out, key=lambda f: FORMATS.index(f) if f in FORMATS else len(FORMATS) + (f == NOT_OURS))
 
 
 def _day(value):
@@ -250,6 +253,7 @@ def parse_books(workbook):
             'cover': text(cell('coverurl')),
             'subjects': text(cell('subjects')),
             'notes': text(cell('notes')),
+            'bf': text(cell('borrowedfrom')),
             # "Added" was called "Scanned time" before prepareSheet.
             'added': iso_date(cell('added') if 'added' in idx else cell('scannedtime')),
         }

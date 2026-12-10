@@ -72,11 +72,13 @@ export function connectLink() {
 /* ---------- shapes ---------- */
 
 // Server/sync format (see parseBooks in apps-script/api.gs):
-//   { r, id, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, f, rb, rd, tr, rn, added }
+//   { r, id, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, f, bf, rb, rd, tr, rn, added }
 // `f` lists the digital copies we own ("Kindle, Apple Books"); with no shelf the book is digital only.
+// `f` "Da altri" with no shelf: a book someone lent us to read, not ours; `bf` says who.
 // `l` lists the book's shelves, "A, B"; `copies` is never fewer than them.
 // `id` here is the app's own key: the BookID when the row has one.
 export const FORMATS = ['Kindle', 'Apple Books', 'eBook', 'Audiolibro'];
+export const NOT_OURS = 'Da altri';
 export const splitShelves = (v) => [...new Set(String(v || '').split(',').map((x) => x.trim()).filter(Boolean))];
 const copiesFor = (raw, shelves) => Math.max(1, shelves.length, Math.floor(Number(raw)) || 1);
 export function fromApi(c, i = 0) {
@@ -101,6 +103,7 @@ export function fromApi(c, i = 0) {
     notes: String(c.notes || ''),
     copies: copiesFor(c.copies, shelves),
     formats: splitShelves(c.f),
+    borrowedFrom: String(c.bf || ''),
     readBy: Array.isArray(c.rb) ? c.rb : [],
     readOn: c.rd && typeof c.rd === 'object' ? c.rd : {}, // { reader: 'yyyy-mm-dd' finished }
     toRead: c.tr && typeof c.tr === 'object' ? c.tr : {}, // { reader: 'yyyy-mm-dd' added to their Da leggere }
@@ -232,6 +235,7 @@ function toApi(b) {
   if (b.notes) c.notes = b.notes;
   if (b.copies > 1) c.copies = b.copies;
   if (b.formats?.length) c.f = b.formats.join(', ');
+  if (b.borrowedFrom) c.bf = b.borrowedFrom;
   if (b.readBy.length) c.rb = b.readBy;
   if (Object.keys(b.readOn || {}).length) c.rd = b.readOn;
   if (Object.keys(b.toRead || {}).length) c.tr = b.toRead;
@@ -266,10 +270,18 @@ const demoServer = (() => {
   const ok = (b, extra) => ({ ok: true, row: b.r, book: clone(b), ...extra });
   // The same shelf rules as apps-script/api.gs (_setShelves_, _placeCopy_, _addCopiesAt_).
   const shelvesOf = (b) => splitShelves(b.l);
+  // Like _ownedNow_ in api.gs: a book lent to us that gets a shelf or a digital copy is ours.
+  const ownedNow = (b) => {
+    const f = splitShelves(b.f), own = f.filter((x) => x !== NOT_OURS);
+    if (f.length === own.length || (!shelvesOf(b).length && !own.length)) return;
+    if (own.length) b.f = own.join(', '); else delete b.f;
+    delete b.bf;
+  };
   const setShelves = (b, list) => {
     if (list.length) b.l = list.join(', '); else delete b.l;
     const n = copiesFor(b.copies, list);
     if (n > 1) b.copies = n; else delete b.copies;
+    ownedNow(b);
   };
   const placeCopy = (b, to, from) => {
     const list = shelvesOf(b);
@@ -280,8 +292,9 @@ const demoServer = (() => {
   };
   const addCopies = (b, shelf, d) => {
     const list = shelvesOf(b), isNew = !!shelf && !list.includes(shelf);
+    const had = !list.length && b.f ? 0 : copiesFor(b.copies, list); // digital or lent to us: no paper copy yet
     if (isNew) list.push(shelf);
-    b.copies = Math.max(1, list.length, copiesFor(b.copies, shelvesOf(b)) + d);
+    b.copies = Math.max(1, list.length, had + d);
     setShelves(b, list);
     return { status: isNew ? 'shelfAdded' : 'incremented', copies: copiesFor(b.copies, list) };
   };
@@ -295,7 +308,8 @@ const demoServer = (() => {
         const b = { r: nextRow(), id: newId(), t: p.title, a: p.author || '', added: todayISO() };
         setShelves(b, splitShelves(p.shelf));
         if (p.language && p.language !== 'Italian') b.lang = p.language;
-        for (const [k, v] of [['isbn', p.isbn], ['pub', p.publisher], ['year', p.year], ['cover', p.coverUrl], ['sn', p.seriesName], ['so', p.seriesOrder], ['notes', p.notes], ['subjects', p.subjects], ['f', p.format]]) if (v) b[k] = v;
+        for (const [k, v] of [['isbn', p.isbn], ['pub', p.publisher], ['year', p.year], ['cover', p.coverUrl], ['sn', p.seriesName], ['so', p.seriesOrder], ['notes', p.notes], ['subjects', p.subjects], ['f', p.format], ['bf', splitShelves(p.format).includes(NOT_OURS) ? p.borrowedFrom : '']]) if (v) b[k] = v;
+        ownedNow(b);
         db.books.push(b);
         if (p.isbn) db.review = db.review.filter((x) => key(x.isbn) !== key(p.isbn));
         return ok(b);
@@ -363,7 +377,7 @@ const demoServer = (() => {
       if (a === 'setCover') { const b = need(p); b.cover = p.cover; return ok(b); }
       if (a === 'updateBook') {
         const b = need(p), q = p.patch || {};
-        const map = { title: 't', author: 'a', publisher: 'pub', year: 'year', language: 'lang', isbn: 'isbn', notes: 'notes', seriesName: 'sn', seriesOrder: 'so', cover: 'cover', copies: 'copies', library: 'l', subjects: 'subjects', format: 'f' };
+        const map = { title: 't', author: 'a', publisher: 'pub', year: 'year', language: 'lang', isbn: 'isbn', notes: 'notes', seriesName: 'sn', seriesOrder: 'so', cover: 'cover', copies: 'copies', library: 'l', subjects: 'subjects', format: 'f', borrowedFrom: 'bf' };
         for (const k in q) if (map[k]) { if (q[k] === '' || q[k] === null) delete b[map[k]]; else b[map[k]] = q[k]; }
         setShelves(b, shelvesOf(b));
         if (q.title && q.title !== p.title) db.loans.forEach((l) => { if (l.book === p.title) l.book = q.title; });

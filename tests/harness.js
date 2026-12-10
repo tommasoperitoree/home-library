@@ -59,6 +59,10 @@ function makeSheet(name, rows) {
       setValue: (v) => { rowAt(row)[col - 1] = v; },
       setValues: (vs) => vs.forEach((r, i) => r.forEach((v, j) => { rowAt(row + i)[col - 1 + j] = v; })),
       setDataValidation: (rule) => { validations[col] = rule; },
+      getDataValidation: () => {
+        const r = validations[col];
+        return r ? { getCriteriaType: () => (r.list ? 'VALUE_IN_LIST' : 'DATE_IS_VALID_DATE'), getCriteriaValues: () => (r.list ? [r.list, true] : []) } : null;
+      },
     }),
     _data: () => data,
     _validations: validations,

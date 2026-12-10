@@ -46,12 +46,13 @@ The README explains how to set things up; this file is the backlog.
 - Io: one face, beside the title "I miei libri"; no face in the top bar.
 - "Libri da completare" in Libreria: the ToReview rows (scanned ISBNs no catalogue knows) open the manual form with ISBN and shelf filled in; adding the book removes the row, "togli dalla lista" drops a wrong scan (`dismissReview`).
 
-- Sheet dropdowns kept for manual entry (`setupDropdowns`, menu Rifai i menu a tendina): shelves, languages, family, subjects, review status, date pickers; off-list values only warn. Multiple subjects need the Chip display style, set by hand.
+- Sheet dropdowns kept for manual entry (`setupDropdowns`, menu Rifai i menu a tendina): shelves, languages, family, subjects, review status, date pickers; off-list values only warn. Rifai i menu a tendina only adds dropdowns where a column has none: an existing one (Chip, multiple selections) is left as it is, and values it lacks are listed to add by hand (Apps Script can't set the Chip style). Multiple subjects need the Chip display style, set by hand.
 - Fraunces (Google Fonts, kept offline by the service worker) for titles, authors, section headings and big numbers; buttons, menus and descriptions stay in the system font.
 - Io › Letti: Ultimi 12 mesi / Sempre (was this year / Sempre).
 - Da leggere in your own order: hold a cover (drag with the mouse) and move it along the strip. Saved as ToRead's **Priority** column (1 first, per person; `setToReadOrder`, JSON `tp`); books without a number come after, oldest first, and a book taken off and put back goes to the end. "Il prossimo della tua lista" follows the order.
 - Libreria: a grey frame around the cover instead of "Ce l'hai tu": dark for books you have, light for books you've read (grid and list).
 - Header aliases: the cover column may be named Cover URL, Cover, Cover image or Copertina.
+- Books lent to us (read, not ours): Format **Da altri** and no shelf, who lent it in a **BorrowedFrom** column (`bf` in the JSON, added the first time one arrives). Add with + → Scaffale → Da altri (scan one barcode, type the ISBN or by hand: the scanner reads one code and opens the form, as it now does for Kindle, Apple Books…), then "Prestato da" and, for you, Letto (with the day) / Sto leggendo / Da leggere; an ISBN we already have only gets the reading. They count as reads (Io, Famiglia, the year card) but not in the library: hidden in Libreria unless the Scaffale filter picks Da altri or you search, out of Titoli, Copie, In casa, Aggiunti di recente and the Nuovo prestito picker; no take or lend. "L'abbiamo comprato" on its page (or scanning its ISBN onto a shelf, or ticking a digital format) makes it ours: Da altri and BorrowedFrom go, with one paper copy (also fixed for digital books: their first shelf used to count two).
 - Review fixes: enrichment re-finds rows by ISBN under the script lock before writing; BookIDs never reused (`BOOKID_MAX`); a gone BookID never matches by title; `fetchAll` falls back per URL.
 
 ## Rules we settled on
@@ -76,11 +77,7 @@ New ideas go here. Size: [S] an evening, [M] a few, [L] bigger.
 | A test for the app itself [S] | CI only checks that the JS files load. A browser test on `?demo` (open a book, lend it, return it, mark it read) would catch broken screens. |
 | Save changes made offline [M] | Keep actions on the device and send them once the connection is back, instead of asking to retry. |
 | Cover photo from the phone [M] | Take a photo in Cambia copertina; Apps Script saves it to a Drive folder and writes its public link into the sheet. Fixes the ~170 books with no cover online. |
-| Read books lent to us [M] | See the proposal below. |
 | Wishlist with Amazon lookup [M] | Builds on the Wishlist tab idea below: search Amazon (title/ISBN) to fill title, author, cover and a link. |
-
-**Read books lent to us (proposal, not built).** A book you read but don't own becomes a Books row like the digital-only ones: no shelf, and a new value **Da altri** in Format, plus who lent it in Notes (or a small LentBy column). The app already treats "no shelf + a format" as not in the house, so it stays out of In casa, Copie and the shelf counts, and ReadLog works by BookID as for any book. Libreria hides it unless the Scaffale filter picks "Da altri"; Io › Letti shows it as usual. Adding: in the + sheet, Scaffale → Da altri (like Digitale: scanner or ISBN, asks who lent it, then "Letto" or "Sto leggendo"). If you later buy it, scanning the ISBN onto a shelf drops Da altri, as a paper copy does for a Kindle book.
-
 | Wishlist tab | The sheet already has a Wishlist sheet (Title, Author, Priority, RequestedBy…); a fifth tab or a section in Io. |
 | Returned loans history | The API only sends open loans; a "Restituiti di recente" list needs `parseLoans` to include the last few returned. |
 | Reading goals | ReadLog has the dates: a yearly count per person, or a "what we read in 2026" page. |
