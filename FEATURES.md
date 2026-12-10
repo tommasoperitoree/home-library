@@ -78,7 +78,6 @@ New ideas go here. Size: [S] an evening, [M] a few, [L] bigger.
 | Save changes made offline [M] | Keep actions on the device and send them once the connection is back, instead of asking to retry. |
 | Cover photo from the phone [M] | Take a photo in Cambia copertina; Apps Script saves it to a Drive folder and writes its public link into the sheet. Fixes the ~170 books with no cover online. |
 | Wishlist with Amazon lookup [M] | Builds on the Wishlist tab idea below: search Amazon (title/ISBN) to fill title, author, cover and a link. |
-
 | Wishlist tab | The sheet already has a Wishlist sheet (Title, Author, Priority, RequestedBy…); a fifth tab or a section in Io. |
 | Returned loans history | The API only sends open loans; a "Restituiti di recente" list needs `parseLoans` to include the last few returned. |
 | Reading goals | ReadLog has the dates: a yearly count per person, or a "what we read in 2026" page. |
