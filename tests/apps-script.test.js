@@ -714,6 +714,27 @@ t('books lent to us: Da altri + BorrowedFrom, read like any book, dropped once i
   assert.equal(r.book.bf, undefined);
 });
 
+t('Rifai i menu a tendina: a dropdown already there (Chip, multiple) is left alone, missing values reported', () => {
+  const R = makeRuntime();
+  R.prepare();
+  R.post({ action: 'addBook', token: T, title: 'Stoner', author: 'John Williams', format: 'Kindle' }); // adds Format
+  const ss = R.ctx.SpreadsheetApp.openById();
+  const col = (h) => head('Books', R).indexOf(h) + 1;
+  const V = R.sheets.Books._validations;
+  V[col('Library')] = { ...V[col('Library')], chip: true }; // set by hand in the sheet
+  const chips = { list: ['Kindle', 'eBook'], allowInvalid: true, chip: true };
+  V[col('Format')] = chips;
+  const r = R.ctx.setupDropdowns_(ss);
+  assert.equal(V[col('Format')], chips, 'Format untouched');
+  assert.ok(V[col('Library')].chip, 'Library keeps its chips');
+  assert.deepEqual([...r.missing.find((m) => m.sheet === 'Books' && m.column === 'Format').values], ['Apple Books', 'Audiolibro', 'Da altri']);
+  assert.ok(!r.missing.some((m) => m.column === 'Library'), 'Library has every shelf');
+  assert.equal(r.set, 0, 'every column already had one');
+  delete V[col('Held By')];
+  assert.equal(R.ctx.setupDropdowns_(ss).set, 1, 'a column with none gets one');
+  assert.ok(V[col('Held By')].list.includes('Tommi'));
+});
+
 t('Importa letture: new digital books once, a Kindle copy added to a paper book, reads follow', () => {
   const R11 = makeRuntime({ fetch: (url) => (url.includes('ibs.it') ? img(jpeg(536, 800)) : { code: 404 }) });
   R11.prepare();

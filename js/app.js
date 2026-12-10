@@ -1245,23 +1245,25 @@ function openAdd() {
     onClose: stopDictation,
     body: `<div class="group form"><label class="row"><span>Scaffale</span><select id="addShelfSel">${shelfOptions(ok ? S.addShelf : '')}</select></label></div>
       <p class="foot up" id="addWhere"></p>
-      <div class="hero">${ICON.barcode}<b>Scansiona il codice a barre</b><span>Passa un libro dopo l'altro davanti alla fotocamera: ogni codice letto viene cercato nei cataloghi e aggiunto subito, con la copertina.</span></div>
+      <div class="hero">${ICON.barcode}<b>Scansiona il codice a barre</b><span id="scanHow"></span></div>
       <div class="btns"><button type="button" class="bt fill" id="goScan">${ICON.cam}Scansiona</button><button type="button" class="bt gray" id="goPhoto">${ICON.photo}Da una foto</button></div>
       <p class="gh">Oppure scrivi${SR ? ' o detta' : ''} l'ISBN</p>
       <form class="group isbn" id="isbnF"><input id="isbnIn" inputmode="numeric" autocomplete="off" placeholder="978 88 …" aria-label="ISBN"><button type="button" class="mic" id="micBtn" aria-label="Detta l'ISBN" aria-pressed="false"${SR ? '' : ' hidden'}>${ICON.mic}</button><button class="tb strong">Cerca</button></form>
       <p class="heard" id="heard" hidden></p><p class="ferr" id="isbnErr" hidden></p>
       <div class="group"><button type="button" class="row" id="goManual">Senza ISBN: inserisci a mano</button></div>`,
   });
-  // The scanner adds paper copies one after the other: not for a digital book or one lent to us.
+  // On a shelf the scanner adds paper copies one after the other; for a digital
+  // book or one lent to us it reads one code and opens the form to check.
   const digitalPick = () => {
     const v = $('#addShelfSel').value;
-    $('#goScan').disabled = v.startsWith('fmt:');
+    $('#scanHow').textContent = v.startsWith('fmt:') ? 'Inquadra il codice a barre del libro: lo cerco nei cataloghi e ti mostro i dati da controllare prima di aggiungerlo.'
+      : 'Passa un libro dopo l\'altro davanti alla fotocamera: ogni codice letto viene cercato nei cataloghi e aggiunto subito, con la copertina.';
     $('#addWhere').textContent = v === OTHERS ? 'Un libro che qualcuno ci ha prestato: lo segni tra le tue letture, ma non entra nella libreria. Se poi lo compriamo, mettilo su uno scaffale.'
       : 'I libri che aggiungi adesso vanno in questo scaffale (o, per Kindle, Apple Books…, nella libreria digitale).';
   };
   digitalPick();
   $('#addShelfSel').onchange = (e) => { rememberShelf(e.target.value); digitalPick(); };
-  $('#goScan').onclick = () => { rememberShelf($('#addShelfSel').value); closeModal().then(openScan); };
+  $('#goScan').onclick = () => { const v = $('#addShelfSel').value; rememberShelf(v); closeModal().then(v.startsWith('fmt:') ? openScanOnce : openScan); };
   $('#goPhoto').onclick = () => $('#photoIn').click();
   $('#goManual').onclick = () => openReview(placeOf($('#addShelfSel').value), null);
   $('#isbnF').onsubmit = (e) => {
@@ -1559,6 +1561,23 @@ function openScan() {
       ...shelvesAll().map((s) => ({ label: s, on: S.addShelf === s, fn: () => { rememberShelf(s); scanner.setShelfLabel(shelfLabelOf()); } })),
       { label: 'Nessuno scaffale', on: !S.addShelf, fn: () => { rememberShelf(''); scanner.setShelfLabel(shelfLabelOf()); } },
     ]),
+  });
+}
+// One code, then the add form (Da altri, Kindle…): who lent it and your reading need a look.
+function openScanOnce() {
+  let got = false;
+  scanner.openScanner({
+    shelfLabel: shelfName(S.addShelf),
+    onCode: (isbn) => {
+      if (got) return;
+      got = true;
+      scanner.beep(true);
+      scanner.closeScanner();
+      openAdd();
+      findIsbn(isbn);
+    },
+    onClose: () => { renderAll(); openAdd(); },
+    onShelf: (anchor) => popMenu(anchor, [{ head: 'Un libro alla volta: per cambiare, chiudi e scegli in Aggiungi libri' }]),
   });
 }
 async function onScan(isbn) {

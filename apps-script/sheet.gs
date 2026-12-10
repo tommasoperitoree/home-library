@@ -65,17 +65,27 @@ const REVIEW_STATUSES = ['Manca Titolo', 'Manca Autore', 'Pronto', 'Duplicato'];
 
 /** Menu 📚 Libreria → Rifai i menu a tendina. */
 function setupDropdowns() {
-  const n = withLock_(() => setupDropdowns_(SpreadsheetApp.openById(SPREADSHEET_ID)));
+  const r = withLock_(() => setupDropdowns_(SpreadsheetApp.openById(SPREADSHEET_ID)));
+  const todo = r.missing.map((m) => `• ${m.sheet} › ${m.column}: ${m.values.join(', ')}`).join('\n');
   try {
-    SpreadsheetApp.getUi().alert('Menu a tendina', `Fatto, su ${n} colonne.\n\nPer più scaffali e più argomenti per libro: Dati → Convalida dei dati → la regola della colonna Library (poi quella di Subjects) → Stile di visualizzazione "Chip" → spunta "Consenti selezioni multiple".`, SpreadsheetApp.getUi().ButtonSet.OK);
+    SpreadsheetApp.getUi().alert('Menu a tendina',
+      `Nuovi menu su ${r.set} colonne; ${r.kept} già fatti lasciati come sono (chip e selezioni multiple restano).` +
+      (todo ? `\n\nAi menu già fatti mancano questi valori: aggiungili a mano (Dati → Convalida dei dati → la regola della colonna), così lo stile resta:\n${todo}` : '') +
+      `\n\nPer più scaffali e più argomenti per libro: Dati → Convalida dei dati → la regola della colonna Library (poi Subjects, Format) → Stile di visualizzazione "Chip" → spunta "Consenti selezioni multiple".`,
+      SpreadsheetApp.getUi().ButtonSet.OK);
   } catch (e) { /* from the editor */ }
 }
 
-// Returns how many columns got a rule.
+// Puts a dropdown on every column that has none. A column that already has
+// one keeps it untouched: Apps Script can't set the Chip style or multiple
+// selections, so rewriting a rule would lose them. Values the app now uses
+// and an existing list lacks are only reported.
+// Returns { set: columns given a rule, kept: columns left as they were,
+//           missing: [{ sheet, column, values }] }.
 function setupDropdowns_(ss) {
   if (ss.getSheetByName('ReadLog')) _readLogWithStart_(ss); // an older ReadLog gets its Started column
-  const list = (values) => SpreadsheetApp.newDataValidation().requireValueInList(values, true).setAllowInvalid(true).build();
-  const date = () => SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build();
+  const list = (values) => ({ list: values, rule: SpreadsheetApp.newDataValidation().requireValueInList(values, true).setAllowInvalid(true).build() });
+  const date = () => ({ rule: SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build() });
   const books = ss.getSheetByName('Books');
   const inSheet = [];
   if (books) {
@@ -91,19 +101,31 @@ function setupDropdowns_(ss) {
     ToRead: { reader: list(FAMILY_MEMBERS), added: date() },
     ToReview: { reviewstatus: list(REVIEW_STATUSES), library: list(shelves), language: list(LANGUAGE_VALUES), subjects: list(SUBJECTS) },
   };
-  let n = 0;
+  const out = { set: 0, kept: 0, missing: [] };
   for (const name in rules) {
     const sh = ss.getSheetByName(name);
     if (!sh || sh.getMaxRows() < 2) continue;
-    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
+    const rawHeader = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+    const header = rawHeader.map(normalizeHeaderKey);
     for (const key in rules[name]) {
       const c = header.indexOf(key);
       if (c < 0) continue;
-      sh.getRange(2, c + 1, sh.getMaxRows() - 1, 1).setDataValidation(rules[name][key]);
-      n++;
+      const now = sh.getRange(2, c + 1).getDataValidation();
+      if (now) {
+        out.kept++;
+        const want = rules[name][key].list;
+        if (want && String(now.getCriteriaType()) === 'VALUE_IN_LIST') {
+          const have = (now.getCriteriaValues()[0] || []).map(String);
+          const lack = want.filter((v) => have.indexOf(v) < 0);
+          if (lack.length) out.missing.push({ sheet: name, column: String(rawHeader[c]), values: lack });
+        }
+        continue;
+      }
+      sh.getRange(2, c + 1, sh.getMaxRows() - 1, 1).setDataValidation(rules[name][key].rule);
+      out.set++;
     }
   }
-  return n;
+  return out;
 }
 
 // Tabs that only summarised Books for people reading the sheet: the app
@@ -222,7 +244,7 @@ function prepareSheet_(ss) {
     sh.setFrozenRows(1);
   });
   done.push('Tolti colori ed evidenziazioni');
-  done.push(`Menu a tendina su ${setupDropdowns_(ss)} colonne`);
+  done.push(`Menu a tendina su ${setupDropdowns_(ss).set} colonne`);
 
   // 7. Subjects: only names from the list (subjects.gs).
   const subj = cleanSubjects_(ss);
