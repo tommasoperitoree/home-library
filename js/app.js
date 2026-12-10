@@ -228,12 +228,18 @@ function paintCover(b) {
    Building blocks
    ===================================================================== */
 
+// Libreria's frame around a cover: dark grey when you have it, light grey when
+// you've read it. It replaces the "Ce l'hai tu" caption there.
+const frameOf = (b) => (!S.me || S.loanOf.get(b.id) ? '' : b.heldBy === S.me ? ' fr-held' : b.readBy.includes(S.me) ? ' fr-read' : '');
+const isMine = (b, st) => st.k === 'held' && b.heldBy === S.me;
+
 // `plain`: the caption isn't the book's status, so it isn't coloured like one.
-function cellHTML(b, cap, plain) {
+// `framed`: Libreria's frames instead of "Ce l'hai tu".
+function cellHTML(b, cap, plain, framed) {
   const st = plain ? { k: '', short: '' } : statusOf(b);
-  const caption = cap !== undefined ? cap : st.short;
+  const caption = cap !== undefined ? cap : framed && isMine(b, st) ? '' : st.short;
   const label = b.title + (b.author ? ', di ' + b.author : '') + (st.short ? ', ' + st.short : '');
-  return `<button type="button" class="cell${D.open?.id === b.id ? ' held' : ''}" data-id="${esc(b.id)}" aria-label="${esc(label)}"><span class="cbox">${coverHTML(b)}</span><span class="ct">${esc(b.title)}</span><span class="ca">${esc(b.author || ' ')}</span>${caption ? `<span class="cs ${st.k}${st.late > 0 ? ' late' : ''}">${esc(caption)}</span>` : ''}</button>`;
+  return `<button type="button" class="cell${framed ? frameOf(b) : ''}${D.open?.id === b.id ? ' held' : ''}" data-id="${esc(b.id)}" aria-label="${esc(label)}"><span class="cbox">${coverHTML(b)}</span><span class="ct">${esc(b.title)}</span><span class="ca">${esc(b.author || ' ')}</span>${caption ? `<span class="cs ${st.k}${st.late > 0 ? ' late' : ''}">${esc(caption)}</span>` : ''}</button>`;
 }
 function badgesOf(b, st) {
   return [
@@ -244,9 +250,9 @@ function badgesOf(b, st) {
 }
 function rowHTML(b, sub, opts = {}) {
   const st = statusOf(b);
-  const badges = opts.noBadges ? '' : badgesOf(b, st);
+  const badges = opts.noBadges ? '' : badgesOf(b, opts.framed && isMine(b, st) ? { k: '' } : st);
   const shelf = !opts.noShelf && b.shelves.length && st.k === 'shelf' ? `<span class="rs">${esc(shelvesLabel(b))}</span>` : '';
-  return `<button type="button" class="row brow${D.open?.id === b.id ? ' held' : ''}" data-id="${esc(b.id)}"${opts.loan ? ` data-loan="${esc(opts.loan)}"` : ''}><span class="cbox">${coverHTML(b)}</span><span class="rt"><b>${esc(b.title)}</b>${sub === '' ? '' : `<span>${esc(sub ?? (b.author || 'Autore non indicato'))}</span>`}${shelf}${badges ? `<span class="badges">${badges}</span>` : ''}${opts.extra || ''}</span>${ICON.chev}</button>`;
+  return `<button type="button" class="row brow${opts.framed ? frameOf(b) : ''}${D.open?.id === b.id ? ' held' : ''}" data-id="${esc(b.id)}"${opts.loan ? ` data-loan="${esc(opts.loan)}"` : ''}><span class="cbox">${coverHTML(b)}</span><span class="rt"><b>${esc(b.title)}</b>${sub === '' ? '' : `<span>${esc(sub ?? (b.author || 'Autore non indicato'))}</span>`}${shelf}${badges ? `<span class="badges">${badges}</span>` : ''}${opts.extra || ''}</span>${ICON.chev}</button>`;
 }
 function stripHTML(id, title, items, cap) {
   if (!items.length) return '';
@@ -389,7 +395,7 @@ function renderLib() {
   if (!n) { body.innerHTML = '<div class="empty"><b>La libreria è vuota</b>Tocca + per aggiungere il primo libro.</div>'; return noIndex(); }
   if (!list.length) { body.innerHTML = `<div class="empty"><b>Nessun risultato</b>${S.q ? `Nessun libro corrisponde a «${esc(S.q)}».` : 'Nessun libro con questi filtri.'}</div>`; return noIndex(); }
 
-  const block = (books) => (S.view === 'list' ? `<div class="group">${books.map((b) => rowHTML(b)).join('')}</div>` : `<div class="grid">${books.map((b) => cellHTML(b)).join('')}</div>`);
+  const block = (books) => (S.view === 'list' ? `<div class="group">${books.map((b) => rowHTML(b, undefined, { framed: true })).join('')}</div>` : `<div class="grid">${books.map((b) => cellHTML(b, undefined, false, true)).join('')}</div>`);
   if (S.sort === 'shelf') {
     // A book on two shelves shows under both.
     const groups = [...shelvesAll(), ...formatsAll().map((f) => 'fmt:' + f), '—'].filter((s) => !S.shelfF || s === S.shelfF).map((s) => [s, list.filter((b) => onShelf(b, s))]).filter(([, bs]) => bs.length);
@@ -409,7 +415,7 @@ function renderLib() {
 function reviewTip() {
   const n = S.review.length;
   if (!n) return '';
-  return `<div class="group"><button type="button" class="row brow tip" id="revTip">${ICON.barcode}<span class="rt"><b>${plural(n, 'libro da completare', 'libri da completare')}</b><span>Scansionati ma non trovati nei cataloghi: scrivi tu titolo e autore</span></span>${ICON.chev}</button></div>`;
+  return `<div class="group"><button type="button" class="row brow tip sysf" id="revTip">${ICON.barcode}<span class="rt"><b>${plural(n, 'libro da completare', 'libri da completare')}</b><span>Scansionati ma non trovati nei cataloghi: scrivi tu titolo e autore</span></span>${ICON.chev}</button></div>`;
 }
 function openReviewList() {
   if (!api.canWrite()) return openConnect(true);
@@ -417,7 +423,7 @@ function openReviewList() {
   openModal({
     title: 'Da completare', left: { label: 'Fine', strong: true, fn: closeModal },
     body: `<p class="lead">Questi codici sono stati scansionati, ma nessun catalogo li conosce. Prendi il libro in mano e scrivi titolo e autore: lo aggiungo alla libreria con la copertina, se la trovo.</p>
-      <div class="group">${S.review.map((x, i) => `<button type="button" class="row brow" data-rv="${i}">${ICON.barcode}<span class="rt"><b>${esc(x.title || 'ISBN ' + x.isbn)}</b><span>${esc([x.title ? x.isbn : '', x.shelf ? shelfShort(x.shelf) : 'Senza scaffale', x.added ? 'scansionato il ' + fmtDay(x.added) : ''].filter(Boolean).join(' · '))}</span></span>${ICON.chev}</button>`).join('')}</div>`,
+      <div class="group">${S.review.map((x, i) => `<button type="button" class="row brow sysf" data-rv="${i}">${ICON.barcode}<span class="rt"><b>${esc(x.title || 'ISBN ' + x.isbn)}</b><span>${esc([x.title ? x.isbn : '', x.shelf ? shelfShort(x.shelf) : 'Senza scaffale', x.added ? 'scansionato il ' + fmtDay(x.added) : ''].filter(Boolean).join(' · '))}</span></span>${ICON.chev}</button>`).join('')}</div>`,
   });
   modalBody().onclick = (e) => {
     const row = e.target.closest('[data-rv]');
@@ -561,7 +567,7 @@ function renderIo() {
     ${read.length ? readHTML(readYear, readBefore) : ''}
     ${nothing ? '<p class="hint">Qui compariranno il libro che stai leggendo, quelli che vuoi leggere, quelli che hai in mano o hai prestato e quelli che hai letto: apri un libro dalla Libreria e scegli Da leggere, Sto leggendo o Letto.</p>' : ''}
     ${stripHTML('s-recent', 'Aggiunti di recente', recent, (b) => (b.added ? fmtDay(b.added) : ''))}
-    ${series.length ? `<section class="shelf-s"><div class="shelf-h"><h2>Serie</h2></div><div class="strip">${series.map((s) => `<button type="button" class="cell" data-series="${esc(s.name)}"><span class="cbox">${coverHTML(s.list[0])}</span><span class="ct">${esc(s.name)}</span><span class="ca">${plural(s.list.length, 'volume', 'volumi')}</span></button>`).join('')}</div></section>` : ''}`;
+    ${series.length ? `<section class="shelf-s"><div class="shelf-h"><h2>Serie</h2></div><div class="strip">${series.map((s) => `<button type="button" class="cell" data-series="${esc(s.name)}"><span class="cbox">${coverHTML(s.list[0])}</span><span class="ct">${esc(s.name)}</span><span class="ca sysf">${plural(s.list.length, 'volume', 'volumi')}</span></button>`).join('')}</div></section>` : ''}`;
   const go = (id) => $('#' + id)?.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' });
   $$('[data-go]', v).forEach((s) => (s.onclick = () => {
     if (s.dataset.all && !S.ioReadAll) { S.ioReadAll = true; renderIo(); }
