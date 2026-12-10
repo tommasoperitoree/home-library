@@ -11,10 +11,12 @@
 // show at once from then on. Both hosts allow CORS, so the responses are
 // ordinary ones, not opaque: they take their real size in storage. The other
 // cover hosts don't, and stay with the browser's own cache.
-const CACHE = 'libreria-v18';
+const CACHE = 'libreria-v19';
 const COVERS = 'libreria-covers-v1';
 const COVER_HOSTS = ['covers.openlibrary.org'];
 const MAX_COVERS = 1500;
+// Fraunces from Google Fonts: kept after the first load so the app looks the same offline.
+const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 const NETWORK_WAIT = 2500;
 const SHELL = [
   './', 'index.html', 'manifest.json', 'css/style.css',
@@ -40,6 +42,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin === location.origin) return e.respondWith(shell(e));
   if (COVER_HOSTS.includes(url.host)) return e.respondWith(cover(e.request));
+  if (FONT_HOSTS.includes(url.host)) return e.respondWith(font(e.request));
 });
 
 function shell(e) {
@@ -88,4 +91,13 @@ async function trim(cache) {
   } finally {
     trimming = false;
   }
+}
+
+async function font(req) {
+  const cache = await caches.open(CACHE);
+  const hit = await cache.match(req);
+  if (hit) return hit;
+  const res = await fetch(req);
+  if (res.ok) cache.put(req, res.clone());
+  return res;
 }
