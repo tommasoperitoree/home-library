@@ -550,6 +550,8 @@ h3.yr small { font: 400 13px var(--sys); color: var(--label2); }
 #v-io > .large { margin-bottom: 14px; }
 /* Da leggere: hold a cover and drag it to change the order */
 .sortable .cell { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.sortable img { -webkit-user-drag: none; user-drag: none; }
+@media (hover: hover) and (pointer: fine) { .sortable .cell { cursor: grab; } .sortable.sorting .cell { cursor: grabbing; } }
 .sortable.sorting { scroll-snap-type: none; }
 .cell.lifted { position: relative; z-index: 2; transition: none; }
 .cell.lifted .cv { box-shadow: 0 4px 8px rgba(0, 0, 0, .18), 0 22px 36px -12px rgba(0, 0, 0, .55); }

@@ -688,6 +688,8 @@ function sortable(strip, done) {
   strip.addEventListener('pointercancel', end);
   // a lifted cover: the page and the strip don't scroll under the finger
   strip.addEventListener('touchmove', (e) => { if (lifted()) e.preventDefault(); }, { passive: false });
+  // With a mouse, the browser's own image drag would start and cancel ours (pointercancel).
+  strip.addEventListener('dragstart', (e) => e.preventDefault());
   strip.addEventListener('contextmenu', (e) => { if (cell) e.preventDefault(); });
   strip.addEventListener('click', (e) => { if (swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
