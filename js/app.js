@@ -148,6 +148,11 @@ const seriesAll = () => {
 
 async function refresh(quiet) {
   try {
+    if (!(await sendQueued(quiet))) {
+      // Still offline: keep what's on screen (it has the changes waiting).
+      S.offline = true; renderAll();
+      return;
+    }
     const d = await api.load();
     applyFound(d.books); // as setData would: covers this device found but couldn't save
     const changed = S.offline || !S.loaded || sigOf(d) !== sigOf(api.snapshot(S));
@@ -175,23 +180,49 @@ async function refresh(quiet) {
 async function act(action, payload, okMsg) {
   if (!api.canWrite()) { openConnect(true); throw new Error('NO_TOKEN'); }
   try {
-    const r = await api.call(action, payload);
+    // Offline: kept on the device and shown at once; sent when the sheet answers.
+    const r = await api.write(action, payload, S);
+    if (r.queued) queuedNow();
     if (r.book) mergeBook(r.book, payload.__id);
     if (r.loan) { S.loans.push(r.loan); derive(); }
     if (r.wish) mergeWish(r.wish);
     if (r.wishGone?.length) S.wish = S.wish.filter((w) => !r.wishGone.includes(w.id));
     api.saveCache(S);
     renderAll(); refreshDetail();
-    if (okMsg) toast(typeof okMsg === 'function' ? okMsg(r) : okMsg);
+    const msg = okMsg ? (typeof okMsg === 'function' ? okMsg(r) : okMsg) : '';
+    if (r.queued) toast(`${msg ? msg + ' · ' : ''}salvato sul telefono, lo invio quando torna la connessione`, 3600);
+    else if (msg) toast(msg);
     tick(true);
     return r;
   } catch (e) {
     console.error(e);
     tick(false);
     if (e.message === 'UNAUTHORIZED') { toast('Il collegamento di questo dispositivo non è più valido', 4200); openConnect(true); }
-    else toast(navigator.onLine === false ? 'Sei offline: riprova quando torna la connessione' : humanError(e.message), 4200);
+    else toast(humanError(e.message), 4200);
     throw e;
   }
+}
+
+/* ---------- changes made offline (api.write, api.flush) ---------- */
+let syncTimer = 0;
+// A change just went into the queue: show the count, and try again soon.
+function queuedNow() {
+  S.offline = true;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => refresh(true), navigator.onLine === false ? 30000 : 4000);
+}
+// Before reading the sheet, send what's waiting: otherwise the fresh copy
+// would hide changes it doesn't have yet. false while some are still waiting.
+async function sendQueued(quiet) {
+  if (!api.pending()) return true;
+  const r = await api.flush();
+  if (r.failed.length) {
+    const f = r.failed[0];
+    toast(`${plural(r.failed.length, 'modifica fatta offline non è andata', 'modifiche fatte offline non sono andate')}: ${f.title ? '«' + f.title + '» · ' : ''}${humanError(f.error)}`, 6000);
+  } else if (r.sent && !r.left && !quiet) toast(`${plural(r.sent, 'modifica inviata', 'modifiche inviate')} al foglio`);
+  else if (r.sent && !r.left) toast(`Tornata la connessione: ${plural(r.sent, 'modifica inviata', 'modifiche inviate')}`);
+  if (r.left) { clearTimeout(syncTimer); syncTimer = setTimeout(() => refresh(true), 30000); }
+  return !r.left;
 }
 function humanError(m) {
   if (/book not found/.test(m || '')) return 'Nel foglio non trovo più questo libro: aggiorna e riprova';
@@ -277,6 +308,7 @@ function stripHTML(id, title, items, cap) {
 }
 const notice = () => (api.demo
   ? '<p class="warn">Modalità prova: stai guardando una copia della libreria e le modifiche non vengono salvate.</p>'
+  : api.pending() ? `<p class="warn">${S.offline ? 'Sei offline o il foglio non risponde. ' : ''}${plural(api.pending(), 'modifica salvata', 'modifiche salvate')} sul telefono: ${api.pending() === 1 ? 'la invio' : 'le invio'} al foglio appena torna la connessione.</p>`
   : S.offline ? '<p class="warn">Sei offline o il foglio non risponde: vedi l\'ultima copia salvata.</p>' : '');
 
 /* =====================================================================
@@ -630,8 +662,8 @@ function saveNextOrder(ids) {
   books.forEach((b, i) => { b.toReadOrder = { ...b.toReadOrder, [S.me]: i + 1 }; });
   api.saveCache(S);
   renderIo();
-  api.call('setToReadOrder', { member: S.me, ids: books.map((b) => b.bookId || b.id) })
-    .then(() => tick(true))
+  api.write('setToReadOrder', { member: S.me, ids: books.map((b) => b.bookId || b.id) }, S)
+    .then((r) => { if (r.queued) { queuedNow(); renderIo(); } tick(true); })
     .catch((e) => {
       console.error(e);
       tick(false);
@@ -1805,8 +1837,12 @@ async function onScan(isbn) {
   const where = S.addShelf ? ` in ${shelfShort(S.addShelf)}` : '';
   const row = scanner.log({ title: `Cerco ${isbn}…`, sub: where.trim() });
   try {
-    const r = await api.call('scanIsbn', { isbn, library: S.addShelf });
-    if (r.status === 'added' && r.book) {
+    // Offline the catalogues can't be asked: the ISBN waits with the other changes.
+    const r = await api.write('scanIsbn', { isbn, library: S.addShelf }, S, { simulate: false });
+    if (r.queued) {
+      queuedNow();
+      row.replaceWith(scanner.log({ k: 'ok', title: `ISBN ${isbn} salvato`, sub: `Offline: lo cerco e lo aggiungo${where} quando torna la connessione` }));
+    } else if (r.status === 'added' && r.book) {
       const b = mergeBook(r.book);
       api.saveCache(S);
       row.replaceWith(scanner.log({ k: 'ok', cover: coverHTML(b), title: b.title, sub: `Aggiunto${where}` }));
@@ -1948,7 +1984,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '/' && !typing && !modalOpen() && !D.open) { e.preventDefault(); $('#searchTab').click(); }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && S.loaded && Date.now() - S.lastLoad > 60000) refresh(true);
+  if (document.visibilityState === 'visible' && S.loaded && (Date.now() - S.lastLoad > 60000 || api.pending())) refresh(true);
 });
 addEventListener('online', () => refresh(true));
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !api.demo) navigator.serviceWorker.register('sw.js').catch(() => {});

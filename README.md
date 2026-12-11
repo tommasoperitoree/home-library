@@ -20,6 +20,8 @@ The family's books, on the phone, like Apple Books: every book with its cover, w
 
 **Da comprare** is the family's wishlist: books we'd like to buy, each with who asked for it. Paste a link from Amazon (in the Amazon app: Share → Copy), type an ISBN, or search by title and author: title, author and cover are filled in, and the book opens on Amazon from its page. It shows in I miei libri (yours first), in Famiglia and on each person's page. When it arrives, "L'abbiamo comprato" puts it on a shelf and off the list; scanning its ISBN onto a shelf does the same.
 
+**Offline**, changes aren't lost: marking a book read, lending it, adding one, reordering Da leggere, a scan… are shown at once and kept on the phone, with a note saying how many are waiting, and sent to the sheet in order as soon as the connection is back (or the next time the app opens). A book added offline gets its real BookID then, and the changes made to it after it follow. Each change carries an id, so one that reached the sheet just before the connection dropped is never done twice. If the sheet refuses one (the book was deleted meanwhile), the app says which.
+
 **Covers and subjects** for the books already in the sheet are filled in automatically (see [Covers](#covers) and [Subjects](#subjects)). A book with no cover anywhere gets a cloth-bound one drawn from its title and author.
 
 It works offline from the last copy it downloaded, follows light and dark mode, and installs like an app with its own icon.
@@ -190,12 +192,16 @@ To go back to an earlier version: Deploy → Manage deployments → pencil → p
 
 ## Development
 
-There is nothing to build and no dependency to install. Serve the folder with any web server and open the demo:
+There is nothing to build, and the app has no dependencies. Serve the folder with any web server and open the demo:
 
 ```bash
 python3 -m http.server 8000      # then http://localhost:8000/?demo
 node --test                      # tests for the Apps Script code
+npm install && npx playwright install chromium   # once, for the browser test
+npm run test:app                 # the app in a headless browser
 ```
+
+`npm run test:app` (`tests/app.browser.js`) opens the app on a phone-sized page and uses it like a person would: on `?demo`, open a book, lend it, return it and mark it read; then against the real script code (run by `tests/harness.js`) it goes offline, reads and lends a book and adds one, and checks that everything reaches the sheet once the connection is back. Without the downloaded Chromium it uses the Chrome installed on the computer. CI runs both on every pull request.
 
 `?demo` runs the app on the invented library in `data/demo/` (`python3 scripts/make_demo.py` rewrites it, with dates relative to today) with an in-memory stand-in for the script: every action works and nothing is saved. Barcode reading uses the browser's `BarcodeDetector` where there is one and [ZXing](https://github.com/zxing-js/library) otherwise, loaded from jsDelivr only when needed; dictation uses the Web Speech API in Italian.
 

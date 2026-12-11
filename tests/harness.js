@@ -92,6 +92,7 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
     getBlob: () => ({ getBytes: () => [1, 2, 3] }),
   });
   const fetched = [];
+  const cache = {}; // CacheService
   const ctx = {
     console,
     SpreadsheetApp: {
@@ -105,7 +106,8 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
     },
     LockService: { getScriptLock: () => lock, getDocumentLock: () => lock },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
-    ContentService: { createTextOutput: (s) => ({ s, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
+    ContentService: { createTextOutput: (s) => ({ s, getContent() { return this.s; }, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
+    CacheService: { getScriptCache: () => ({ get: (k) => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; } }) },
     Session: { getScriptTimeZone: () => 'Europe/Rome' },
     Utilities: {
       formatDate: (d, tz, f) => f.replace('yyyy', d.getFullYear()).replace('MM', String(d.getMonth() + 1).padStart(2, '0')).replace('dd', String(d.getDate()).padStart(2, '0')),

@@ -59,6 +59,8 @@ The README explains how to set things up; this file is the backlog.
 - Io: the counts under "I miei libri" (in lettura, da leggere, con te, prestati) are one strip of equal columns, number over label, instead of pills that wrapped onto a second line on phones. Each still jumps to its section.
 - Hovering a cover (on a computer) makes it slightly bigger from its centre, frames included, instead of lifting it 3px. In a scrolling strip, which clips vertically too, the lift cut off the top; strips now also leave 10px above and below for it.
 - One place for shelves, family and subjects: the sheet's **Settings** tab (`Shelf | Short name | Room`, `Family`, `Subject`), made from the old lists by 📚 Libreria → Impostazioni. The script loads it at every entry point (`openLibrary_`, `settings.gs`) into the same arrays it always used, and the app gets it with the library (`settings`, `applySettings` in `js/family.js`). No tab, or an empty column: the lists in the code. `sync.py` orders readers by it too. A new person gets an initial for a face.
+- Changes made offline: a write that gets no answer (no network, or the script too slow) is kept on the device (`hl.outbox`) and shown at once, as `localScript()` in `js/api.js` (the demo's stand-in for the script, now shared) says the script would do it; scans wait without a guess. They're sent in order when the connection is back, the app comes to the front, or every 30 s; a refresh sends them first so the fresh copy has them. A book, wish or loan made offline has a `tmp:` id until the sheet gives the real one, which the queued writes after it get. Every write has a `rid`, and the script answers one it has already done (6 h, CacheService) with the same answer, so a resend never adds a second copy or loan. Refused ones are dropped and named in a toast.
+- A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs.
 
 ## Rules we settled on
 
@@ -78,8 +80,6 @@ New ideas go here. Size: [S] an evening, [M] a few, [L] bigger.
 
 | Idea | Notes |
 |---|---|
-| A test for the app itself [S] | CI only checks that the JS files load. A browser test on `?demo` (open a book, lend it, return it, mark it read) would catch broken screens. |
-| Save changes made offline [M] | Keep actions on the device and send them once the connection is back, instead of asking to retry. |
 | Cover photo from the phone [M] | Take a photo in Cambia copertina; Apps Script saves it to a Drive folder and writes its public link into the sheet. Fixes the ~170 books with no cover online. |
 | Returned loans history | The API only sends open loans; a "Restituiti di recente" list needs `parseLoans` to include the last few returned. |
 | Reading goals | ReadLog has the dates: a yearly count per person, or a "what we read in 2026" page. |

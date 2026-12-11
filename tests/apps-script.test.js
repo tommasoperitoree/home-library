@@ -989,3 +989,17 @@ t('Settings tab: made from the lists in use, then the source for the app and the
   for (let i = 2; i <= sh.getLastRow(); i++) at(i, 5, '');
   assert.equal(R.get({ action: 'books' }).settings.family.length, 8);
 });
+
+t('A write sent twice with the same rid is done once (a change queued offline, sent again)', () => {
+  const R = makeRuntime();
+  R.prepare();
+  const b = R.get({ action: 'books' }).books.find((x) => x.l && !x.copies);
+  const once = R.post({ action: 'addCopyToShelf', token: T, id: b.id, library: b.l, rid: 'r-1' });
+  assert.equal(once.copies, 2);
+  const again = R.post({ action: 'addCopyToShelf', token: T, id: b.id, library: b.l, rid: 'r-1' });
+  assert.deepEqual(again, once, 'the first answer, not a third copy');
+  assert.equal(R.post({ action: 'addCopyToShelf', token: T, id: b.id, library: b.l, rid: 'r-2' }).copies, 3, 'a new rid is a new write');
+  // A refused write isn't remembered: it can be tried again once it would work.
+  assert.ok(R.post({ action: 'saveWish', token: T, title: '', rid: 'r-3' }).error);
+  assert.ok(R.post({ action: 'saveWish', token: T, title: 'Ora sì', rid: 'r-3' }).ok);
+});
