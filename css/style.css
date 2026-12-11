@@ -181,7 +181,9 @@ svg.dn { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-wid
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(104px, 11vw, 140px), 1fr)); gap: 30px 22px; }
 .cell { display: flex; flex-direction: column; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; border-radius: 6px; scroll-margin-top: calc(76px + var(--top)); }
 .cell:active .cv { transform: scale(.96); }
-@media (hover: hover) { .cell:hover .cv { transform: translateY(-3px); box-shadow: 0 2px 4px rgba(0, 0, 0, .14), 0 18px 30px -12px rgba(0, 0, 0, .45); } }
+/* Hover grows the cover a little from its centre (frames grow with it); it used to
+   rise 3px, and a scrolling strip, which clips vertically too, cut its top off. */
+@media (hover: hover) { .cell:hover .cv { transform: scale(1.04); box-shadow: 0 2px 4px rgba(0, 0, 0, .14), 0 18px 30px -12px rgba(0, 0, 0, .45); } }
 .held .cv { visibility: hidden; }
 /* Libreria: a grey frame around the books you have (dark) and the ones you've read (light) */
 .fr-held .cv, .fr-read .cv { outline: 3px solid var(--fr-read); outline-offset: 3px; }
@@ -198,10 +200,10 @@ svg.dn { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-wid
 .shelf-s { scroll-margin-top: calc(70px + var(--top)); }
 .shelf-h { display: flex; align-items: baseline; justify-content: space-between; margin: 6px 0 12px; }
 .shelf-h h2 { font: 650 22px/1.2 var(--display); margin: 0; }
-.strip { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(100px, 27vw, 132px); gap: 16px; overflow-x: auto; padding-bottom: 6px; margin: 0 -20px 30px; padding-left: 20px; padding-right: 20px; scroll-padding-inline: 20px; scroll-snap-type: x proximity; scrollbar-width: none; }
+.strip { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(100px, 27vw, 132px); gap: 16px; overflow-x: auto; padding-top: 10px; padding-bottom: 12px; margin: -10px -20px 24px; padding-left: 20px; padding-right: 20px; scroll-padding-inline: 20px; scroll-snap-type: x proximity; scrollbar-width: none; }
 .strip::-webkit-scrollbar { display: none; }
 .strip .cell { scroll-snap-align: start; }
-.strip.in { margin: 0 -16px 22px; padding-left: 16px; padding-right: 16px; grid-auto-columns: clamp(92px, 24vw, 116px); }
+.strip.in { margin: -10px -16px 16px; padding-left: 16px; padding-right: 16px; grid-auto-columns: clamp(92px, 24vw, 116px); }
 
 /* ---------- inset grouped lists ---------- */
 .group { background: var(--bg2); border-radius: 18px; overflow: hidden; margin: 0 0 22px; }
@@ -460,9 +462,13 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .empty.locked a.bt { text-decoration: none; color: var(--label); background: var(--fill); }
 
 /* ---------- Io: reading now, the year, Letti ---------- */
-.pills { display: flex; flex-wrap: wrap; gap: 8px; margin: -6px 0 20px; }
-.ipill { height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: var(--fill); color: var(--label); font-size: 14px; cursor: pointer; }
-.ipill b { font-family: var(--round); font-variant-numeric: tabular-nums; margin-right: 2px; }
+.pills { display: flex; margin: -6px 0 20px; max-width: 560px; border-radius: 16px; background: var(--bg2); overflow: hidden; }
+.ipill { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 10px 4px 9px; border: 0; background: none; color: var(--label); cursor: pointer; transition: background .15s; }
+.ipill + .ipill::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; border-left: .5px solid var(--sep); }
+.ipill:active { background: var(--fill); }
+@media (hover: hover) { .ipill:hover { background: var(--fill); } }
+.ipill b { font: 650 22px/1.15 var(--display); font-variant-numeric: tabular-nums; }
+.ipill span { max-width: 100%; font-size: 12px; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nows { display: grid; gap: 14px; margin: 0 0 26px; }
 /* several at once: one card per view, snapping card by card, dots below */
 .nows.many { grid-auto-flow: column; grid-auto-columns: 100%; gap: 12px; overflow-x: auto; margin: 0; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; max-width: 620px; }
@@ -509,7 +515,7 @@ h3.yr { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 10px; font
 h3.yr small { font: 400 13px var(--sys); color: var(--label2); }
 /* Letti · Sempre: every year in one sideways row; a year's heading sticks to
    the left edge until the next year arrives */
-.ystrip { display: flex; overflow-x: auto; margin: 0 -20px 30px; padding: 0 20px 6px; scroll-padding-inline: 20px; scroll-snap-type: x proximity; scrollbar-width: none; }
+.ystrip { display: flex; overflow-x: auto; margin: -10px -20px 24px; padding: 10px 20px 12px; scroll-padding-inline: 20px; scroll-snap-type: x proximity; scrollbar-width: none; }
 .ystrip::-webkit-scrollbar { display: none; }
 .ygrp { flex: none; display: flex; flex-direction: column; }
 .ygrp + .ygrp { margin-left: 18px; padding-left: 18px; border-left: .5px solid var(--sep); }

@@ -571,11 +571,13 @@ function renderIo() {
   const series = seriesAll().filter((s) => s.list.length > 1);
   // Lent: the late ones first, then the longest out.
   const lentSorted = lent.slice().sort((a, b) => lateBy(b) - lateBy(a) || (a.date || '').localeCompare(b.date || ''));
+  // One strip of equal columns, number over label: four always fit on a phone.
+  const pill = (n, label, go) => `<button type="button" class="ipill" data-go="${go}"><b>${n}</b><span>${label}</span></button>`;
   const pills = [
-    reading.length ? `<button type="button" class="ipill" data-go="s-now"><b>${reading.length}</b> in lettura</button>` : '',
-    next.length ? `<button type="button" class="ipill" data-go="s-next"><b>${next.length}</b> da leggere</button>` : '',
-    held.length ? `<button type="button" class="ipill" data-go="s-held"><b>${held.length}</b> con te</button>` : '',
-    lent.length ? `<button type="button" class="ipill" data-go="s-lent"><b>${lent.length}</b> ${lent.length === 1 ? 'prestato' : 'prestati'}</button>` : '',
+    reading.length ? pill(reading.length, 'in lettura', 's-now') : '',
+    next.length ? pill(next.length, 'da leggere', 's-next') : '',
+    held.length ? pill(held.length, 'con te', 's-held') : '',
+    lent.length ? pill(lent.length, lent.length === 1 ? 'prestato' : 'prestati', 's-lent') : '',
   ].join('');
   const nothing = !held.length && !lent.length && !read.length && !next.length && !reading.length;
   // Da comprare: the whole family's list, what you asked for first.
