@@ -828,3 +828,89 @@ t('Rifai i menu a tendina: an older ReadLog gets Started before Finished, rows k
   R.ctx.setupDropdowns_(ss);
   assert.deepEqual(head(), ['BookID', 'Reader', 'Started', 'Finished'], 'only once');
 });
+
+t('Wishlist: add, no duplicates, change, remove, and off the list once bought', () => {
+  const R = makeRuntime();
+  R.prepare();
+  assert.ok(!R.sheets.Wishlist, 'prepareSheet drops the empty old Wishlist');
+  assert.deepEqual(R.get({ action: 'books' }).wish, []);
+  let r = R.post({ action: 'saveWish', token: T, title: 'Il nome della rosa', author: 'Umberto Eco', isbn: '8845292614', link: 'https://www.amazon.it/Il-nome-della-rosa/dp/8845292614/ref=sr_1_1?crid=X', requestedBy: 'Tommi' });
+  assert.deepEqual(head('Wishlist', R), ['WishID', 'Title', 'Author', 'ISBN', 'Cover URL', 'Link', 'RequestedBy', 'Added', 'Notes']);
+  const w = r.wish;
+  assert.equal(w.w, 'W0001');
+  assert.equal(w.isbn, '9788845292613', 'ISBN-10 kept as 13');
+  assert.equal(w.link, 'https://www.amazon.it/dp/8845292614', 'tracking stripped from the link');
+  assert.equal(w.by, 'Tommi');
+  assert.match(w.added, /^\d{4}-\d{2}-\d{2}$/);
+  r = R.post({ action: 'saveWish', token: T, title: 'Il nome della rosa', isbn: '9788845292613', requestedBy: 'Mamma' });
+  assert.ok(r.duplicate && r.wish.w === 'W0001', 'same ISBN: the one already there');
+  const b = R.post({ action: 'saveWish', token: T, title: 'Senza ISBN', author: 'Qualcuno', requestedBy: 'Mamma' }).wish;
+  assert.equal(b.w, 'W0002');
+  assert.ok(R.post({ action: 'saveWish', token: T, title: 'senza isbn', author: 'qualcuno' }).duplicate, 'same title and author');
+  r = R.post({ action: 'saveWish', token: T, wishId: b.w, title: 'Senza ISBN', author: 'Qualcuno', notes: 'per Natale', requestedBy: 'Mamma' });
+  assert.equal(r.wish.notes, 'per Natale');
+  assert.equal(R.get({ action: 'books' }).wish.length, 2);
+
+  // Bought: added to Books with its wishId, or scanned with the same ISBN.
+  r = R.post({ action: 'addBook', token: T, title: 'Senza ISBN', author: 'Qualcuno', shelf: 'Libreria - scala', wishId: b.w });
+  assert.deepEqual(r.wishGone, ['W0002']);
+  R.ctx.lookupIsbn_ = () => ({ title: 'Il nome della rosa', author: 'Umberto Eco' });
+  r = R.post({ action: 'scanIsbn', token: T, isbn: '9788845292613', library: 'Libreria - scala' });
+  assert.equal(r.status, 'added');
+  assert.deepEqual(r.wishGone, ['W0001']);
+  assert.deepEqual(R.get({ action: 'books' }).wish, []);
+
+  // Removed by hand; ids never come back.
+  const c = R.post({ action: 'saveWish', token: T, title: 'Terzo' }).wish;
+  assert.equal(c.w, 'W0003');
+  assert.equal(R.post({ action: 'removeWish', token: T, wishId: c.w }).removed, 1);
+  assert.equal(R.post({ action: 'removeWish', token: T, wishId: c.w }).removed, 0);
+  assert.equal(R.post({ action: 'saveWish', token: T, title: 'Quarto' }).wish.w, 'W0004');
+  assert.match(R.post({ action: 'saveWish', token: T, title: ' ' }).error, /titolo/);
+});
+
+t('Wishlist: an older sheet keeps its columns, rows without WishID still work', () => {
+  const R = makeRuntime();
+  const ss = R.ctx.SpreadsheetApp.openById();
+  const sh = R.sheets.Wishlist;
+  sh.getRange(1, 1, 3, 4).setValues([['Title', 'Author', 'Priority', 'RequestedBy'], ['Vecchio', 'A', 1, 'Papà'], ['', '', '', '']]);
+  let list = R.ctx.parseWishlist_(ss);
+  assert.deepEqual(list.map((w) => [w.w, w.t, w.by]), [['row:2', 'Vecchio', 'Papà']]);
+  const r = R.post({ action: 'saveWish', token: T, wishId: 'row:2', oldTitle: 'Vecchio', title: 'Vecchio', author: 'A', requestedBy: 'Papà', notes: 'n' });
+  assert.equal(r.wish.w, 'W0001', 'gets an id when changed');
+  assert.deepEqual(head('Wishlist', R).slice(0, 4), ['Title', 'Author', 'Priority', 'RequestedBy']);
+  assert.equal(sh._data()[1][2], 1, 'Priority untouched');
+  assert.equal(R.post({ action: 'removeWish', token: T, wishId: 'row:2', title: 'Altro' }).removed, 0, 'a row id with the wrong title matches nothing');
+});
+
+t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
+  const pages = {
+    'https://amzn.eu/d/abc1234': { code: 301, headers: { Location: 'https://www.amazon.it/dp/8845292614?ref=x' } },
+    'https://amzn.eu/d/evil': { code: 301, headers: { Location: 'https://example.com/dp/8845292614' } },
+    'https://www.amazon.it/dp/B0CKINDLE1': { code: 200, body: '<span id="productTitle" class="a"> Un libro : solo Kindle </span><span class="author notFaded"><a class="a-link-normal" href="/x">Mario Rossi</a></span><img id="ebooksImgBlkFront" src="https://m.media-amazon.com/images/I/abc.jpg">' },
+  };
+  const R = makeRuntime({ fetch: (url) => pages[url] || { code: 404 } });
+  const { ctx } = R;
+  assert.equal(ctx.asinOf_('https://www.amazon.it/Nome-della-rosa/dp/8845292614/ref=sr_1_1'), '8845292614');
+  assert.equal(ctx.asinOf_('https://www.amazon.com/gp/product/B0CKINDLE1?psc=1'), 'B0CKINDLE1');
+  assert.equal(ctx.asinOf_('https://m.amazon.de/gp/aw/d/3462046330'), '3462046330');
+  assert.equal(ctx.asinOf_('https://evil.example/dp/8845292614'), '', 'only Amazon hosts');
+  assert.equal(ctx.asinOf_('https://www.amazon.it.evil.example/dp/8845292614'), '');
+  assert.equal(ctx.isbnFromAsin_('8845292614'), '9788845292613');
+  assert.equal(ctx.isbnFromAsin_('8845292615'), '', 'bad check digit');
+  assert.equal(ctx.isbnFromAsin_('B0CKINDLE1'), '');
+
+  ctx.lookupIsbn_ = (isbn) => (isbn === '9788845292613' ? { title: 'Il nome della rosa', author: 'Umberto Eco', coverUrl: 'https://c/x.jpg' } : null);
+  let r = R.get({ action: 'amazon', url: 'Guarda questo! https://amzn.eu/d/abc1234' });
+  assert.equal(r.isbn, '9788845292613');
+  assert.equal(r.link, 'https://www.amazon.it/dp/8845292614');
+  assert.equal(r.info.title, 'Il nome della rosa');
+  r = R.get({ action: 'amazon', url: 'https://www.amazon.it/dp/B0CKINDLE1' });
+  assert.equal(r.isbn, '');
+  assert.deepEqual({ ...r.info }, { title: 'Un libro. Solo Kindle', author: 'Mario Rossi', coverUrl: 'https://m.media-amazon.com/images/I/abc.jpg' });
+  const before = R.fetched.length;
+  assert.match(R.get({ action: 'amazon', url: 'https://amzn.eu/d/evil' }).error, /prodotto/);
+  assert.ok(!R.fetched.slice(before).some((u) => u.includes('example.com')), 'never fetched off Amazon');
+  assert.match(R.get({ action: 'amazon', url: 'https://example.com/dp/8845292614' }).error, /Amazon/);
+  assert.equal(R.get({ action: 'amazon', url: 'https://amzn.eu/d/abc1234' }, true).error, 'unauthorized');
+});

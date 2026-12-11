@@ -213,6 +213,46 @@ async function bySearch(b, strict) {
   return bestFirst(out, sizes).slice(0, 1);
 }
 
+/** Books matching a free-text search (title, author, or both), for the
+ *  wishlist: Google Books and Open Library, the ones with an ISBN first.
+ *  [{ title, author, isbn, year, publisher, cover }] */
+export async function searchBooks(text) {
+  const q = encodeURIComponent(String(text).replace(/["']/g, ' ').trim());
+  if (!q) return [];
+  const [g, o] = await Promise.all([
+    getJSON(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=20&printType=books&fields=items(volumeInfo(title,subtitle,authors,publishedDate,publisher,industryIdentifiers,imageLinks))`),
+    getJSON(`https://openlibrary.org/search.json?q=${q}&limit=15&fields=title,author_name,first_publish_year,publisher,isbn,cover_i`),
+  ]);
+  const out = [], seen = new Set();
+  const add = (b) => {
+    const k = b.isbn || 't:' + core(b.title) + '|' + surnameOf(b.author);
+    if (!b.title || seen.has(k)) return;
+    seen.add(k);
+    out.push(b);
+  };
+  for (const it of g?.items || []) {
+    const v = it.volumeInfo || {};
+    const ids = v.industryIdentifiers || [];
+    const isbn = (ids.find((x) => x.type === 'ISBN_13') || ids.find((x) => x.type === 'ISBN_10') || {}).identifier || '';
+    add({ title: v.title + (v.subtitle ? '. ' + v.subtitle : ''), author: (v.authors || []).join(', '), isbn: isbn.length === 10 ? to13(isbn) : isbn, year: String(v.publishedDate || '').slice(0, 4), publisher: v.publisher || '', cover: gbImage(v.imageLinks) });
+  }
+  for (const d of o?.docs || []) {
+    // Open Library's isbn lists every edition of the work: only an Italian one is safe to
+    // pick (the family buys in Italian); otherwise none, and Amazon gets a search instead.
+    const isbn = (d.isbn || []).find((x) => /^(97888|97912)\d{8}$/.test(x)) || '';
+    add({ title: d.title, author: (d.author_name || []).slice(0, 2).join(', '), isbn, year: d.first_publish_year ? String(d.first_publish_year) : '', publisher: (d.publisher || [])[0] || '', cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : '' });
+  }
+  return out.sort((a, b) => !!b.isbn - !!a.isbn).slice(0, 20);
+}
+
+/** A link to the book on Amazon: the product page for an ISBN-13 starting 978, otherwise a search. */
+export function amazonLink(b) {
+  const ten = isbn10(digits(b.isbn).length === 10 ? to13(digits(b.isbn)) : digits(b.isbn));
+  if (ten) return `https://www.amazon.it/dp/${ten}`;
+  const q = digits(b.isbn) || [b.title, String(b.author || '').split(/[,;]/)[0]].filter(Boolean).join(' ');
+  return `https://www.amazon.it/s?k=${encodeURIComponent(q)}&i=stripbooks`;
+}
+
 /** First good cover for a book, or ''. */
 export async function findCover(b) {
   const isbn = digits(b.isbn);
