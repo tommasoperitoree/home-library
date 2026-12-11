@@ -7,6 +7,7 @@
 //   subjects.gs  the subject list and how a book gets its subjects
 //   enrich.gs    catalogue lookups (SBN, Open Library) and the enrichment trigger
 //   sheet.gs     the sheet's menu, onEdit, and prepareSheet (run once)
+//   wishlist.gs  the family's wishlist and reading Amazon links
 //
 // The spreadsheet is only the app's database: no formulas, no colours, no
 // summary tabs. Columns are found by header name, so their order is free.
@@ -29,6 +30,8 @@
 //             reads with no known start
 //   ToRead    BookID, Reader, Added — each person's "Da leggere" list
 //   ToReview  scanned ISBNs no catalogue knows, until someone fills in the title
+//   Wishlist  WishID, Title, Author, ISBN, Cover URL, Link, RequestedBy, Added,
+//             Notes — books we'd like to buy; one leaves when it reaches Books
 // BookID ("B0001") never changes and is never reused: loans and reads point
 // at it. Every row added by the app or the scripts gets one; rows typed by
 // hand get one within a minute (the enrichment trigger).
@@ -51,6 +54,7 @@ function _libraryPayload_(ss) {
     books: parseBooks(ss.getSheetByName('Books'), readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss), toReadOrder_(ss)),
     loans: parseLoans(ss.getSheetByName('Loans')),
     review: parseReview_(ss),
+    wish: parseWishlist_(ss), // wishlist.gs
     updatedAt: new Date().toISOString(),
   };
 }
@@ -91,6 +95,12 @@ function doGet(e) {
     return jsonResponse({ ok: true, info: info || null, failed: info === undefined });
   }
 
+  // What a pasted Amazon link points at, for the wishlist. Token-gated like lookup.
+  if (action === 'amazon') {
+    if (!checkToken(params.token)) return jsonResponse({ error: 'unauthorized' });
+    return jsonResponse(amazonLookup_(params.url)); // wishlist.gs
+  }
+
   return jsonResponse({ error: 'unknown action' });
 }
 
@@ -115,6 +125,8 @@ const ACTIONS = {
   returnBook: handleReturnBook,
   scanIsbn: handleScanIsbn,
   dismissReview: handleDismissReview,
+  saveWish: handleSaveWish, // wishlist.gs
+  removeWish: handleRemoveWish,
 };
 
 function doPost(e) {
@@ -427,7 +439,9 @@ function handleAddBook(ss, p) {
     });
     // A book typed in for a scanned ISBN no catalogue knew: it's no longer waiting.
     if (isbn) _dropFromReview_(ss, isbn);
-    return _bookResponse_(ss, row);
+    // Bought from the wishlist (wishId), or a wished-for ISBN: off the list.
+    const wishGone = _dropWishes_(ss, p.wishId, isbn); // wishlist.gs
+    return _bookResponse_(ss, row, wishGone.length ? { wishGone } : undefined);
   });
 }
 
@@ -1113,7 +1127,8 @@ function scanIsbn_(ss, rawIsbn, rawLibrary) {
 
     const fields = Object.assign({ isbn, library, copies: 1, added: new Date() }, info ? infoToBookFields_(info) : {});
     const row = _appendBooksRow_(ss, fields);
-    return { ok: true, status: info ? 'added' : 'queued', isbn, library, row, title: info ? info.title : '' };
+    const wishGone = _dropWishes_(ss, '', isbn); // bought, now on a shelf: off the wishlist
+    return { ok: true, status: info ? 'added' : 'queued', isbn, library, row, title: info ? info.title : '', wishGone };
   }, 20000);
 }
 

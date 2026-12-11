@@ -11,7 +11,7 @@
 // `?demo` runs the whole app on an invented library (data/demo/) with an
 // in-memory stand-in for the script, so nothing is ever written anywhere.
 
-import { LS, toISO, todayISO, sleep } from './ui.js';
+import { LS, toISO, todayISO, sleep, fold } from './ui.js';
 
 export const DEFAULT_URL =
   'https://script.google.com/macros/s/AKfycbwLQtleZ5vkGoxp9N_3UsejNOIAlzVv6Hw_9u5pY6t4vhKXIWVJ1BX-aZm1ygC-mcJz/exec';
@@ -129,11 +129,17 @@ function loanFromApi(l) {
 function reviewFromApi(r) {
   return { isbn: String(r.isbn || ''), shelf: String(r.library || ''), title: String(r.title || ''), author: String(r.author || ''), status: String(r.status || ''), added: toISO(r.added) };
 }
+// The family's wishlist (Wishlist sheet): books to buy, and who asked for each.
+function wishFromApi(w) {
+  return { id: String(w.w || ''), title: String(w.t || ''), author: String(w.a || ''), isbn: String(w.isbn || ''), cover: String(w.cover || ''), link: String(w.link || ''), by: String(w.by || ''), added: toISO(w.added), notes: String(w.notes || '') };
+}
+const wishToApi = (w) => Object.fromEntries(Object.entries({ w: w.id, t: w.title, a: w.author, isbn: w.isbn, cover: w.cover, link: w.link, by: w.by, added: w.added, notes: w.notes }).filter(([, v]) => v));
 function normalize(raw) {
   return {
     books: (raw.books || []).map(fromApi),
     loans: (raw.loans || []).map(loanFromApi),
     review: (raw.review || []).map(reviewFromApi),
+    wish: (raw.wish || []).map(wishFromApi),
     updatedAt: raw.updatedAt || null,
   };
 }
@@ -186,6 +192,13 @@ export async function lookup(isbn) {
   return j.info || null;
 }
 
+/** What a pasted Amazon link points at: { link, asin, isbn, info } (info may be null). Throws with a reason. */
+export async function amazon(url) {
+  if (demo) return demoServer.amazon(url);
+  if (!cfg.t) throw new Error('NO_TOKEN');
+  return fetchJSON(`${apiUrl()}?action=amazon&url=${encodeURIComponent(url)}&token=${encodeURIComponent(cfg.t)}`, { cache: 'no-store' }, 45000);
+}
+
 /** A write. Resolves to the script's answer, with `book`/`loan` already converted. */
 export async function call(action, fields) {
   if (!canWrite()) throw new Error('NO_TOKEN');
@@ -198,7 +211,7 @@ export async function call(action, fields) {
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action, token: cfg.t, ...payload }),
     }, 60000);
-  return { ...j, book: j.book ? fromApi(j.book) : null, loan: j.loan ? loanFromApi(j.loan) : null };
+  return { ...j, book: j.book ? fromApi(j.book) : null, loan: j.loan ? loanFromApi(j.loan) : null, wish: j.wish ? wishFromApi(j.wish) : null };
 }
 
 // The state back in the script's format.
@@ -207,6 +220,7 @@ function rawOf(state) {
     books: state.books.filter((b) => !b.stub).map(toApi),
     loans: state.loans.map((l) => ({ id: l.id, bookId: l.bookId, book: l.title, library: l.shelf, lentBy: l.lentBy, borrowedBy: l.borrowedBy, dateLent: l.date, expectedReturn: l.due, notes: l.notes })),
     review: (state.review || []).map((x) => ({ isbn: x.isbn, library: x.shelf, title: x.title, author: x.author, status: x.status, added: x.added })),
+    wish: (state.wish || []).map(wishToApi),
   };
 }
 
@@ -257,10 +271,18 @@ const demoServer = (() => {
     if (db) return db;
     const get = (u) => fetch(u).then((r) => r.json()).catch(() => []);
     const [books, loans] = await Promise.all([get('data/demo/books.json'), get('data/demo/loans.json')]);
-    db = { books: books.map((b, i) => ({ ...b, r: b.r || i + 2, id: b.id || bid(i + 1) })), loans, review: [{ isbn: '9791255022077', library: 'Libreria - scala', status: 'Manca Titolo', added: todayISO() }] };
+    db = {
+      books: books.map((b, i) => ({ ...b, r: b.r || i + 2, id: b.id || bid(i + 1) })), loans,
+      review: [{ isbn: '9791255022077', library: 'Libreria - scala', status: 'Manca Titolo', added: todayISO() }],
+      wish: [
+        { w: 'W0001', t: 'Il signore degli anelli', a: 'J. R. R. Tolkien', isbn: '9788845292613', link: 'https://www.amazon.it/dp/8845292614', by: 'Vitto', added: todayISO() },
+        { w: 'W0002', t: 'Se questo è un uomo', a: 'Primo Levi', isbn: '9788806219352', link: 'https://www.amazon.it/dp/8806219359', by: 'Mamma', added: todayISO(), notes: 'Edizione tascabile' },
+      ],
+    };
     return db;
   }
   const clone = (o) => JSON.parse(JSON.stringify(o));
+  const to13 = (ten) => { const c = '978' + ten.slice(0, 9); let s = 0; for (let i = 0; i < 12; i++) s += +c[i] * (i % 2 ? 3 : 1); return c + ((10 - (s % 10)) % 10); };
   const bid = (n) => 'B' + String(n).padStart(4, '0');
   const newId = () => bid(Math.max(0, ...db.books.map((b) => +String(b.id).slice(1) || 0)) + 1);
   const find = (p) => (p.id && db.books.find((b) => b.id === p.id)) || db.books.find((b) => b.r === p.row && b.t === p.title) || db.books.find((b) => b.t === p.title);
@@ -298,7 +320,23 @@ const demoServer = (() => {
     setShelves(b, list);
     return { status: isNew ? 'shelfAdded' : 'incremented', copies: copiesFor(b.copies, list) };
   };
+  const isbnKey = (s) => { const d = key(s).toUpperCase(); return d.length === 10 ? to13(d) : d; };
+  const dropWishes = (wishId, isbn) => {
+    const k = isbnKey(isbn), gone = db.wish.filter((w) => w.w === wishId || (k && isbnKey(w.isbn) === k)).map((w) => w.w);
+    db.wish = db.wish.filter((w) => !gone.includes(w.w));
+    return gone.length ? { wishGone: gone } : {};
+  };
   return {
+    async amazon(url) {
+      await sleep(600);
+      const u = String(url).match(/https?:\/\/\S+/)?.[0] || '';
+      const host = u.match(/^https?:\/\/([^/?#]+)/)?.[1] || '';
+      if (!/(^|\.)amazon\.[a-z.]+$|^amzn\.|^a\.co$/.test(host)) throw new Error('Non è un link di Amazon');
+      const asin = u.match(/\/(?:dp|gp\/product|gp\/aw\/d|d)\/([A-Z0-9]{10})(?=[/?#]|$)/i)?.[1]?.toUpperCase();
+      if (!asin) throw new Error('Nella prova i link brevi non si aprono: usa quello lungo, con /dp/');
+      const isbn = /^\d{9}[\dX]$/.test(asin) ? to13(asin) : '';
+      return { ok: true, link: `https://${host}/dp/${asin}`, asin, isbn, info: LOOK[isbn] || null };
+    },
     async books() { await ready(); await sleep(250); return clone({ ...db, updatedAt: new Date().toISOString() }); },
     async lookup(isbn) { await sleep(500); return LOOK[isbn] || null; },
     async call(a, p) {
@@ -312,8 +350,25 @@ const demoServer = (() => {
         ownedNow(b);
         db.books.push(b);
         if (p.isbn) db.review = db.review.filter((x) => key(x.isbn) !== key(p.isbn));
-        return ok(b);
+        return ok(b, dropWishes(p.wishId, p.isbn));
       }
+      if (a === 'saveWish') {
+        if (!String(p.title || '').trim()) throw new Error('Serve almeno il titolo');
+        const w = { t: p.title.trim(), a: p.author || '', isbn: isbnKey(p.isbn), cover: p.cover || '', link: p.link || '', by: p.requestedBy || '', notes: p.notes || '' };
+        if (p.wishId) {
+          const old = db.wish.find((x) => x.w === p.wishId);
+          if (!old) throw new Error('wish not found');
+          Object.assign(old, w);
+          return { ok: true, wish: clone(old) };
+        }
+        const same = db.wish.find((x) => (w.isbn || x.isbn ? w.isbn && isbnKey(x.isbn) === w.isbn : fold(x.t) === fold(w.t) && fold(x.a) === fold(w.a)));
+        if (same) return { ok: true, duplicate: true, wish: clone(same) };
+        w.w = 'W' + String(Math.max(0, ...db.wish.map((x) => +x.w.slice(1) || 0)) + 1).padStart(4, '0');
+        w.added = todayISO();
+        db.wish.push(w);
+        return { ok: true, wish: clone(w) };
+      }
+      if (a === 'removeWish') { const n = db.wish.length; db.wish = db.wish.filter((x) => x.w !== p.wishId); return { ok: true, removed: n - db.wish.length, wishGone: [p.wishId] }; }
       if (a === 'dismissReview') { const n = db.review.length; db.review = db.review.filter((x) => key(x.isbn) !== key(p.isbn)); return { ok: true, removed: n - db.review.length }; }
       if (a === 'setHeldBy') { const b = need(p); if (p.heldBy) b.h = p.heldBy; else delete b.h; if (p.library !== undefined) placeCopy(b, p.library, p.from); return ok(b); }
       if (a === 'setLibrary') {
@@ -406,7 +461,7 @@ const demoServer = (() => {
         if (!m) { db.review.push({ isbn: p.isbn, library: p.library || '', status: 'Manca Titolo', added: todayISO() }); return { ok: true, status: 'notFound', isbn: p.isbn }; }
         const b = { r: nextRow(), id: newId(), t: m.title, a: m.author, isbn: p.isbn, pub: m.publisher, year: m.year, l: p.library, added: todayISO() };
         db.books.push(b);
-        return ok(b, { status: 'added' });
+        return ok(b, { status: 'added', ...dropWishes('', p.isbn) });
       }
       if (a === 'setCopies') { const b = db.books.find((x) => key(x.isbn) === key(p.isbn) && shelvesOf(x).includes(p.library)); b.copies = p.copies; setShelves(b, shelvesOf(b)); return ok(b, { copies: b.copies || 1 }); }
       if (a === 'addCopyToShelf') {

@@ -6,7 +6,7 @@
 
 import * as api from './api.js';
 import { MEMBERS, SHELVES, LANGUAGES, SUBJECTS, subjectsOf, shelfShort, langLabel } from './family.js';
-import { coverHTML, coverInner, clothOf, safeCover, findCover, coverChoices, fillMissing, applyFound, missingCount, onDeadCover } from './covers.js';
+import { coverHTML, coverInner, clothOf, safeCover, findCover, coverChoices, fillMissing, applyFound, missingCount, onDeadCover, searchBooks, amazonLink } from './covers.js';
 import * as scanner from './scanner.js';
 import {
   $, $$, esc, fold, plural, isPhone, RM, LS, ICON, face, SPRING, EXIT, lock, unlock,
@@ -22,7 +22,7 @@ function legacy(key) { try { return localStorage.getItem(key) || ''; } catch { r
 const OLD_TAB = { catalogo: 'libreria', io: 'io', prestiti: 'prestiti', famiglia: 'famiglia' };
 
 const S = {
-  books: [], loans: [], review: [], byId: new Map(), loanOf: new Map(),
+  books: [], loans: [], review: [], wish: [], byId: new Map(), loanOf: new Map(),
   me: LS.get('hl.me', '') || legacy('hl_selected_member'),
   tab: LS.get('hl.tab', '') || OLD_TAB[legacy('hl_last_tab')] || 'libreria',
   q: '', avail: 'all', shelfF: '', langF: '', subjF: '',
@@ -53,11 +53,12 @@ function prep(b) {
 }
 // A refresh that brings nothing the screens don't already show (including
 // what this device just saved, like a cover it found) doesn't redraw them.
-const sigOf = (d) => JSON.stringify([d.books, d.loans, d.review]);
+const sigOf = (d) => JSON.stringify([d.books, d.loans, d.review, d.wish]);
 function setData(d) {
   S.books = d.books.map(prep);
   S.loans = d.loans;
   S.review = d.review || [];
+  S.wish = d.wish || [];
   S.updatedAt = d.updatedAt || S.updatedAt;
   applyFound(S.books);
   derive();
@@ -175,6 +176,8 @@ async function act(action, payload, okMsg) {
     const r = await api.call(action, payload);
     if (r.book) mergeBook(r.book, payload.__id);
     if (r.loan) { S.loans.push(r.loan); derive(); }
+    if (r.wish) mergeWish(r.wish);
+    if (r.wishGone?.length) S.wish = S.wish.filter((w) => !r.wishGone.includes(w.id));
     api.saveCache(S);
     renderAll(); refreshDetail();
     if (okMsg) toast(typeof okMsg === 'function' ? okMsg(r) : okMsg);
@@ -575,12 +578,15 @@ function renderIo() {
     lent.length ? `<button type="button" class="ipill" data-go="s-lent"><b>${lent.length}</b> ${lent.length === 1 ? 'prestato' : 'prestati'}</button>` : '',
   ].join('');
   const nothing = !held.length && !lent.length && !read.length && !next.length && !reading.length;
+  // Da comprare: the whole family's list, what you asked for first.
+  const wishes = wishesSorted();
   v.innerHTML = `<h1 class="large">I miei libri</h1>${notice()}
     ${pills ? `<div class="pills">${pills}</div>` : ''}
     ${reading.length || next.length || read.length ? `<div class="io-top">${reading.length || next.length ? `<section class="shelf-s" id="s-now">${reading.length ? `<div class="nows${reading.length > 1 ? ' many' : ''}">${reading.map(nowCardHTML).join('')}</div>${reading.length > 1 ? `<div class="ndots" role="tablist" aria-label="Libri che stai leggendo">${reading.map((b, i) => `<button type="button" role="tab" class="ndot${i ? '' : ' on'}" data-dot="${i}" aria-label="${esc(b.title)}"${i ? '' : ' aria-selected="true"'}></button>`).join('')}</div>` : ''}` : nextUpHTML(next[0])}</section>` : ''}
     ${read.length ? yearCardHTML(readYear, read.length) : ''}</div>` : ''}
     ${next.length ? `<section class="shelf-s" id="s-next"><div class="shelf-h"><h2>Da leggere</h2><span class="cnt">${next.length}</span></div><div class="strip sortable" id="nextStrip" title="Tieni premuto e trascina per cambiare l'ordine">${next.map((b) => cellHTML(b, whereIs(b), true)).join('')}</div></section>` : ''}
     ${held.length ? `<section class="shelf-s" id="s-held"><div class="shelf-h"><h2>Con te</h2><span class="cnt">${held.length}</span></div><div class="strip">${held.map((b) => cellHTML(b, whereFrom(b), true)).join('')}</div></section>` : ''}
+    ${wishes.length ? `<section class="shelf-s" id="s-wish"><div class="shelf-h"><h2>Da comprare</h2><span class="shelf-r"><span class="cnt">${wishes.length}</span><button type="button" class="tb" data-wishall>Vedi tutti</button></span></div><div class="strip">${wishes.map((w) => wishCellHTML(w, wishFor(w))).join('')}</div></section>` : ''}
     ${lent.length ? `<section class="shelf-s" id="s-lent"><div class="shelf-h"><h2>Hai prestato</h2><span class="cnt">${lent.length}</span></div><div class="strip">${lentSorted.map((l) => cellHTML(bookOfLoan(l), `a ${l.borrowedBy}${lateBy(l) > 0 ? ' · in ritardo' : l.date ? ' · ' + sinceLabel(l.date) : ''}`)).join('')}</div></section>` : ''}
     ${read.length ? readHTML(read.slice().sort(byFinish)) : ''}
     ${nothing ? '<p class="hint">Qui compariranno il libro che stai leggendo, quelli che vuoi leggere, quelli che hai in mano o hai prestato e quelli che hai letto: apri un libro dalla Libreria e scegli Da leggere, Sto leggendo o Letto.</p>' : ''}
@@ -607,6 +613,8 @@ function renderIo() {
   $$('[data-stop]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'stop'); if (b) act('setReading', withId(b, { member: S.me, on: false }), 'Tolto da Sto leggendo').catch(() => {}); }));
   $$('[data-start]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'start'); if (b) act('setReading', withId(b, { member: S.me, on: true }), 'Buona lettura!').catch(() => {}); }));
   $$('[data-series]', v).forEach((s) => (s.onclick = () => openSeries(s.dataset.series)));
+  bindWishes(v);
+  $('[data-wishall]', v)?.addEventListener('click', () => openWishList());
   const ns = $('#nextStrip', v);
   if (ns && api.canWrite()) sortable(ns, saveNextOrder);
 }
@@ -711,8 +719,11 @@ function openSeries(name) {
   openModal({ title: name, left: { label: 'Chiudi', fn: closeModal }, body: `<p class="lead">${plural(s.list.length, 'volume', 'volumi')} in casa</p><div class="group">${s.list.map((b) => rowHTML(b, `${b.seriesNo ? 'Volume ' + b.seriesNo + ' · ' : ''}${b.author || ''}`, { noBadges: false })).join('')}</div>` });
   bindModalBooks();
 }
-function bindModalBooks() {
+function bindModalBooks(back) {
   modalBody().onclick = (e) => {
+    const wr = e.target.closest('[data-wish]');
+    const w = wr && S.wish.find((x) => x.id === wr.dataset.wish);
+    if (w) return openWish(w, back);
     const r = e.target.closest('[data-id]');
     if (!r) return;
     const b = S.byId.get(r.dataset.id) || (r.dataset.loan && stubBook(S.loans.find((l) => l.id === r.dataset.loan)));
@@ -790,6 +801,8 @@ function renderFamily() {
       const parts = [s.held && `${s.held} con sé`, s.lent && `${s.lent} prestati`, s.read && `${s.read} letti${s.year ? `, ${s.year} nel ${YEAR}` : ''}`].filter(Boolean);
       return `<button type="button" class="row brow person" data-m="${esc(m.name)}">${face(m.name, 44)}<span class="rt"><b>${esc(m.name)}${m.name === S.me ? ' <span class="badge held">Tu</span>' : ''}</b><span>${parts.join(' · ') || 'Nessun libro fuori posto'}</span></span>${ICON.chev}</button>`;
     }).join('')}</div>
+    <h2 class="sect">Da comprare</h2>
+    <div class="group"><button type="button" class="row plain go" id="wishList"><span>${S.wish.length ? 'La lista dei desideri' : 'Aggiungi un libro che vorremmo'}</span><span class="rv">${S.wish.length || ''}</span>${ICON.chev}</button></div>
     <h2 class="sect">La biblioteca</h2>
     <div class="stats four">
       <div class="stat"><b>${mine.length}</b><span>Titoli</span></div><div class="stat"><b>${copies}</b><span>Copie</span></div>
@@ -801,6 +814,7 @@ function renderFamily() {
     ${others ? `<p class="foot">I libri prestati da altri non contano tra i titoli, ma contano tra le letture.</p>` : ''}
     <p class="foot">${S.updatedAt ? `Dati del foglio aggiornati ${fmtDay(S.updatedAt.slice(0, 10), true)}` : ''}</p>`;
   $$('[data-m]', v).forEach((b) => (b.onclick = () => openMember(b.dataset.m)));
+  $('#wishList', v).onclick = () => (S.wish.length ? openWishList() : openWishAdd());
   $$('[data-shelf]', v).forEach((b) => (b.onclick = () => { S.shelfF = b.dataset.shelf; S.q = ''; const q = $('#q'); if (q) q.value = ''; setTab('libreria'); }));
 }
 function openMember(m) {
@@ -814,10 +828,199 @@ function openMember(m) {
       ${sec('Ha con sé', held.map((b) => rowHTML(b)))}
       ${sec('Ha prestato', lent.map((l) => rowHTML(bookOfLoan(l), `a ${l.borrowedBy} · dal ${fmtDay(l.date)}`, { loan: l.id })))}
       ${sec('Ha letto', read.map((b) => rowHTML(b, readOn(b, m) ? `${b.author ? b.author + ' · ' : ''}finito il ${fmtDay(readOn(b, m), true)}` : undefined)))}
+      ${sec('Vorrebbe', wishesSorted().filter((w) => w.by === m).map((w) => wishRowHTML(w)))}
       ${m !== S.me ? `<div class="group"><button type="button" class="row" id="beMe">Sono ${esc(m)}</button></div>` : ''}`,
   });
-  bindModalBooks();
+  bindModalBooks(() => openMember(m));
   $('#beMe')?.addEventListener('click', () => { S.me = m; LS.set('hl.me', m); renderAll(); closeModal(); toast(`Ciao, ${m}`); });
+}
+
+/* =====================================================================
+   Da comprare: the family's wishlist (Wishlist sheet)
+   ===================================================================== */
+
+function mergeWish(w) {
+  const i = S.wish.findIndex((x) => x.id === w.id);
+  if (i >= 0) S.wish[i] = w; else S.wish.push(w);
+}
+// Yours first, then everyone else's; the newest first in each.
+const wishesSorted = () => S.wish.slice().sort((a, b) => (b.by === S.me && !!S.me) - (a.by === S.me && !!S.me) || (b.added || '').localeCompare(a.added || '') || fold(a.title).localeCompare(fold(b.title)));
+const wishFor = (w) => (!w.by ? '' : w.by === S.me ? 'Per te' : 'Per ' + w.by);
+const wishLink = (w) => w.link || amazonLink(w);
+// The library's books that are this wish already (same ISBN, or same title and author).
+const wishInLibrary = (w) => {
+  const k = scanner.normIsbn(w.isbn);
+  return ours().filter((b) => (k ? scanner.normIsbn(b.isbn) === k : b._t === titleKey(w.title) && fold(b.author) === fold(w.author)));
+};
+function wishCellHTML(w, cap) {
+  return `<button type="button" class="cell" data-wish="${esc(w.id)}" aria-label="${esc(w.title + (w.author ? ', di ' + w.author : '') + (cap ? ', ' + cap : ''))}"><span class="cbox">${coverHTML(w)}</span><span class="ct">${esc(w.title)}</span><span class="ca">${esc(w.author || ' ')}</span>${cap ? `<span class="cs">${esc(cap)}</span>` : ''}</button>`;
+}
+function wishRowHTML(w, sub) {
+  return `<button type="button" class="row brow" data-wish="${esc(w.id)}"><span class="cbox">${coverHTML(w)}</span><span class="rt"><b>${esc(w.title)}</b><span>${esc(sub ?? (w.author || 'Autore non indicato'))}</span>${w.notes ? `<span class="note">${esc(w.notes)}</span>` : ''}</span>${ICON.chev}</button>`;
+}
+function bindWishes(root, back) {
+  $$('[data-wish]', root).forEach((el) => (el.onclick = () => { const w = S.wish.find((x) => x.id === el.dataset.wish); if (w) openWish(w, back); }));
+}
+
+// Everyone's wishes, one group per person in family order, then the ones nobody claimed.
+function openWishList() {
+  const who = [...MEMBERS.map((m) => m.name), ''];
+  const groups = who.map((n) => ({ n, list: wishesSorted().filter((w) => (n ? w.by === n : !MEMBERS.some((m) => m.name === w.by))) })).filter((g) => g.list.length);
+  openModal({
+    title: 'Da comprare', left: { label: 'Chiudi', fn: closeModal },
+    right: api.canWrite() ? { label: 'Aggiungi', strong: true, fn: () => openWishAdd('', openWishList) } : null,
+    body: groups.length ? `<p class="lead">I libri che vorremmo: tocca un libro per aprirlo su Amazon o, quando arriva, metterlo in libreria.</p>
+      ${groups.map((g) => `<p class="gh wgh">${g.n ? `${face(g.n, 22)}Per ${esc(g.n === S.me ? 'te' : g.n)}` : 'Per tutti'}</p><div class="group">${g.list.map((w) => wishRowHTML(w, [w.author, w.added && 'dal ' + fmtDay(w.added)].filter(Boolean).join(' · '))).join('')}</div>`).join('')}`
+      : '<div class="empty"><b>Nessun desiderio</b>Aggiungi un libro che vorremmo comprare: incolla il link di Amazon o cercalo per titolo.</div>',
+  });
+  bindModalBooks(openWishList);
+}
+
+function openWish(w, back) {
+  const have = wishInLibrary(w);
+  openModal({
+    title: 'Da comprare', left: back ? { label: 'Indietro', fn: back } : { label: 'Chiudi', fn: closeModal },
+    body: `<div class="rvcov"><span class="cbox">${coverHTML(w)}</span></div>
+      <div class="hello wish"><b>${esc(w.title)}</b><p>${esc(w.author || 'Autore non indicato')}</p>
+        ${w.by ? `<p class="who">${face(w.by, 20)}<span>Lo vorrebbe ${esc(w.by === S.me ? 'tu' : w.by)}${w.added ? ` · dal ${fmtDay(w.added, true)}` : ''}</span></p>` : w.added ? `<p>Nella lista dal ${fmtDay(w.added, true)}</p>` : ''}
+        ${w.notes ? `<p class="note">${esc(w.notes)}</p>` : ''}</div>
+      ${have.length ? `<p class="warn">Ce l'abbiamo già: ${have.map((b) => esc(shelvesLabel(b) || ownFormats(b).join(', ') || 'senza scaffale')).join('; ')}.</p>` : ''}
+      <div class="btns"><a class="bt fill" href="${esc(wishLink(w))}" target="_blank" rel="noopener noreferrer">${ICON.link}${w.link ? 'Apri su Amazon' : 'Cerca su Amazon'}</a></div>
+      ${api.canWrite() ? `<div class="group">
+        <button type="button" class="row strong" id="wBought">L'abbiamo comprato: mettilo in libreria</button>
+        <button type="button" class="row" id="wEdit">Modifica</button>
+        <button type="button" class="row red" id="wDel">Non lo vogliamo più: togli dalla lista</button>
+      </div>` : ''}`,
+  });
+  const again = () => { const now = S.wish.find((x) => x.id === w.id); return now ? openWish(now, back) : (back || closeModal)(); };
+  $('#wBought')?.addEventListener('click', () => openReview({ title: w.title, author: w.author, isbn: w.isbn, cover: w.cover, ...placeOf(S.addShelf.startsWith('fmt:') ? '' : S.addShelf) }, 'wish', have, { wishId: w.id, back: again, done: () => (back ? back() : closeModal()) }));
+  $('#wEdit')?.addEventListener('click', () => openWishForm(w, null, { back: again, done: again }));
+  $('#wDel')?.addEventListener('click', async (e) => {
+    const t = e.currentTarget;
+    if (!t.dataset.armed) { t.dataset.armed = '1'; t.textContent = 'Tocca di nuovo per toglierlo'; return; }
+    try { await act('removeWish', { wishId: w.id, title: w.title }, 'Tolto dalla lista'); (back || closeModal)(); } catch { /* reported */ }
+  });
+}
+
+// Adding a wish: an Amazon link, an ISBN, or words to search the catalogues for.
+function openWishAdd(text = '', back, run = !!text) {
+  if (!api.canWrite()) return openConnect(true);
+  const paste = !!navigator.clipboard?.readText;
+  openModal({
+    title: 'Da comprare', left: back ? { label: 'Indietro', fn: back } : { label: 'Chiudi', fn: closeModal },
+    body: `<p class="lead">Incolla il link del libro su Amazon (nell'app di Amazon: Condividi → Copia), oppure scrivi titolo e autore o l'ISBN.</p>
+      <form class="group isbn" id="wishF"><input id="wishIn" value="${esc(text)}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Link, titolo o ISBN" aria-label="Link di Amazon, titolo o ISBN"><button class="tb strong">Cerca</button></form>
+      ${paste ? `<div class="btns left"><button type="button" class="bt tinted sm" id="wishPaste">${ICON.copy}Incolla il link</button></div>` : ''}
+      <p class="ferr" id="wishErr" hidden></p>
+      <div id="wishRes"></div>
+      <div class="group"><button type="button" class="row" id="wishManual">Inserisci a mano</button></div>`,
+  });
+  const err = (m) => { const e = $('#wishErr'); if (e) { e.textContent = m; e.hidden = !m; } };
+  const res = $('#wishRes');
+  // Back here from the form: a search runs again, a link (slow to read) doesn't.
+  const me = () => { const q = $('#wishIn')?.value || text; openWishAdd(q, back, !/https?:\/\/|amzn\.|amazon\./i.test(q)); };
+  const busy = (m) => { err(''); res.innerHTML = `<div class="work sm">${ICON.spin}<p>${esc(m)}</p></div>`; };
+  let found = [];
+  async function go(q) {
+    q = q.trim();
+    if (!q) return;
+    const isbn = scanner.normIsbn(q);
+    // A link: the script reads the ASIN (for paper books, the ISBN) and asks the catalogues.
+    if (/https?:\/\/|amzn\.|amazon\./i.test(q)) {
+      busy('Leggo il link di Amazon…');
+      try {
+        // Shared text often has words around the link ("Guarda questo: https://amzn.eu/d/…").
+        const url = q.match(/https?:\/\/\S+/i)?.[0] || 'https://' + (q.match(/\S*(?:amzn|amazon)\.\S+/i)?.[0] || q).replace(/^\/+/, '');
+        const r = await api.amazon(url);
+        const i = r.info || {};
+        const cover = safeCover(i.coverUrl) || (r.isbn ? await findCover({ isbn: r.isbn, title: i.title || '' }).catch(() => '') : '');
+        return openWishForm({ title: i.title || '', author: i.author || '', isbn: r.isbn || '', cover, link: r.link }, r.info ? 'found' : r.isbn ? 'notfound' : 'kindle', { back: me });
+      } catch (e) {
+        res.innerHTML = '';
+        return err(e.message === 'UNAUTHORIZED' ? 'Il collegamento di questo dispositivo non è più valido' : /HTTP|fetch|rispond/i.test(e.message) ? 'Il foglio non risponde: riprova tra poco.' : e.message);
+      }
+    }
+    if (isbn) {
+      busy(`Cerco ${isbn} nei cataloghi…`);
+      const coverP = findCover({ isbn, title: '' }).catch(() => '');
+      let info = null;
+      try { info = await api.lookup(isbn); } catch (e) { console.warn(e); }
+      const cover = (info && safeCover(info.coverUrl)) || (await coverP);
+      return openWishForm({ title: info?.title || '', author: info?.author || '', isbn, cover, link: amazonLink({ isbn }) }, info ? 'found' : 'notfound', { back: me });
+    }
+    busy(`Cerco «${q}»…`);
+    found = await searchBooks(q).catch(() => []);
+    res.innerHTML = found.length ? `<p class="gh">Scegli il libro</p><div class="group">${found.map((b, i) => `<button type="button" class="row brow" data-k="${i}"><span class="cbox">${coverHTML(b)}</span><span class="rt"><b>${esc(b.title)}</b><span>${esc([b.author, b.publisher, b.year].filter(Boolean).join(' · ') || 'Autore non indicato')}</span></span>${ICON.chev}</button>`).join('')}</div>`
+      : '<p class="foot">Non trovo niente: prova con meno parole, o inseriscilo a mano.</p>';
+  }
+  res.onclick = async (e) => {
+    const r = e.target.closest('[data-k]');
+    const b = r && found[Number(r.dataset.k)];
+    if (!b) return;
+    const cover = safeCover(b.cover) || (b.isbn ? await findCover(b).catch(() => '') : '');
+    openWishForm({ ...b, cover, link: amazonLink(b) }, 'search', { back: me });
+  };
+  $('#wishF').onsubmit = (e) => { e.preventDefault(); go($('#wishIn').value); };
+  $('#wishPaste')?.addEventListener('click', async () => {
+    try { const t = await navigator.clipboard.readText(); $('#wishIn').value = t; go(t); } catch { err('Non posso leggere gli appunti: incolla il link nel campo.'); }
+  });
+  $('#wishManual').onclick = () => openWishForm({ title: /https?:/i.test($('#wishIn').value) ? '' : $('#wishIn').value.trim() }, null, { back: me });
+  if (text && run) go(text); else if (!isPhone()) setTimeout(() => $('#wishIn')?.focus(), 60);
+}
+
+const WISH_FIELDS = [['title', 'Titolo', 'Obbligatorio'], ['author', 'Autore', 'Nome Cognome'], ['isbn', 'ISBN', ''], ['link', 'Link', 'https://www.amazon.it/…'], ['notes', 'Note', 'Edizione, regalo per…']];
+// A new wish (base without id) or a change to one.
+function openWishForm(base, how, opts = {}) {
+  const editing = !!base.id;
+  const by = editing ? base.by : S.me;
+  const note = {
+    found: 'Ho trovato questi dati: controllali prima di aggiungerlo.',
+    notfound: 'Ho il codice del libro ma nessun catalogo lo conosce: scrivi titolo e autore.',
+    kindle: 'È un libro solo digitale o Amazon non mi lascia leggere la pagina: scrivi titolo e autore (il link resta).',
+    search: 'Controlla i dati prima di aggiungerlo.',
+  }[how];
+  const have = wishInLibrary({ title: '', author: '', ...base });
+  const val = (k) => esc(base[k] ?? '');
+  openModal({
+    title: editing ? 'Modifica' : 'Nuovo desiderio',
+    left: { label: 'Indietro', fn: opts.back || closeModal },
+    right: { label: editing ? 'Salva' : 'Aggiungi', strong: true, fn: () => $('#wishForm').requestSubmit() },
+    body: `${note ? `<p class="lead">${note}</p>` : ''}${have.length && base.isbn ? `<p class="warn">Questo ISBN ce l'abbiamo già in libreria (${esc(have.map((b) => shelvesLabel(b) || ownFormats(b).join(', ') || 'senza scaffale').join('; '))}).</p>` : ''}
+      <form id="wishForm"><div class="rvcov"><button type="button" class="cbox" id="fCov" aria-label="Scegli la copertina">${coverHTML(base)}</button><button type="button" class="tb" id="fCovBtn">Scegli la copertina</button><input type="hidden" name="cover" value="${val('cover')}"></div>
+      <div id="covPick"></div>
+      <div class="group form">${WISH_FIELDS.map(([k, l, ph]) => `<label class="row"><span>${l}</span><input name="${k}" value="${val(k)}" placeholder="${esc(ph)}" autocomplete="off"${k === 'isbn' ? ' inputmode="numeric"' : k === 'link' ? ' inputmode="url"' : ''}></label>`).join('')}</div>
+      <p class="gh">Chi lo vorrebbe</p><div class="chips wrap" data-by>${[...MEMBERS.map((m) => m.name), ''].map((n) => `<button type="button" class="chip t" data-n="${esc(n)}" aria-pressed="${n === (by || '')}">${n ? face(n, 20) + esc(n) : 'Per tutti'}</button>`).join('')}</div>
+      <input type="hidden" name="by" value="${esc(by || '')}">
+      <p class="ferr" id="wishFErr" hidden></p><button class="bt fill wide">${editing ? 'Salva' : 'Aggiungi alla lista'}</button></form>`,
+  });
+  const f = $('#wishForm');
+  const preview = () => { $('#fCov', f).innerHTML = coverHTML({ ...base, ...readForm(f) }); };
+  ['title', 'author'].forEach((k) => f.elements[k].addEventListener('input', preview));
+  const pick = () => coverPickerInto($('#covPick', f), () => ({ ...base, ...readForm(f) }), (url) => { f.elements.cover.value = url; preview(); });
+  $('#fCovBtn', f).onclick = pick;
+  $('#fCov', f).onclick = pick;
+  $('[data-by]', f).onclick = (e) => {
+    const c = e.target.closest('[data-n]');
+    if (!c) return;
+    $$('[data-n]', f).forEach((x) => x.setAttribute('aria-pressed', String(x === c)));
+    f.elements.by.value = c.dataset.n;
+    tick();
+  };
+  if (!base.title) setTimeout(() => f.elements.title.focus(), 60);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = readForm(f);
+    if (!v.title) { const er = $('#wishFErr'); er.textContent = 'Serve almeno il titolo.'; er.hidden = false; return; }
+    $$('#mRight, #wishForm .bt').forEach((x) => (x.disabled = true));
+    const isbn = scanner.normIsbn(v.isbn) || v.isbn;
+    let cover = v.cover;
+    if (!cover && !editing) cover = await Promise.race([findCover({ ...v, isbn }).catch(() => ''), new Promise((r) => setTimeout(() => r(''), 6000))]);
+    try {
+      const r = await act('saveWish', { wishId: base.id, oldTitle: base.title, title: v.title, author: v.author, isbn, cover, link: v.link || (isbn ? amazonLink({ isbn }) : ''), requestedBy: v.by, notes: v.notes },
+        (r) => (r.duplicate ? `«${r.wish?.title || v.title}» è già nella lista` : editing ? 'Salvato' : `«${v.title}» tra i libri da comprare`));
+      if (opts.done) opts.done(r.wish); else if (r.wish) openWish(r.wish); else closeModal();
+    } catch { $$('#mRight, #wishForm .bt').forEach((x) => (x.disabled = false)); }
+  };
 }
 
 /* ---------- clicks on books anywhere in the views ---------- */
@@ -1252,7 +1455,9 @@ function openAdd() {
       <p class="gh">Oppure scrivi${SR ? ' o detta' : ''} l'ISBN</p>
       <form class="group isbn" id="isbnF"><input id="isbnIn" inputmode="numeric" autocomplete="off" placeholder="978 88 …" aria-label="ISBN"><button type="button" class="mic" id="micBtn" aria-label="Detta l'ISBN" aria-pressed="false"${SR ? '' : ' hidden'}>${ICON.mic}</button><button class="tb strong">Cerca</button></form>
       <p class="heard" id="heard" hidden></p><p class="ferr" id="isbnErr" hidden></p>
-      <div class="group"><button type="button" class="row" id="goManual">Senza ISBN: inserisci a mano</button></div>`,
+      <div class="group"><button type="button" class="row" id="goManual">Senza ISBN: inserisci a mano</button></div>
+      <p class="gh">Da comprare</p>
+      <div class="group"><button type="button" class="row" id="goWish">Un libro che vorremmo: link Amazon o titolo</button></div>`,
   });
   // On a shelf the scanner adds paper copies one after the other; for a digital
   // book or one lent to us it reads one code and opens the form to check.
@@ -1268,8 +1473,11 @@ function openAdd() {
   $('#goScan').onclick = () => { const v = $('#addShelfSel').value; rememberShelf(v); closeModal().then(v.startsWith('fmt:') ? openScanOnce : openScan); };
   $('#goPhoto').onclick = () => $('#photoIn').click();
   $('#goManual').onclick = () => openReview(placeOf($('#addShelfSel').value), null);
+  $('#goWish').onclick = () => openWishAdd('', openAdd);
   $('#isbnF').onsubmit = (e) => {
     e.preventDefault();
+    // An Amazon link pasted here: it's a book to buy.
+    if (/https?:\/\/|amzn\.|amazon\./i.test($('#isbnIn').value)) return openWishAdd($('#isbnIn').value, openAdd);
     const n = scanner.normIsbn($('#isbnIn').value) || scanner.normIsbn(spokenDigits($('#isbnIn').value));
     if (!n) return isbnErr('Non sembra un ISBN valido: controlla le 13 (o 10) cifre.');
     findIsbn(n);
@@ -1395,6 +1603,7 @@ function openReview(base, how, dup = [], opts = {}) {
     notfound: 'Questo ISBN non è nei cataloghi: completa i dati a mano.',
     failed: 'I cataloghi non rispondono adesso: completa i dati a mano o riprova più tardi.',
     review: `ISBN ${esc(base.isbn)}: nessun catalogo lo conosce. Scrivi titolo e autore guardando il libro.`,
+    wish: 'Scegli lo scaffale e controlla i dati: una volta in libreria, lo tolgo dalla lista dei desideri.',
   }[how];
   const back = opts.back || (() => openAdd());
   openModal({
@@ -1437,12 +1646,15 @@ function openReview(base, how, dup = [], opts = {}) {
       else if (!same) {
         let cover = v.cover;
         if (!cover) cover = await Promise.race([findCover({ ...v, isbn }).catch(() => ''), new Promise((r) => setTimeout(() => r(''), 6000))]);
-        const r = await act('addBook', { title: v.title, author: v.author, shelf: v.shelf, format: v.format, borrowedFrom: lentToUs ? v.borrowedFrom : '', language: v.lang, isbn, publisher: v.publisher, year: v.year, coverUrl: cover, seriesName: v.series, seriesOrder: v.seriesNo, notes: v.notes, subjects: v.subjects }, lentToUs ? `«${v.title}» aggiunto alle letture` : `«${v.title}» aggiunto`);
+        const r = await act('addBook', { wishId: opts.wishId, title: v.title, author: v.author, shelf: v.shelf, format: v.format, borrowedFrom: lentToUs ? v.borrowedFrom : '', language: v.lang, isbn, publisher: v.publisher, year: v.year, coverUrl: cover, seriesName: v.series, seriesOrder: v.seriesNo, notes: v.notes, subjects: v.subjects }, lentToUs ? `«${v.title}» aggiunto alle letture` : `«${v.title}» aggiunto`);
         added = r.book && (S.byId.get(r.book.id) || r.book);
       }
       if (added && lentToUs && S.me && v.rstate) await markReading(added, v.rstate, v.rdate, same);
       else if (same && lentToUs) toast(`Ce l'abbiamo già: «${same.title}»`);
       if (isbn) forget(isbn); // the script took it out of ToReview too
+      // From the wishlist onto a book we already had (a copy more, a format): the wish goes too.
+      const wish = opts.wishId && S.wish.find((w) => w.id === opts.wishId);
+      if (wish && !lentToUs) await act('removeWish', { wishId: wish.id, title: wish.title }).catch(() => {});
       (opts.done || (() => openAdd()))();
     } catch { $$('#mRight, #revF .bt').forEach((x) => (x.disabled = false)); }
   };

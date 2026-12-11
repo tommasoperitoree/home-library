@@ -18,6 +18,8 @@ The family's books, on the phone, like Apple Books: every book with its cover, w
 
 **Adding books** takes a few seconds. Pick the shelf, then hold barcodes up to the camera one after another, or photograph the back cover, type the ISBN, or read it out loud. Title, author, publisher, year and language come from SBN (the Italian union catalogue), Open Library or Google Books, and the cover from the web. A book without an ISBN is typed in by hand, and the app still finds its cover by title and author. Scanning a book we already have shows every shelf it's on, with a counter for copies. Titles are written "Titolo. Sottotitolo", whatever form the catalogue uses. An ISBN no catalogue knows waits at the top of Libreria, under "libri da completare", for someone to type in its title and author.
 
+**Da comprare** is the family's wishlist: books we'd like to buy, each with who asked for it. Paste a link from Amazon (in the Amazon app: Share → Copy), type an ISBN, or search by title and author: title, author and cover are filled in, and the book opens on Amazon from its page. It shows in I miei libri (yours first), in Famiglia and on each person's page. When it arrives, "L'abbiamo comprato" puts it on a shelf and off the list; scanning its ISBN onto a shelf does the same.
+
 **Covers and subjects** for the books already in the sheet are filled in automatically (see [Covers](#covers) and [Subjects](#subjects)). A book with no cover anywhere gets a cloth-bound one drawn from its title and author.
 
 It works offline from the last copy it downloaded, follows light and dark mode, and installs like an app with its own icon.
@@ -31,7 +33,7 @@ Google Sheet ──► Apps Script web app (apps-script/) ──► the app (ind
                      ▲ deployed by GitHub Actions on merge     on GitHub Pages
 ```
 
-The sheet is only the app's database: tabs **Books**, **Loans**, **ReadLog**, **ToRead** and **ToReview**, no formulas, colours or summary tabs (the app shows all of that). An Apps Script bound to the sheet answers the app: it reads the catalogue, writes changes, looks ISBNs up in the catalogues and finds covers and subjects. It also keeps serving the family's iOS Shortcut for scanning.
+The sheet is only the app's database: tabs **Books**, **Loans**, **ReadLog**, **ToRead**, **ToReview** and **Wishlist**, no formulas, colours or summary tabs (the app shows all of that). An Apps Script bound to the sheet answers the app: it reads the catalogue, writes changes, looks ISBNs up in the catalogues and finds covers and subjects. It also keeps serving the family's iOS Shortcut for scanning.
 
 ## Privacy
 
@@ -68,7 +70,7 @@ Done once, on a computer. The labels are those of Google's English interface; th
 
 ### 1. The script
 
-Open the sheet → Extensions → Apps Script. The project needs one script file for each `.gs` file in [`apps-script/`](apps-script): `api.gs`, `covers.gs`, `subjects.gs`, `enrich.gs`, `sheet.gs`. Create any that are missing (+ → Script, same name) and paste the contents of each, replacing what's there. **Delete every other file** (⋮ next to its name → Delete): older versions had `HomeLibrary_v2.gs`, `EnrichISBNBooks_v2.gs`, `Code_v2.gs` and `one_off_series_mapping.gs`, and two files defining `onOpen` or `onEdit` would clash.
+Open the sheet → Extensions → Apps Script. The project needs one script file for each `.gs` file in [`apps-script/`](apps-script): `api.gs`, `covers.gs`, `subjects.gs`, `enrich.gs`, `sheet.gs`, `wishlist.gs`. Create any that are missing (+ → Script, same name) and paste the contents of each, replacing what's there. **Delete every other file** (⋮ next to its name → Delete): older versions had `HomeLibrary_v2.gs`, `EnrichISBNBooks_v2.gs`, `Code_v2.gs` and `one_off_series_mapping.gs`, and two files defining `onOpen` or `onEdit` would clash.
 
 Then, from the function picker in the toolbar, run once:
 
@@ -134,6 +136,7 @@ The sheet can still be edited by hand. Columns are found by their header, so the
 - **Titles** are "Titolo. Sottotitolo". New books and edits are written that way; `tidyTitles` (run once from the editor) rewrote the old "Titolo : sottotitolo" ones, and loans follow.
 - **Held By** is who has the book in hand at home; **Loans** is for books that left the house. A loan is open while **Date Returned** is empty.
 - **Subjects** holds up to three names from the list, separated by commas.
+- **Wishlist**: the books to buy, `WishID | Title | Author | ISBN | Cover URL | Link | RequestedBy | Added | Notes`, made by the app with the first wish (an older Wishlist keeps its columns and gets the missing ones). A row typed by hand needs only a Title. A book leaves the list when it reaches Books with its ISBN or from "L'abbiamo comprato".
 - **ToReview** only holds scanned ISBNs no catalogue knows. The app shows them at the top of Libreria ("N libri da completare"): tap one, type title and author, and it moves to Books (or "togli dalla lista" for a wrong scan). In the sheet, filling in the title and setting ReviewStatus to "Pronto" does the same on the next run.
 
 ## The iOS Shortcut
@@ -150,7 +153,7 @@ The family's Shortcut (scan → POST with `secret`) keeps working unchanged: req
 
 ## Exporting a copy
 
-The sheet keeps its own history (File → Version history), so there is no nightly copy. For a copy outside Google: `python3 scripts/sync.py --xlsx export.xlsx` on a file you downloaded (File → Download → Microsoft Excel) writes `backup/books.json` and `backup/loans.json`, in the format the script serves; `backup/` is ignored by git. Without `--xlsx` it downloads the sheet itself with a Google Cloud service account (`GOOGLE_SERVICE_ACCOUNT_JSON`).
+The sheet keeps its own history (File → Version history), so there is no nightly copy. For a copy outside Google: `python3 scripts/sync.py --xlsx export.xlsx` on a file you downloaded (File → Download → Microsoft Excel) writes `backup/books.json`, `backup/loans.json` and `backup/wishlist.json`, in the format the script serves; `backup/` is ignored by git. Without `--xlsx` it downloads the sheet itself with a Google Cloud service account (`GOOGLE_SERVICE_ACCOUNT_JSON`).
 
 ## Updating
 

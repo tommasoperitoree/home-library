@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Copy the family library spreadsheet into books.json and loans.json (default: backup/,
+"""Copy the family library spreadsheet into books.json, loans.json and wishlist.json (default: backup/,
 which git ignores: the library is private and never goes into the public repository).
 
 Downloads the Google Sheets file (exported as .xlsx) from Google Drive using a
-service account, parses the "Books", "ReadLog" and "Loans" sheets, and writes
+service account, parses the "Books", "ReadLog", "ToRead", "Loans" and "Wishlist" sheets, and writes
 the compact JSON formats consumed by the PWA.
 
 Requirements:
@@ -327,6 +327,36 @@ def parse_loans(workbook):
     return loans
 
 
+def parse_wishlist(workbook):
+    """The books to buy, same shape as parseWishlist_() in apps-script/wishlist.gs:
+    {w, t, a, isbn, cover, link, by, added, notes}, empty fields left out."""
+    if 'Wishlist' not in workbook.sheetnames:
+        return []
+    rows = list(workbook['Wishlist'].iter_rows(values_only=True))
+    if not rows:
+        return []
+    idx = header_index(rows[0])
+
+    wishes = []
+    for n, row in enumerate(rows[1:], start=2):
+        def cell(name):
+            i = idx.get(name)
+            return row[i] if i is not None and i < len(row) else None
+
+        title = text(cell('title'))
+        if not title:
+            continue
+        added = cell('added')
+        wish = {'w': text(cell('wishid')) or f'row:{n}', 't': title}
+        for key, value in (('a', text(cell('author'))), ('isbn', text(cell('isbn'))), ('cover', text(cell('coverurl'))),
+                           ('link', text(cell('link'))), ('by', text(cell('requestedby'))),
+                           ('added', added.strftime('%Y-%m-%d') if hasattr(added, 'strftime') else ''), ('notes', text(cell('notes')))):
+            if value:
+                wish[key] = value
+        wishes.append(wish)
+    return wishes
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--file-id', default=os.environ.get('LIBRARY_FILE_ID', DEFAULT_FILE_ID))
@@ -343,14 +373,15 @@ def main():
 
     books = parse_books(workbook)
     loans = parse_loans(workbook)
+    wishes = parse_wishlist(workbook)
 
     os.makedirs(args.out_dir, exist_ok=True)
-    for name, data in (('books.json', books), ('loans.json', loans)):
+    for name, data in (('books.json', books), ('loans.json', loans), ('wishlist.json', wishes)):
         with open(os.path.join(args.out_dir, name), 'w', encoding='utf-8') as f:
             # One book per line: small diffs, still readable.
             f.write('[\n' + ',\n'.join(json.dumps(x, ensure_ascii=False) for x in data) + '\n]\n')
 
-    print(f'Wrote {len(books)} books and {len(loans)} active loans to {args.out_dir}/')
+    print(f'Wrote {len(books)} books, {len(loans)} active loans and {len(wishes)} wishes to {args.out_dir}/')
 
 
 if __name__ == '__main__':

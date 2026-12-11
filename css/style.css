@@ -555,3 +555,12 @@ h3.yr small { font: 400 13px var(--sys); color: var(--label2); }
 .sortable.sorting { scroll-snap-type: none; }
 .cell.lifted { position: relative; z-index: 2; transition: none; }
 .cell.lifted .cv { box-shadow: 0 4px 8px rgba(0, 0, 0, .18), 0 22px 36px -12px rgba(0, 0, 0, .55); }
+
+/* Da comprare (the wishlist) */
+.shelf-r { display: inline-flex; align-items: baseline; gap: 12px; }
+a.bt { text-decoration: none; }
+.hello.wish { margin-top: 0; }
+.hello.wish b { font: 650 22px/1.25 var(--display); }
+.hello .who { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.hello .note { font-style: italic; }
+.wgh { display: flex; align-items: center; gap: 8px; }
