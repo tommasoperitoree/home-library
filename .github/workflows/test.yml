@@ -17,3 +17,17 @@ jobs:
         run: node --test
       - name: App modules parse
         run: for f in js/*.js; do node --input-type=module --check < "$f" || exit 1; done
+
+  # The app itself in a headless browser: tests/app.browser.js
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: App in a browser
+        run: npm run test:app

@@ -21,3 +21,6 @@ apps-script/appsscript.json
 
 # Claude Code working folders
 .claude/worktrees/
+
+# Browser test tooling (npm install)
+node_modules/

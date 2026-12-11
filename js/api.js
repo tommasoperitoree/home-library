@@ -59,6 +59,7 @@ function setConfig(c) {
 }
 export function disconnect() {
   cfg = {};
+  outbox = []; saveOutbox(); // changes for a sheet this device no longer reaches
   LS.del(CFG_KEY);
   LS.del(CACHE_KEY); // the library stays private on a device that's no longer connected
 }
@@ -157,12 +158,17 @@ async function fetchJSON(url, opt, ms) {
     if (j.error) throw new Error(j.error === 'unauthorized' ? 'UNAUTHORIZED' : j.error);
     return j;
   } catch (e) {
-    if (e.name === 'AbortError') throw new Error('Il foglio non risponde: riprova tra poco');
+    // No answer at all (no network, or the script too slow): the change may be
+    // kept and sent again later (see write); the script's own errors are not.
+    if (e.name === 'AbortError') throw offline('Il foglio non risponde: riprova tra poco');
+    if (e instanceof TypeError || navigator.onLine === false) throw offline(navigator.onLine === false ? 'Sei offline' : 'Il foglio non risponde: riprova tra poco');
     throw e;
   } finally {
     clearTimeout(t);
   }
 }
+
+const offline = (m) => Object.assign(new Error(m), { offline: true });
 
 /** Last copy this device saw, for an instant start and for offline use. */
 export function cached() {
@@ -200,10 +206,14 @@ export async function amazon(url) {
   return fetchJSON(`${apiUrl()}?action=amazon&url=${encodeURIComponent(url)}&token=${encodeURIComponent(cfg.t)}`, { cache: 'no-store' }, 45000);
 }
 
-/** A write. Resolves to the script's answer, with `book`/`loan` already converted. */
-export async function call(action, fields) {
+/** A write. Resolves to the script's answer, with `book`/`loan` already converted.
+ *  `rid` names the write: the script answers a write it has already done
+ *  with the same answer instead of doing it again (one sent twice from the queue). */
+export async function call(action, fields, rid = newRid()) {
   if (!canWrite()) throw new Error('NO_TOKEN');
+  if (!demo && navigator.onLine === false) throw offline('Sei offline');
   const payload = Object.fromEntries(Object.entries(fields).filter(([k, v]) => !k.startsWith('__') && v !== undefined));
+  if (!demo) payload.rid = rid;
   const j = demo
     ? await demoServer.call(action, payload)
     : await fetchJSON(apiUrl(), {
@@ -212,7 +222,87 @@ export async function call(action, fields) {
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action, token: cfg.t, ...payload }),
     }, 60000);
-  return { ...j, book: j.book ? fromApi(j.book) : null, loan: j.loan ? loanFromApi(j.loan) : null, wish: j.wish ? wishFromApi(j.wish) : null };
+  return converted(j);
+}
+const converted = (j) => ({ ...j, book: j.book ? fromApi(j.book) : null, loan: j.loan ? loanFromApi(j.loan) : null, wish: j.wish ? wishFromApi(j.wish) : null });
+const newRid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+/* ---------- changes made offline ---------- */
+
+// A write that gets no answer is kept here, in order, and sent again once
+// the sheet answers: the app shows it at once, as localScript() says the
+// script would do it, and the sheet's answer (or the next refresh) replaces
+// that guess. A book, wish or loan made offline has a temporary id
+// ('tmp:…') until the sheet gives it its real one; the writes queued after
+// it get the real id before they're sent.
+const OUTBOX_KEY = 'hl.outbox';
+let outbox = LS.get(OUTBOX_KEY, []) || [];
+let flushing = null;
+const saveOutbox = () => (outbox.length ? LS.set(OUTBOX_KEY, outbox) : LS.del(OUTBOX_KEY));
+/** How many changes are waiting to be sent. */
+export const pending = () => outbox.length;
+
+/** A write that, without a connection, is queued and guessed on `state`
+ *  (the app's S). Resolves like call(), plus `queued: true` when it waited.
+ *  `simulate: false`: queue it without a guess (a scan needs the catalogues). */
+export async function write(action, fields, state, { simulate = true } = {}) {
+  const rid = newRid();
+  // Changes still waiting go first, so the order is kept; if they can't, this one waits behind them.
+  if (outbox.length && !demo && navigator.onLine !== false) await flush().catch(() => {});
+  if (!outbox.length || demo) {
+    try { return await call(action, fields, rid); } catch (e) { if (!e.offline) throw e; }
+  }
+  const payload = Object.fromEntries(Object.entries(fields).filter(([k, v]) => !k.startsWith('__') && v !== undefined));
+  let r = { ok: true };
+  if (simulate) {
+    r = localScript().use(JSON.parse(JSON.stringify(rawOf(state)))).run(action, payload); // throws as the script would
+    r = JSON.parse(JSON.stringify(r));
+  }
+  // What it made gets a temporary id, swapped for the real one when it's sent.
+  const tmp = 'tmp:' + rid;
+  const made = {};
+  if (action === 'addBook' && r.book) { made.book = r.book.id; r.book.id = tmp; }
+  if (action === 'saveWish' && !payload.wishId && r.wish && !r.duplicate) { made.wish = r.wish.w; r.wish.w = tmp; }
+  if (action === 'lendBook' && r.loan) { r.loan.id = r.loanId = tmp; made.loan = tmp; }
+  outbox.push({ rid, action, payload, at: Date.now(), tmp: Object.keys(made).length ? tmp : '' });
+  saveOutbox();
+  return { ...converted(r), queued: true };
+}
+
+/** Sends the queued changes, oldest first. Stops at the first one that gets no
+ *  answer (still offline); one the script refuses is dropped and reported.
+ *  Resolves to { sent, failed: [{ action, title, error }], left }. */
+export function flush() {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    let sent = 0;
+    const failed = [];
+    try {
+      while (outbox.length) {
+        const item = outbox[0];
+        let r;
+        try {
+          r = await call(item.action, item.payload, item.rid);
+        } catch (e) {
+          if (e.offline) break;
+          if (e.message === 'UNAUTHORIZED') throw e;
+          failed.push({ action: item.action, title: item.payload.title || '', error: e.message });
+          outbox.shift(); saveOutbox();
+          continue;
+        }
+        outbox.shift();
+        sent++;
+        // Its real id, in the writes still waiting.
+        const real = r.book?.id || r.wish?.id || r.loanId || '';
+        if (item.tmp && real) outbox = JSON.parse(JSON.stringify(outbox).split(JSON.stringify(item.tmp)).join(JSON.stringify(real)));
+        saveOutbox();
+      }
+    } finally {
+      flushing = null;
+    }
+    return { sent, failed, left: outbox.length };
+  })();
+  return flushing;
 }
 
 // The state back in the script's format.
@@ -263,26 +353,12 @@ function toApi(b) {
 
 /* ---------- demo: the bundled data and an in-memory script ---------- */
 
-const demoServer = (() => {
+// The script's write rules (apps-script/*.gs), run on a copy of the library
+// in the compact format { books, loans, review, wish }: the demo's whole
+// "server", and the guess the app shows for a change made offline until the
+// sheet confirms it. `look` stands in for the catalogues ({ isbn: info }).
+function localScript(look = {}) {
   let db = null;
-  const LOOK = {
-    '9788806219352': { title: 'Se questo è un uomo', author: 'Primo Levi', publisher: 'Einaudi', year: '2014', language: 'Italian', coverUrl: '' },
-    '9788845292613': { title: 'Il signore degli anelli', author: 'J. R. R. Tolkien', publisher: 'Bompiani', year: '2020', language: 'Italian', coverUrl: '' },
-  };
-  async function ready() {
-    if (db) return db;
-    const get = (u) => fetch(u).then((r) => r.json()).catch(() => []);
-    const [books, loans] = await Promise.all([get('data/demo/books.json'), get('data/demo/loans.json')]);
-    db = {
-      books: books.map((b, i) => ({ ...b, r: b.r || i + 2, id: b.id || bid(i + 1) })), loans,
-      review: [{ isbn: '9791255022077', library: 'Libreria - scala', status: 'Manca Titolo', added: todayISO() }],
-      wish: [
-        { w: 'W0001', t: 'Il signore degli anelli', a: 'J. R. R. Tolkien', isbn: '9788845292613', link: 'https://www.amazon.it/dp/8845292614', by: 'Vitto', added: todayISO() },
-        { w: 'W0002', t: 'Se questo è un uomo', a: 'Primo Levi', isbn: '9788806219352', link: 'https://www.amazon.it/dp/8806219359', by: 'Mamma', added: todayISO(), notes: 'Edizione tascabile' },
-      ],
-    };
-    return db;
-  }
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const to13 = (ten) => { const c = '978' + ten.slice(0, 9); let s = 0; for (let i = 0; i < 12; i++) s += +c[i] * (i % 2 ? 3 : 1); return c + ((10 - (s % 10)) % 10); };
   const bid = (n) => 'B' + String(n).padStart(4, '0');
@@ -329,21 +405,8 @@ const demoServer = (() => {
     return gone.length ? { wishGone: gone } : {};
   };
   return {
-    async amazon(url) {
-      await sleep(600);
-      const u = String(url).match(/https?:\/\/\S+/)?.[0] || '';
-      const host = u.match(/^https?:\/\/([^/?#]+)/)?.[1] || '';
-      if (!/(^|\.)amazon\.[a-z.]+$|^amzn\.|^a\.co$/.test(host)) throw new Error('Non è un link di Amazon');
-      const asin = u.match(/\/(?:dp|gp\/product|gp\/aw\/d|d)\/([A-Z0-9]{10})(?=[/?#]|$)/i)?.[1]?.toUpperCase();
-      if (!asin) throw new Error('Nella prova i link brevi non si aprono: usa quello lungo, con /dp/');
-      const isbn = /^\d{9}[\dX]$/.test(asin) ? to13(asin) : '';
-      return { ok: true, link: `https://${host}/dp/${asin}`, asin, isbn, info: LOOK[isbn] || null };
-    },
-    async books() { await ready(); await sleep(250); return clone({ ...db, updatedAt: new Date().toISOString() }); },
-    async lookup(isbn) { await sleep(500); return LOOK[isbn] || null; },
-    async call(a, p) {
-      await ready();
-      await sleep(220);
+    use(d) { db = d; return this; },
+    run(a, p) {
       if (a === 'addBook') {
         const b = { r: nextRow(), id: newId(), t: p.title, a: p.author || '', added: todayISO() };
         setShelves(b, splitShelves(p.shelf));
@@ -459,7 +522,7 @@ const demoServer = (() => {
       if (a === 'scanIsbn') {
         const ex = db.books.filter((b) => key(b.isbn) === key(p.isbn));
         if (ex.length) return { ok: true, status: 'duplicate', isbn: p.isbn };
-        const m = LOOK[p.isbn];
+        const m = look[p.isbn];
         if (!m) { db.review.push({ isbn: p.isbn, library: p.library || '', status: 'Manca Titolo', added: todayISO() }); return { ok: true, status: 'notFound', isbn: p.isbn }; }
         const b = { r: nextRow(), id: newId(), t: m.title, a: m.author, isbn: p.isbn, pub: m.publisher, year: m.year, l: p.library, added: todayISO() };
         db.books.push(b);
@@ -472,6 +535,51 @@ const demoServer = (() => {
         return ok(b, addCopies(b, p.library || '', 1));
       }
       throw new Error('unknown action');
+    },
+  };
+}
+
+const demoServer = (() => {
+  let db = null;
+  const bid = (n) => 'B' + String(n).padStart(4, '0');
+  const LOOK = {
+    '9788806219352': { title: 'Se questo è un uomo', author: 'Primo Levi', publisher: 'Einaudi', year: '2014', language: 'Italian', coverUrl: '' },
+    '9788845292613': { title: 'Il signore degli anelli', author: 'J. R. R. Tolkien', publisher: 'Bompiani', year: '2020', language: 'Italian', coverUrl: '' },
+  };
+  async function ready() {
+    if (db) return db;
+    const get = (u) => fetch(u).then((r) => r.json()).catch(() => []);
+    const [books, loans] = await Promise.all([get('data/demo/books.json'), get('data/demo/loans.json')]);
+    db = {
+      books: books.map((b, i) => ({ ...b, r: b.r || i + 2, id: b.id || bid(i + 1) })), loans,
+      review: [{ isbn: '9791255022077', library: 'Libreria - scala', status: 'Manca Titolo', added: todayISO() }],
+      wish: [
+        { w: 'W0001', t: 'Il signore degli anelli', a: 'J. R. R. Tolkien', isbn: '9788845292613', link: 'https://www.amazon.it/dp/8845292614', by: 'Vitto', added: todayISO() },
+        { w: 'W0002', t: 'Se questo è un uomo', a: 'Primo Levi', isbn: '9788806219352', link: 'https://www.amazon.it/dp/8806219359', by: 'Mamma', added: todayISO(), notes: 'Edizione tascabile' },
+      ],
+    };
+    return db;
+  }
+  const sim = localScript(LOOK);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const to13 = (ten) => { const c = '978' + ten.slice(0, 9); let s = 0; for (let i = 0; i < 12; i++) s += +c[i] * (i % 2 ? 3 : 1); return c + ((10 - (s % 10)) % 10); };
+  return {
+    async amazon(url) {
+      await sleep(600);
+      const u = String(url).match(/https?:\/\/\S+/)?.[0] || '';
+      const host = u.match(/^https?:\/\/([^/?#]+)/)?.[1] || '';
+      if (!/(^|\.)amazon\.[a-z.]+$|^amzn\.|^a\.co$/.test(host)) throw new Error('Non è un link di Amazon');
+      const asin = u.match(/\/(?:dp|gp\/product|gp\/aw\/d|d)\/([A-Z0-9]{10})(?=[/?#]|$)/i)?.[1]?.toUpperCase();
+      if (!asin) throw new Error('Nella prova i link brevi non si aprono: usa quello lungo, con /dp/');
+      const isbn = /^\d{9}[\dX]$/.test(asin) ? to13(asin) : '';
+      return { ok: true, link: `https://${host}/dp/${asin}`, asin, isbn, info: LOOK[isbn] || null };
+    },
+    async books() { await ready(); await sleep(250); return clone({ ...db, updatedAt: new Date().toISOString() }); },
+    async lookup(isbn) { await sleep(500); return LOOK[isbn] || null; },
+    async call(a, p) {
+      await ready();
+      await sleep(220);
+      return sim.use(db).run(a, p);
     },
   };
 })();

@@ -1,0 +1,12 @@
+{
+  "name": "home-library",
+  "private": true,
+  "description": "Libreria di casa: the app has no dependencies; Playwright is only for the browser test.",
+  "scripts": {
+    "test": "node --test",
+    "test:app": "node --test tests/app.browser.js"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}
