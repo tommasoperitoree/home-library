@@ -143,6 +143,22 @@ The sheet can still be edited by hand. Columns are found by their header, so the
 
 The family's Shortcut (scan → POST with `secret`) keeps working unchanged: requests carrying `secret` go to `_routeShortcut` in `api.gs`, which now runs the same lookup as the app's scanner, so found books arrive with their cover and subjects. It still answers `{ ok, message }`; a book already in Books counts one more copy, on that shelf (added to its shelves if it wasn't there).
 
+### Share → Da comprare
+
+A second Shortcut puts a book on the wishlist straight from Amazon's share sheet, without opening the app. Build it once on each iPhone, in the Shortcuts app. Duplicating the scanning Shortcut is quickest, since it already has the web app's address and the secret:
+
+1. **Details (ⓘ):** turn on *Show in Share Sheet*, and accept only *URLs* and *Text*. Name it **Da comprare**.
+2. **Input:** at the top, *Receive URLs and Text from Share Sheet*; *If there's no input:* **Get Clipboard**, so it also works from the Shortcuts widget after copying a link.
+3. **Who:** a **List** with `Papà, Mamma, Tommi, Vitto, Checco, Giachi, Gio, Ale, Per tutti`, then **Choose from List** with the prompt "Chi lo vorrebbe?". On a phone used by one person only, put a **Text** action with their name instead and skip the question.
+4. **Get Contents of URL:** the web app's `/exec` address (the one the scanning Shortcut uses). Method **POST**, Request Body **JSON** with four Text fields:
+   - `secret`: the same secret as the scanning Shortcut (WEBAPP_SECRET)
+   - `action`: `wish`
+   - `url`: *Shortcut Input*
+   - `by`: *Chosen Item* (or the Text from step 3)
+5. **Get Dictionary Value** `message` from *Contents of URL*, then **Show Notification** with it.
+
+Then in the Amazon app: Share → Da comprare. The script reads the link and asks the catalogues. The notification says "✓ «Titolo» tra i libri da comprare", or that the book is already on the list or already in the library. Amazon's shared text (the title and then the link) is fine, because the script takes the link out of it. For a Kindle-only book whose title Amazon won't give the script, the row is saved with its link as "Da Amazon (B0…)": fix the title in the app (Da comprare → Modifica). "Per tutti", or a name outside the family, leaves RequestedBy empty.
+
 ## Digital books and imports
 
 **Digital books** (Kindle, Apple Books, eBook, Audiolibro) live in the same catalogue, in the Books column **Format**, which the script adds the first time one arrives. A book can be on a shelf and on Kindle at once; with a format and no shelf it is digital only: it shows "Su Kindle" instead of a shelf, has no paper copies to count and can't be taken or lent, but can be read and put on Da leggere. To add one: + → Scaffale → Digitale · Kindle (or Apple Books…), then type the ISBN or insert it by hand; or tick the format in a book's Modifica. The Scaffale filter and Famiglia list the digital ones per format. In the sheet, Format is a dropdown like Library; for several formats in one cell set its Display style to Chip with "Allow multiple selections" (Data → Data validation), as for Library.

@@ -119,8 +119,13 @@ function _sameWish_(t, i, isbn, title, author) {
 // wishId the wish is changed; otherwise added, unless it's already on the
 // list (then that one comes back, with duplicate: true).
 function handleSaveWish(ss, p) {
+  return jsonResponse(saveWish_(ss, p));
+}
+
+// The same, for the app and the iOS Shortcut: a plain object out.
+function saveWish_(ss, p) {
   const title = tidyTitle_(String(p.title || '').trim());
-  if (!title) return jsonResponse({ error: 'Serve almeno il titolo' });
+  if (!title) return { error: 'Serve almeno il titolo' };
   const isbn = String(p.isbn || '').replace(/[^0-9Xx]/g, '').toUpperCase();
   const link = _cleanLink_(p.link);
   const fields = {
@@ -137,25 +142,25 @@ function handleSaveWish(ss, p) {
     let i = -1;
     if (p.wishId) {
       i = _wishIndex_(t, p.wishId, p.oldTitle || title);
-      if (i < 0) return jsonResponse({ error: 'wish not found' });
+      if (i < 0) return { error: 'wish not found' };
     } else {
       for (let k = 1; k < t.values.length; k++) {
         if (String(t.values[k][t.col('title')] || '').trim() && _sameWish_(t, k, isbn, title, fields.author)) {
-          return jsonResponse({ ok: true, duplicate: true, wish: _wishById_(ss, _idAt_(t, k)) });
+          return { ok: true, duplicate: true, wish: _wishById_(ss, _idAt_(t, k)) };
         }
       }
     }
     if (i >= 0) {
       fields.wishid = String(t.values[i][t.col('wishid')] || '').trim() || _nextWishId_(t);
       for (const k in fields) t.sheet.getRange(i + 1, t.col(k) + 1).setValue(fields[k]);
-      return jsonResponse({ ok: true, wish: _wishById_(ss, fields.wishid) });
+      return { ok: true, wish: _wishById_(ss, fields.wishid) };
     }
     fields.wishid = _nextWishId_(t);
     fields.added = new Date();
     const row = new Array(t.header.length).fill('');
     for (const k in fields) if (fields[k] !== '') row[t.col(k)] = fields[k];
     t.sheet.appendRow(row);
-    return jsonResponse({ ok: true, wish: _wishById_(ss, fields.wishid) });
+    return { ok: true, wish: _wishById_(ss, fields.wishid) };
   });
 }
 
@@ -288,4 +293,43 @@ function amazonLookup_(raw) {
   const page = _amazonPage_(link);
   const info = page.title ? { title: page.title, author: page.author || '', coverUrl: page.cover || '' } : null;
   return { ok: true, link, asin, isbn, info };
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// THE iOS SHORTCUT: Share → Da comprare
+// ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * A link shared from the Amazon app (or Safari) through the "Da comprare"
+ * Shortcut. Params: secret, action 'wish', url (the shared link, or the
+ * shared text with a link in it), by (who would like it; optional). Answers
+ * { ok, message } for the Shortcut to show.
+ */
+function _handleWishShortcut(params) {
+  const shared = String(params.url || params.text || '').trim();
+  if (!shared) return jsonResponse({ ok: false, message: 'Nessun link ricevuto: condividi il libro dall\'app di Amazon.' });
+  const r = amazonLookup_(shared);
+  if (r.error) return jsonResponse({ ok: false, message: r.error });
+  const info = r.info || {};
+  const by = String(params.by || '').trim();
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  // Amazon wouldn't say which book it is (a Kindle-only page that answered with
+  // a CAPTCHA): the row keeps the link, the title is fixed later in the app.
+  const title = info.title || 'Da Amazon (' + r.asin + ')';
+  const saved = saveWish_(ss, {
+    title,
+    author: info.author || '',
+    isbn: r.isbn || '',
+    cover: info.coverUrl || '',
+    link: r.link,
+    requestedBy: FAMILY_MEMBERS.indexOf(by) >= 0 ? by : '',
+    notes: info.title ? '' : 'Titolo da completare',
+  });
+  if (saved.error) return jsonResponse({ ok: false, message: saved.error });
+  const name = '«' + saved.wish.t + '»';
+  if (saved.duplicate) return jsonResponse({ ok: true, duplicate: true, message: name + ' è già nella lista dei libri da comprare' });
+  const owned = r.isbn ? _findBooksByIsbn_(ss, r.isbn).length > 0 : false;
+  return jsonResponse({ ok: true, wish: saved.wish, message: info.title
+    ? '✓ ' + name + ' tra i libri da comprare' + (owned ? ' (attenzione: ce l\'abbiamo già)' : '')
+    : '✓ Aggiunto con il link: Amazon non mi dice il titolo, scrivilo nell\'app (Da comprare)' });
 }
