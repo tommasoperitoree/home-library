@@ -145,7 +145,7 @@ The family's Shortcut (scan → POST with `secret`) keeps working unchanged: req
 
 ### Share → Da comprare
 
-A second Shortcut puts a book on the wishlist straight from Amazon's share sheet, without opening the app. Build it once on each iPhone, in the Shortcuts app. The same steps in more detail, with the Italian names of the actions and what each error means: [docs/shortcut-da-comprare.md](docs/shortcut-da-comprare.md). Duplicating the scanning Shortcut is quickest, since it already has the web app's address and the secret:
+A second Shortcut puts a book on the wishlist straight from Amazon's share sheet, without opening the app. Build it once on each iPhone, in the Shortcuts app. The same steps in more detail, with what each error message means: [docs/shortcut-da-comprare.md](docs/shortcut-da-comprare.md). Duplicating the scanning Shortcut is quickest, since it already has the web app's address and the secret:
 
 1. **Details (ⓘ):** turn on *Show in Share Sheet*, and accept only *URLs* and *Text*. Name it **Da comprare**.
 2. **Input:** at the top, *Receive URLs and Text from Share Sheet*; *If there's no input:* **Get Clipboard**, so it also works from the Shortcuts widget after copying a link.
