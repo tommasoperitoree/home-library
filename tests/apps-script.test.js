@@ -938,8 +938,34 @@ t('iOS Shortcut: Share → Da comprare adds the shared Amazon link', () => {
   const kindle = R.get({ action: 'books' }).wish.find((w) => w.link === 'https://www.amazon.it/dp/B0CKINDLE1');
   assert.equal(kindle.t, 'Da Amazon (B0CKINDLE1)');
   assert.equal(kindle.by, undefined, 'a name outside the family is left out');
+  // The page won't answer, but Amazon's share text says which book it is.
+  r = call({ secret: 'sec', action: 'wish', url: 'Lettere a un giovane poeta eBook : Rilke, Rainer Maria: Amazon.it: Kindle Store https://www.amazon.it/dp/B0CKINDLE1', by: 'Tommi' });
+  assert.ok(r.ok && !r.duplicate, r.message);
+  assert.match(r.message, /«Lettere a un giovane poeta»: titolo aggiunto/, 'shared again with its title: the waiting wish gets it');
+  const filled = R.get({ action: 'books' }).wish.filter((w) => w.link === 'https://www.amazon.it/dp/B0CKINDLE1');
+  assert.equal(filled.length, 1, 'still one wish for that link');
+  assert.deepEqual([filled[0].t, filled[0].a, filled[0].notes], ['Lettere a un giovane poeta', 'Rainer Maria Rilke', undefined]);
+  assert.match(call({ secret: 'sec', action: 'wish', url: 'https://www.amazon.it/dp/B0CKINDLE1' }).message, /già nella lista/, 'and now it is a plain duplicate');
+  pages['https://www.amazon.it/dp/B0CKINDLE2'] = { code: 503, body: 'captcha' };
+  r = call({ secret: 'sec', action: 'wish', url: 'Il cuore di un libro eBook : Bianchi, Anna: Amazon.it: Kindle Store https://www.amazon.it/dp/B0CKINDLE2', by: 'Tommi' });
+  assert.match(r.message, /«Il cuore di un libro» tra i libri da comprare/);
+  assert.deepEqual([r.wish.t, r.wish.a, r.wish.notes], ['Il cuore di un libro', 'Anna Bianchi', undefined]);
   assert.match(call({ secret: 'sec', action: 'wish', url: 'https://example.com/x' }).message, /Amazon/);
   assert.match(call({ secret: 'sec', action: 'wish' }).message, /link/);
+});
+
+t('the title in the text Amazon shares', () => {
+  const R = makeRuntime();
+  R.prepare();
+  const f = (x) => { const r = R.ctx.titleFromShared_(x); return r && [r.title, r.author]; };
+  assert.deepEqual(f('Il nome della rosa : Eco, Umberto: Amazon.it: Libri https://amzn.eu/d/x'), ['Il nome della rosa', 'Umberto Eco']);
+  assert.deepEqual(f('Amazon.it: Il nome della rosa - Eco, Umberto - Libri https://amzn.eu/d/x'), ['Il nome della rosa', 'Umberto Eco']);
+  assert.deepEqual(f('Il nome della rosa di Umberto Eco https://amzn.eu/d/x'), ['Il nome della rosa', 'Umberto Eco']);
+  assert.deepEqual(f('Mere Christianity (English Edition) eBook : Lewis, C. S.: Amazon.it: Kindle Store\nhttps://www.amazon.it/dp/B0X'), ['Mere Christianity', 'C. S. Lewis']);
+  assert.deepEqual(f('Il barone rampante https://amzn.eu/d/x'), ['Il barone rampante', '']);
+  assert.equal(f("Dai un'occhiata a questo prodotto su Amazon https://amzn.eu/d/x"), null);
+  assert.equal(f('Check out this product on Amazon: https://amzn.eu/d/x'), null);
+  assert.equal(f('https://amzn.eu/d/x'), null);
 });
 
 t('Settings tab: made from the lists in use, then the source for the app and the script', () => {

@@ -117,7 +117,10 @@ function _sameWish_(t, i, isbn, title, author) {
 
 // { wishId?, title, author, isbn, cover, link, requestedBy, notes }. With
 // wishId the wish is changed; otherwise added, unless it's already on the
-// list (then that one comes back, with duplicate: true).
+// list (the same book, or the same Amazon link): then that one comes back,
+// with duplicate: true, or, if it was only "Da Amazon (…)" waiting for its
+// title, it gets this title (filled: true).
+const PLACEHOLDER_TITLE = /^Da Amazon \(/;
 function handleSaveWish(ss, p) {
   return jsonResponse(saveWish_(ss, p));
 }
@@ -145,15 +148,22 @@ function saveWish_(ss, p) {
       if (i < 0) return { error: 'wish not found' };
     } else {
       for (let k = 1; k < t.values.length; k++) {
-        if (String(t.values[k][t.col('title')] || '').trim() && _sameWish_(t, k, isbn, title, fields.author)) {
-          return { ok: true, duplicate: true, wish: _wishById_(ss, _idAt_(t, k)) };
-        }
+        const theirs = String(t.values[k][t.col('title')] || '').trim();
+        const sameLink = !!link && _cleanLink_(t.values[k][t.col('link')]) === link;
+        if (!theirs || !(sameLink || _sameWish_(t, k, isbn, title, fields.author))) continue;
+        if (!PLACEHOLDER_TITLE.test(theirs) || PLACEHOLDER_TITLE.test(title)) return { ok: true, duplicate: true, wish: _wishById_(ss, _idAt_(t, k)) };
+        // Shared again, now with its title: fill in what was missing, keep the rest.
+        for (const f in fields) if (fields[f] === '' && f !== 'notes') delete fields[f];
+        fields.notes = '';
+        i = k;
+        p = Object.assign({}, p, { filled: true });
+        break;
       }
     }
     if (i >= 0) {
       fields.wishid = String(t.values[i][t.col('wishid')] || '').trim() || _nextWishId_(t);
       for (const k in fields) t.sheet.getRange(i + 1, t.col(k) + 1).setValue(fields[k]);
-      return { ok: true, wish: _wishById_(ss, fields.wishid) };
+      return p.filled ? { ok: true, filled: true, wish: _wishById_(ss, fields.wishid) } : { ok: true, wish: _wishById_(ss, fields.wishid) };
     }
     fields.wishid = _nextWishId_(t);
     fields.added = new Date();
@@ -275,6 +285,37 @@ function _amazonPage_(url) {
   return out;
 }
 
+// The words Amazon puts before the link when a product is shared, which are
+// often the only place the title is when the page itself won't answer (a
+// Kindle edition behind a CAPTCHA):
+//   "Il nome della rosa : Eco, Umberto: Amazon.it: Libri https://…"
+//   "Un libro eBook : Rossi, Mario: Amazon.it: Kindle Store https://…"
+//   "Amazon.it: Il nome della rosa - Eco, Umberto - Libri https://…"
+//   "Il nome della rosa di Umberto Eco https://…"
+// → { title, author } or null when the words are just an invitation
+// ("Dai un'occhiata a questo prodotto su Amazon").
+function titleFromShared_(raw) {
+  const s = String(raw || '');
+  let at = s.search(/https?:\/\//i);
+  if (at < 0) at = s.search(/\b(?:amzn|amazon)\.[a-z.]+\//i); // a link without https://
+  let t = (at < 0 ? '' : s.slice(0, at)).replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  t = t.replace(/^amazon\.[a-z.]+\s*:\s*/i, '')                         // "Amazon.it: X - Y - Libri"
+    .replace(/\s*[:\-–]\s*amazon\.[a-z.]+\b.*$/i, '')                    // "X : Y: Amazon.it: Libri"
+    .replace(/\s+-\s+(?:libri|kindle store|ebook kindle)\s*$/i, '')
+    .replace(/[\s:,\-–]+$/, '').trim();
+  if (!t || /occhiata|check (?:this |it )?out|look at|guarda (?:questo|qui)|condivis|shared|^amazon\b|scopri/i.test(t)) return null;
+  let parts = t.split(/\s+:\s+/);
+  if (parts.length === 1 && /^.+\s+-\s+[^-]+,\s*[^-]+$/.test(t)) parts = t.split(/\s+-\s+/); // "Title - Eco, Umberto"
+  let title = parts[0], author = parts.length > 1 ? parts.slice(1).join(' ') : '';
+  if (!author) { const m = title.match(/^(.+?)\s+di\s+([A-ZÀ-Ý][^\s,]+(?:\s+[A-ZÀ-Ý][^\s,]+){0,3})$/); if (m) { title = m[1]; author = m[2]; } }
+  title = title.replace(/\s+(?:e-?book(?:\s+kindle)?|edizione kindle|kindle edition)\s*$/i, '').replace(/\s*\((?:italian|english) edition\)\s*$/i, '').trim();
+  const one = author.match(/^([^,]+),\s*([^,]+)$/); // "Eco, Umberto" → "Umberto Eco"
+  if (one) author = one[2].trim() + ' ' + one[1].trim();
+  if (title.length < 2) return null;
+  return { title: tidyTitle_(title), author: author.replace(/\s+/g, ' ').trim() };
+}
+
 // GET ?action=amazon&url=…: what a pasted Amazon link points at.
 //   { ok, link, asin, isbn, info }  info: lookupIsbn_'s, or the product page's
 //   { title, author, coverUrl }, or null when nothing could be read.
@@ -291,8 +332,10 @@ function amazonLookup_(raw) {
     if (info) return { ok: true, link, asin, isbn, info };
   }
   const page = _amazonPage_(link);
-  const info = page.title ? { title: page.title, author: page.author || '', coverUrl: page.cover || '' } : null;
-  return { ok: true, link, asin, isbn, info };
+  if (page.title) return { ok: true, link, asin, isbn, info: { title: page.title, author: page.author || '', coverUrl: page.cover || '' } };
+  // Amazon wouldn't show the page: the title Amazon wrote in the shared text, if any.
+  const said = titleFromShared_(raw);
+  return { ok: true, link, asin, isbn, info: said ? { title: said.title, author: said.author, coverUrl: '' } : null };
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -327,6 +370,7 @@ function _handleWishShortcut(params) {
   });
   if (saved.error) return jsonResponse({ ok: false, message: saved.error });
   const name = '«' + saved.wish.t + '»';
+  if (saved.filled) return jsonResponse({ ok: true, wish: saved.wish, message: '✓ ' + name + ': titolo aggiunto al libro da comprare' });
   if (saved.duplicate) return jsonResponse({ ok: true, duplicate: true, message: name + ' è già nella lista dei libri da comprare' });
   const owned = r.isbn ? _findBooksByIsbn_(ss, r.isbn).length > 0 : false;
   return jsonResponse({ ok: true, wish: saved.wish, message: info.title

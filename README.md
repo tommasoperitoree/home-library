@@ -160,7 +160,7 @@ A second Shortcut puts a book on the wishlist straight from Amazon's share sheet
    - `by`: *Chosen Item* (or the Text from step 3)
 5. **Get Dictionary Value** `message` from *Contents of URL*, then **Show Notification** with it.
 
-Then in the Amazon app: Share → Da comprare. The script reads the link and asks the catalogues. The notification says "✓ «Titolo» tra i libri da comprare", or that the book is already on the list or already in the library. Amazon's shared text (the title and then the link) is fine, because the script takes the link out of it. For a Kindle-only book whose title Amazon won't give the script, the row is saved with its link as "Da Amazon (B0…)": fix the title in the app (Da comprare → Modifica). "Per tutti", or a name outside the family, leaves RequestedBy empty.
+Then in the Amazon app: Share → Da comprare. The script reads the link and asks the catalogues. The notification says "✓ «Titolo» tra i libri da comprare", or that the book is already on the list or already in the library. Amazon's shared text (the title and then the link) is fine, because the script takes the link out of it. For a Kindle-only book whose page Amazon won't show the script, the title comes from that shared text ("Titolo eBook : Cognome, Nome: Amazon.it: Kindle Store"); with no title there either, the row is saved with its link as "Da Amazon (B0…)": fix it in the app (Da comprare → Modifica), or share the book again with its title, which fills it in. "Per tutti", or a name outside the family, leaves RequestedBy empty.
 
 ## Digital books and imports
 

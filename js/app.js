@@ -967,7 +967,8 @@ function openWishAdd(text = '', back, run = !!text) {
       try {
         // Shared text often has words around the link ("Guarda questo: https://amzn.eu/d/…").
         const url = q.match(/https?:\/\/\S+/i)?.[0] || 'https://' + (q.match(/\S*(?:amzn|amazon)\.\S+/i)?.[0] || q).replace(/^\/+/, '');
-        const r = await api.amazon(url);
+        // The whole text goes: when Amazon won't show the page, its title is in the words before the link.
+        const r = await api.amazon(/https?:\/\//i.test(q) ? q : url);
         const i = r.info || {};
         const cover = safeCover(i.coverUrl) || (r.isbn ? await findCover({ isbn: r.isbn, title: i.title || '' }).catch(() => '') : '');
         return openWishForm({ title: i.title || '', author: i.author || '', isbn: r.isbn || '', cover, link: r.link }, r.info ? 'found' : r.isbn ? 'notfound' : 'kindle', { back: me });
