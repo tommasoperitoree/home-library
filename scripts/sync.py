@@ -124,8 +124,28 @@ def dmy_date(value):
     return text(value)
 
 
-# Same order as FAMILY_MEMBERS in apps-script/api.gs and MEMBERS in js/family.js.
+# The family's order: the Settings tab's Family column when the sheet has one
+# (load_family below), otherwise this, like FAMILY_MEMBERS in apps-script/api.gs.
 FAMILY = ['Papà', 'Mamma', 'Tommi', 'Vitto', 'Checco', 'Giachi', 'Gio', 'Ale']
+
+
+def load_family(workbook):
+    """Puts the Settings tab's Family column (top to bottom) into FAMILY, as settings.gs does."""
+    if 'Settings' not in workbook.sheetnames:
+        return
+    rows = list(workbook['Settings'].iter_rows(values_only=True))
+    if not rows:
+        return
+    i = header_index(rows[0]).get('family')
+    if i is None:
+        return
+    names = []
+    for row in rows[1:]:
+        name = text(row[i]) if i < len(row) else ''
+        if name and name not in names:
+            names.append(name)
+    if names:
+        FAMILY[:] = names
 
 
 def family_order(names):
@@ -371,6 +391,7 @@ def main():
         source = download_xlsx(args.file_id)
     workbook = openpyxl.load_workbook(source, data_only=True, read_only=True)
 
+    load_family(workbook)
     books = parse_books(workbook)
     loans = parse_loans(workbook)
     wishes = parse_wishlist(workbook)

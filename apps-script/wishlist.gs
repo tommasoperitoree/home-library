@@ -312,7 +312,7 @@ function _handleWishShortcut(params) {
   if (r.error) return jsonResponse({ ok: false, message: r.error });
   const info = r.info || {};
   const by = String(params.by || '').trim();
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const ss = openLibrary_();
   // Amazon wouldn't say which book it is (a Kindle-only page that answered with
   // a CAPTCHA): the row keeps the link, the title is fixed later in the app.
   const title = info.title || 'Da Amazon (' + r.asin + ')';

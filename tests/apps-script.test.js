@@ -941,3 +941,51 @@ t('iOS Shortcut: Share → Da comprare adds the shared Amazon link', () => {
   assert.match(call({ secret: 'sec', action: 'wish', url: 'https://example.com/x' }).message, /Amazon/);
   assert.match(call({ secret: 'sec', action: 'wish' }).message, /link/);
 });
+
+t('Settings tab: made from the lists in use, then the source for the app and the script', () => {
+  const R = makeRuntime();
+  R.prepare();
+  const ss = R.ctx.SpreadsheetApp.openById();
+  assert.equal(R.get({ action: 'books' }).settings, undefined, 'no tab: the app keeps its own lists');
+  assert.ok(R.ctx.createSettings_(ss));
+  assert.ok(!R.ctx.createSettings_(ss), 'only once');
+  const sh = R.sheets.Settings;
+  assert.deepEqual(sh._data()[0], ['Shelf', 'Short name', 'Room', '', 'Family', '', 'Subject']);
+  let st = R.get({ action: 'books' }).settings;
+  assert.deepEqual(st.family, ['Papà', 'Mamma', 'Tommi', 'Vitto', 'Checco', 'Giachi', 'Gio', 'Ale']);
+  assert.deepEqual({ ...st.shelves[0] }, { k: 'Libreria bianca - mansarda', s: 'Bianca · Mansarda', r: 'Mansarda' });
+  assert.equal(st.subjects.length, 25);
+  const used = new Set(R.get({ action: 'books' }).books.flatMap((b) => String(b.l || '').split(/\s*,\s*/)).filter(Boolean));
+  assert.ok([...used].every((s) => st.shelves.some((x) => x.k === s)), 'every shelf in Books is on the tab');
+
+  // A new shelf, a new person, a subject taken off: no code changed.
+  const data = sh._data();
+  const at = (row, col, v) => sh.getRange(row, col).setValue(v);
+  const free = (col) => data.findIndex((r, i) => i > 0 && !String(r[col - 1] || '').trim()) + 1 || data.length + 1;
+  const shelfRow = free(1);
+  at(shelfRow, 1, 'Armadio - ingresso'); at(shelfRow, 2, 'Armadio · Ingresso'); at(shelfRow, 3, 'Ingresso');
+  at(free(5), 5, 'Nonna');
+  const cucina = data.findIndex((r) => r[6] === 'Cucina') + 1;
+  at(cucina, 7, '');
+  st = R.get({ action: 'books' }).settings;
+  assert.ok(st.shelves.some((x) => x.k === 'Armadio - ingresso' && x.s === 'Armadio · Ingresso'));
+  assert.equal(st.family[st.family.length - 1], 'Nonna');
+  assert.ok(!st.subjects.includes('Cucina'));
+
+  // The script uses them too: reads in family order, subjects kept to the list, dropdowns.
+  const b = R.get({ action: 'books' }).books[0];
+  R.post({ action: 'setRead', token: T, id: b.id, member: 'Nonna' });
+  const r = R.post({ action: 'setRead', token: T, id: b.id, member: 'Papà' });
+  assert.equal(r.book.rb[r.book.rb.length - 1], 'Nonna', 'a new person comes last, after the family');
+  assert.equal(R.post({ action: 'updateBook', token: T, id: b.id, patch: { subjects: 'Cucina, Storia' } }).book.subjects, 'Storia');
+  // Existing dropdowns are kept (chips), and the new values listed to add by hand.
+  const dd = R.ctx.setupDropdowns_(ss);
+  const missing = (sheet, col) => (dd.missing.find((m) => m.sheet === sheet && m.column === col) || { values: [] }).values;
+  assert.ok(missing('Books', 'Library').includes('Armadio - ingresso'));
+  const readerRule = R.sheets.ReadLog._validations[1 + head('ReadLog', R).indexOf('Reader')];
+  assert.ok(missing('ReadLog', 'Reader').includes('Nonna') || readerRule.list.includes('Nonna'), 'a new dropdown has her, an old one lists her as missing');
+
+  // An emptied column falls back to the code's list.
+  for (let i = 2; i <= sh.getLastRow(); i++) at(i, 5, '');
+  assert.equal(R.get({ action: 'books' }).settings.family.length, 8);
+});

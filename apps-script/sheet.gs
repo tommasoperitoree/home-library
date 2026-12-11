@@ -10,6 +10,7 @@ function onOpen() {
     .createMenu('📚 Libreria')
     .addItem('Link per collegare l\'app', 'showConnectLink')        // api.gs
     .addItem('Cerca copertine e argomenti mancanti', 'backfillNow')  // covers.gs
+    .addItem('Impostazioni (scaffali, famiglia, argomenti)', 'openSettings') // settings.gs
     .addItem('Rifai i menu a tendina', 'setupDropdowns')
     .addItem('Unisci i doppioni', 'mergeDuplicates')
     .addItem('Importa letture (da Goodreads e altre app)', 'importReadings')
@@ -54,7 +55,8 @@ function onEdit(e) {
 // ─────────────────────────────────────────────────────────────────────────
 // The values the app reads and writes, offered as a list. A value that isn't
 // on the list only gets a warning (a new shelf still works).
-// SHELVES mirrors SHELVES in js/family.js; shelves already in the sheet are added.
+// SHELVES: the shelves when the sheet has no Settings tab (settings.gs loads
+// the tab's into this array); shelves already in Books are added.
 const SHELVES = [
   'Libreria bianca - mansarda', 'Libreria legno - mansarda', 'Cubotti - mansarda',
   'Libreria bianca - cameretta piccoli', 'Cubotti - cameretta piccoli', 'Cubotti - cameretta grandi',
@@ -65,7 +67,7 @@ const REVIEW_STATUSES = ['Manca Titolo', 'Manca Autore', 'Pronto', 'Duplicato'];
 
 /** Menu 📚 Libreria → Rifai i menu a tendina. */
 function setupDropdowns() {
-  const r = withLock_(() => setupDropdowns_(SpreadsheetApp.openById(SPREADSHEET_ID)));
+  const r = withLock_(() => setupDropdowns_(openLibrary_()));
   const todo = r.missing.map((m) => `• ${m.sheet} › ${m.column}: ${m.values.join(', ')}`).join('\n');
   try {
     SpreadsheetApp.getUi().alert('Menu a tendina',
@@ -83,6 +85,7 @@ function setupDropdowns() {
 // Returns { set: columns given a rule, kept: columns left as they were,
 //           missing: [{ sheet, column, values }] }.
 function setupDropdowns_(ss) {
+  loadSettings_(ss); // settings.gs
   if (ss.getSheetByName('ReadLog')) _readLogWithStart_(ss); // an older ReadLog gets its Started column
   const list = (values) => ({ list: values, rule: SpreadsheetApp.newDataValidation().requireValueInList(values, true).setAllowInvalid(true).build() });
   const date = () => ({ rule: SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build() });
@@ -156,7 +159,7 @@ function prepareSheet() {
   if (guard) guard.waitLock(120000);
   let done;
   try {
-    done = withLock_(() => prepareSheet_(SpreadsheetApp.openById(SPREADSHEET_ID)), 30000);
+    done = withLock_(() => prepareSheet_(openLibrary_()), 30000);
   } finally {
     if (guard) guard.releaseLock();
   }
@@ -277,7 +280,7 @@ function prepareSheet_(ss) {
 function mergeDuplicates() {
   let ui = null;
   try { ui = SpreadsheetApp.getUi(); } catch (e) { /* from the editor */ }
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const ss = openLibrary_();
   const plan = duplicatesPlan_(ss);
   const text = duplicatesText_(plan);
   Logger.log(text);
@@ -418,7 +421,7 @@ function mergeDuplicates_(ss) {
 function tidyTitles() {
   let ui = null;
   try { ui = SpreadsheetApp.getUi(); } catch (e) { /* from the editor */ }
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const ss = openLibrary_();
   const todo = titlesToTidy_(ss);
   if (!todo.length) { if (ui) ui.alert('Sistema i titoli', 'Tutti i titoli sono già nella forma "Titolo. Sottotitolo".', ui.ButtonSet.OK); return; }
   const sample = todo.slice(0, 8).map((x) => `• ${x.from}\n   → ${x.to}`).join('\n');
@@ -515,7 +518,7 @@ function importItems_(ss) {
 /** Menu 📚 Libreria → Importa letture. Shows what it would add from the Import tab, then adds it. */
 function importReadings() {
   const ui = SpreadsheetApp.getUi();
-  const ss = SpreadsheetApp.getActive();
+  const ss = openLibrary_();
   const items = importItems_(ss);
   if (!items) {
     ui.alert('Importa letture', 'Non trovo il foglio "' + IMPORT_TAB + '". Importa il file CSV preparato per l\'importazione con File → Importa → Carica → "Inserisci nuovi fogli" e chiama il nuovo foglio "' + IMPORT_TAB + '".', ui.ButtonSet.OK);

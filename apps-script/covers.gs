@@ -300,7 +300,7 @@ function backfillBooks() {
   const guard = LockService.getDocumentLock();
   if (guard && !guard.tryLock(0)) return null;
   try {
-    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const ss = openLibrary_();
     withLock_(() => assignMissingBookIds_(ss)); // api.gs
     const t = _booksTable_(ss); // api.gs
     const C = { id: t.col('bookid'), title: t.col('title'), author: t.col('author'), isbn: t.col('isbn'), cover: t.col('coverurl'), subjects: t.col('subjects') };
