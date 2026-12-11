@@ -64,7 +64,7 @@ Then add **Show Notification** with that **Dictionary Value**.
 
 - **"secret non valido":** the `secret` field doesn't match the scanning Shortcut.
 - **"Non è un link di Amazon":** the `url` field isn't set to Shortcut Input.
-- **"Da Amazon (B0…)":** normal for some Kindle-only books, whose title Amazon won't give the script. Fix the title in the app with Modifica.
+- **"Da Amazon (B0…)":** a Kindle-only book whose page Amazon won't show the script, shared without a title in the text. The script takes the title from the words Amazon puts before the link, so check that the `url` field is the whole **Shortcut Input**. Fix the title in the app with Modifica; sharing the same book again with its title also fills it in.
 - **Already on the list or already in the library:** the notification says so, and nothing is added twice.
 
 ## The other phones
