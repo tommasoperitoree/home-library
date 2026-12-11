@@ -140,11 +140,26 @@ function doPost(e) {
   if (!checkToken(params.token)) return jsonResponse({ error: 'unauthorized' });
   const handler = ACTIONS[params.action];
   if (!handler) return jsonResponse({ error: 'unknown action' });
+  // The app names each write (rid). A write sent again, because the answer
+  // never reached the phone and it was kept to send later, gets the answer
+  // it had the first time instead of being done twice (an extra copy, a
+  // second loan). Answers are kept for 6 hours.
+  const rid = String(params.rid || '').slice(0, 64);
+  const cache = rid && params.action !== 'books' ? CacheService.getScriptCache() : null;
+  const seen = cache && cache.get('rid:' + rid);
+  if (seen) return ContentService.createTextOutput(seen).setMimeType(ContentService.MimeType.JSON);
+  let out;
   try {
-    return handler(openLibrary_(), params);
+    out = handler(openLibrary_(), params);
   } catch (err) {
     return jsonResponse({ error: String(err && err.message ? err.message : err) });
   }
+  if (cache) {
+    const text = out.getContent();
+    // Only what worked: a refused write can be tried again. A value is at most 100 KB.
+    if (text.length < 90000 && !/^\{"error"/.test(text)) cache.put('rid:' + rid, text, 21600);
+  }
+  return out;
 }
 
 // Query-string params merged with a JSON body, whichever are present: the

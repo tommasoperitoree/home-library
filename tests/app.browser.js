@@ -1,0 +1,171 @@
+// The app itself, in a real (headless) browser. Run with: npm run test:app
+// (once: npm install && npx playwright install chromium).
+//
+//   1. ?demo: open a book, lend it, return it, mark it read: the screens
+//      people use most, on the bundled demo library.
+//   2. The real script code (apps-script/*.gs, run by tests/harness.js) as
+//      the server, reached through the browser's network: changes made
+//      offline wait on the device and reach the sheet once the connection
+//      is back, a book added offline included.
+const test = require('node:test');
+const assert = require('assert');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const { makeRuntime } = require('./harness');
+
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+
+let browser, server, base;
+
+// The app's files, as GitHub Pages serves them.
+function serve() {
+  return new Promise((resolve) => {
+    server = http.createServer((req, res) => {
+      const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      const file = path.join(ROOT, url === '/' ? 'index.html' : url);
+      if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      fs.createReadStream(file).pipe(res);
+    }).listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`));
+  });
+}
+
+test.before(async () => {
+  const { chromium } = require('playwright');
+  // The bundled Chromium (CI), or the Chrome already on this computer.
+  browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));
+  base = await serve();
+});
+test.after(async () => { await browser?.close(); server?.close(); });
+
+// A phone-sized page as Tommi, on the given tab. Fails the test on any page error.
+async function phone(ctx, tab = 'libreria') {
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript((t) => { localStorage.setItem('hl.me', '"Tommi"'); localStorage.setItem('hl.tab', JSON.stringify(t)); }, tab);
+  return { page, errors };
+}
+const phoneCtx = (opts) => browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, ...opts });
+const toast = (page, text) => page.locator('#toast', { hasText: text }).waitFor({ timeout: 15000 });
+
+async function openBook(page, title) {
+  await page.locator('[data-tab="libreria"]').click();
+  await page.fill('#q', title);
+  // That book (the search filters a moment after typing), not the "da completare" row.
+  await page.locator('#v-libreria [data-id]', { hasText: title }).first().click();
+  await page.locator('#dInfo [data-act="read"]').waitFor();
+}
+async function closeBook(page) {
+  await page.locator('#dClose').click();
+  await page.locator('#detail').waitFor({ state: 'hidden' });
+}
+
+test('demo: open a book, lend it, return it, mark it read', { timeout: 90000 }, async () => {
+  const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
+  const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/loans.json'), 'utf8'));
+  // A book at home on one shelf, not lent, not read by Tommi, with a title no other book contains.
+  const b = books.find((x) => x.l && !x.l.includes(',') && !x.h && !x.f && !(x.rb || []).includes('Tommi') && !loans.some((l) => l.book === x.t)
+    && books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1);
+  assert.ok(b, 'a demo book to work with');
+
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+
+  await openBook(page, b.t);
+  await page.locator('#dInfo [data-act="lend"]').click();
+  await page.fill('#lendWho', 'Sara');
+  await page.locator('#lendF .fill').click();
+  await toast(page, 'Prestato a Sara');
+  await closeBook(page);
+
+  await page.locator('[data-tab="prestiti"]').click();
+  const row = page.locator('#v-prestiti .brow', { hasText: b.t });
+  await assert.doesNotReject(row.waitFor(), 'the loan is in Prestiti');
+  assert.match(await row.innerText(), /Sara/);
+  await row.click();
+  await page.locator('#dInfo [data-act="return"]').click();
+  await page.locator('#dInfo [data-act="confirmShelf"]').click();
+  await page.locator('#dInfo [data-act="lend"]').waitFor(); // on its shelf again: it can be lent
+  await closeBook(page);
+  assert.equal(await page.locator('#v-prestiti .brow', { hasText: b.t }).count(), 0, 'returned: out of Prestiti');
+
+  await openBook(page, b.t);
+  await page.locator('#dInfo [data-act="read"]').click();
+  await page.locator('#readF .fill').click();
+  await toast(page, 'Segnato come letto');
+  await closeBook(page);
+  await page.locator('[data-tab="io"]').click();
+  await assert.doesNotReject(page.locator('#v-io .cell', { hasText: b.t }).first().waitFor(), 'in Io, among the books read');
+
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('offline: changes wait on the phone and reach the sheet when the connection is back', { timeout: 120000 }, async () => {
+  const R = makeRuntime();
+  R.prepare();
+  const ss = R.ctx.SpreadsheetApp.openById();
+  // The script, behind the web app's address, as the phone reaches it.
+  const ctx = await phoneCtx();
+  await ctx.route(/^https:\/\/script\.google(usercontent)?\.com\//, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const out = req.method() === 'POST'
+      ? R.ctx.doPost({ parameter: {}, postData: { contents: req.postData() || '{}' } })
+      : R.ctx.doGet({ parameter: Object.fromEntries(url.searchParams) });
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.s });
+  });
+  const all = R.get({ action: 'books' });
+  const b = all.books.find((x) => x.l && !x.h && !x.f && !(x.rb || []).includes('Tommi') && !all.loans.some((l) => l.bookId === x.id)
+    && all.books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1);
+  assert.ok(b, 'a book to work with');
+
+  const { page, errors } = await phone(ctx);
+  const code = Buffer.from(JSON.stringify({ t: 'tok' })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  await page.goto(base + '/#connect=' + code);
+  await page.locator('#v-libreria .cell').first().waitFor();
+
+  await ctx.setOffline(true);
+  await openBook(page, b.t);
+  await page.locator('#dInfo [data-act="read"]').click();
+  await page.locator('#readF .fill').click();
+  await toast(page, 'salvato sul telefono');
+  assert.ok(await page.locator('#dInfo [data-act="read"][aria-pressed="true"]').count(), 'shown as read at once');
+  await page.locator('#dInfo [data-act="lend"]').click();
+  await page.fill('#lendWho', 'Sara');
+  await page.locator('#lendF .fill').click();
+  await toast(page, 'salvato sul telefono');
+  await closeBook(page);
+  await assert.doesNotReject(page.locator('.warn', { hasText: '2 modifiche salvate' }).first().waitFor(), 'the count of changes waiting');
+
+  // A book typed in offline, then read: the second write needs the first one's real BookID.
+  await page.evaluate(async () => {
+    const api = await import('/js/api.js');
+    const state = { books: [], loans: [], review: [], wish: [] };
+    const r = await api.write('addBook', { title: 'Scritto senza rete', author: 'Qualcuno', shelf: 'Libreria - scala' }, state);
+    if (!r.queued || !r.book.id.startsWith('tmp:')) throw new Error('not queued: ' + JSON.stringify(r));
+    await api.write('setRead', { id: r.book.bookId, title: r.book.title, member: 'Tommi', read: true }, { ...state, books: [r.book] });
+  });
+  const logRows = () => ss.getSheetByName('ReadLog').getDataRange().getValues().filter((r) => r[1] === 'Tommi');
+  const before = logRows().length;
+  assert.equal(R.get({ action: 'books' }).loans.some((l) => l.borrowedBy === 'Sara'), false, 'nothing reached the sheet yet');
+
+  await ctx.setOffline(false); // the 'online' event: the app sends what's waiting
+  await page.locator('.warn', { hasText: 'modifiche salvate' }).waitFor({ state: 'detached', timeout: 30000 });
+  await page.waitForFunction(async () => (await import('/js/api.js')).pending() === 0);
+
+  const now = R.get({ action: 'books' });
+  assert.ok(now.books.find((x) => x.id === b.id).rb.includes('Tommi'), 'read, in the sheet');
+  assert.ok(now.loans.some((l) => l.borrowedBy === 'Sara' && l.bookId === b.id), 'lent, in the sheet');
+  const typed = now.books.find((x) => x.t === 'Scritto senza rete');
+  assert.ok(typed && /^B\d+$/.test(typed.id), 'the offline book got a real BookID');
+  assert.ok(typed.rb && typed.rb.includes('Tommi'), 'and its read points at it');
+  assert.equal(logRows().length, before + 2);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
