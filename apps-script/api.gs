@@ -8,6 +8,7 @@
 //   enrich.gs    catalogue lookups (SBN, Open Library) and the enrichment trigger
 //   sheet.gs     the sheet's menu, onEdit, and prepareSheet (run once)
 //   wishlist.gs  the family's wishlist and reading Amazon links
+//   settings.gs  the Settings tab: shelves, family and subjects for everything
 //
 // The spreadsheet is only the app's database: no formulas, no colours, no
 // summary tabs. Columns are found by header name, so their order is free.
@@ -30,6 +31,8 @@
 //             reads with no known start
 //   ToRead    BookID, Reader, Added — each person's "Da leggere" list
 //   ToReview  scanned ISBNs no catalogue knows, until someone fills in the title
+//   Settings  Shelf, Short name, Room | Family | Subject — the lists the app and the
+//             scripts use (settings.gs); without it, the ones in the code
 //   Wishlist  WishID, Title, Author, ISBN, Cover URL, Link, RequestedBy, Added,
 //             Notes — books we'd like to buy; one leaves when it reaches Books
 // BookID ("B0001") never changes and is never reused: loans and reads point
@@ -50,7 +53,9 @@ const DEFAULT_APP_URL = 'https://tommasoperitoree.github.io/home-library/';
 // ─────────────────────────────────────────────────────────────────────────
 
 function _libraryPayload_(ss) {
+  const settings = settingsPayload_(ss); // settings.gs: shelves, family, subjects from the Settings tab
   return {
+    ...(settings ? { settings } : {}),
     books: parseBooks(ss.getSheetByName('Books'), readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss), toReadOrder_(ss)),
     loans: parseLoans(ss.getSheetByName('Loans')),
     review: parseReview_(ss),
@@ -64,7 +69,7 @@ function doGet(e) {
   if (params.secret) return _routeShortcut(params);
 
   const action = params.action || 'books';
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const ss = openLibrary_();
 
   // Reading the library needs the token too: who has what, who read what
   // and the loans (with names of people outside the family) are private.
@@ -136,7 +141,7 @@ function doPost(e) {
   const handler = ACTIONS[params.action];
   if (!handler) return jsonResponse({ error: 'unknown action' });
   try {
-    return handler(SpreadsheetApp.openById(SPREADSHEET_ID), params);
+    return handler(openLibrary_(), params);
   } catch (err) {
     return jsonResponse({ error: String(err && err.message ? err.message : err) });
   }
@@ -591,8 +596,8 @@ function handleSetCover(ss, p) {
 // READING LOG
 // ─────────────────────────────────────────────────────────────────────────
 // ReadLog: BookID | Reader | Finished. One row per person per book (marking
-// it read again moves the date). Names in FAMILY_MEMBERS order everywhere,
-// the same order as MEMBERS in js/family.js.
+// it read again moves the date). Names in FAMILY_MEMBERS order everywhere:
+// the Settings tab's Family column (settings.gs), or this list without one.
 const FAMILY_MEMBERS = ['Papà', 'Mamma', 'Tommi', 'Vitto', 'Checco', 'Giachi', 'Gio', 'Ale'];
 
 function parseReadBy_(value) {
@@ -1460,7 +1465,7 @@ function _handleAddBookShortcut(params) {
   const isbn = String(params.isbn || '').replace(/[^0-9Xx]/g, '');
   if (!isbn) return jsonResponse({ ok: false, message: 'Failed: nessun ISBN fornito.' });
   const library = String(params.library || '').trim();
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const ss = openLibrary_();
   const where = library ? ` in "${library}"` : '';
   const r = scanIsbn_(ss, isbn, library);
   if (r.error) return jsonResponse({ ok: false, message: 'Failed: ' + r.error });

@@ -36,7 +36,7 @@ The README explains how to set things up; this file is the backlog.
 ### Covers, subjects, BookIDs, reading log
 
 - Covers from IBS/laFeltrinelli first (Italian ISBNs), then Open Library, Google Books, Amazon, Libraccio; every image measured, placeholders rejected (square "Copertina in arrivo", 1×1, Google's 128×170). Same sources in the script and the browser; a new book arrives with its cover.
-- Subjects: 25 Dewey-based subjects (`subjects.gs`, `js/family.js`), from SBN's Dewey number, then subject headings / Open Library / Google categories; chips on the book page and in the forms, an Argomento filter with "Da classificare".
+- Subjects: 25 Dewey-based subjects (the Settings tab; `subjects.gs` for the guessing), from SBN's Dewey number, then subject headings / Open Library / Google categories; chips on the book page and in the forms, an Argomento filter with "Da classificare".
 - BookID column; writes find a book by BookID first; loans store the BookID.
 - ReadLog sheet (BookID, Reader, Started, Finished): "Sto leggendo" asks the day you started, "Letto" the day you finished; Io shows "Letti nel 2026" and the rest; Famiglia counts this year's reads.
 - Digital books: Books column Format (Kindle, Apple Books, eBook, Audiolibro; `f` in the JSON). Digital only = a format and no shelf: status "Su Kindle", no take/lend/copies, "In casa" leaves it out, Copie counts paper only; Scaffale filter, sort by shelf and Famiglia have a group per format. Add with Scaffale → Digitale in the + sheet (the scanner is off for it); a known ISBN gets the format added instead of a paper copy.
@@ -58,6 +58,7 @@ The README explains how to set things up; this file is the backlog.
 - Share → Da comprare: an iOS Shortcut in the share sheet sends the shared Amazon link and who wants it to the script (`action: 'wish'` with the Shortcut's secret), which adds the wish as the app would and answers with a notification. A title Amazon won't give becomes "Da Amazon (ASIN)" with the link kept. Recipe in the README.
 - Io: the counts under "I miei libri" (in lettura, da leggere, con te, prestati) are one strip of equal columns, number over label, instead of pills that wrapped onto a second line on phones. Each still jumps to its section.
 - Hovering a cover (on a computer) makes it slightly bigger from its centre, frames included, instead of lifting it 3px. In a scrolling strip, which clips vertically too, the lift cut off the top; strips now also leave 10px above and below for it.
+- One place for shelves, family and subjects: the sheet's **Settings** tab (`Shelf | Short name | Room`, `Family`, `Subject`), made from the old lists by 📚 Libreria → Impostazioni. The script loads it at every entry point (`openLibrary_`, `settings.gs`) into the same arrays it always used, and the app gets it with the library (`settings`, `applySettings` in `js/family.js`). No tab, or an empty column: the lists in the code. `sync.py` orders readers by it too. A new person gets an initial for a face.
 
 ## Rules we settled on
 
@@ -66,7 +67,7 @@ The README explains how to set things up; this file is the backlog.
 - **Titles** are "Titolo. Sottotitolo" (`tidyTitle_`): applied to new rows, edits and catalogue lookups; `tidyTitles` (one-time) fixed the old ones.
 - **Loan beats hand:** a book on loan shows as lent even if someone at home is marked as holding it.
 - **ToReview** only holds scanned ISBNs no catalogue knows. Found books go straight to Books; a confirmed miss is retried at most once a day, and the app lists it as "da completare" until someone types it in.
-- **Reading** lives in ReadLog, one row per reading (a re-read is a second row; the app shows the latest). Names are shown in family order: Papà, Mamma, Tommi, Vitto, Checco, Giachi, Gio, Ale (`js/family.js`, `FAMILY_MEMBERS` in `api.gs`).
+- **Reading** lives in ReadLog, one row per reading (a re-read is a second row; the app shows the latest). Names are shown in family order: Papà, Mamma, Tommi, Vitto, Checco, Giachi, Gio, Ale (the Settings tab's Family column).
 - **BookID** is permanent and never reused; a copy on another shelf is the same BookID.
 - **Subjects**: at most three, only from the list; old free-text headings stay until the backfill or someone replaces them.
 - **The write key is not a secret from the family**, only from the public: it travels in the connection link and lives on each device.
@@ -77,7 +78,6 @@ New ideas go here. Size: [S] an evening, [M] a few, [L] bigger.
 
 | Idea | Notes |
 |---|---|
-| One place for shelves, family and subjects [M] | These lists are copied by hand between `js/family.js` and the .gs files. A Settings tab in the sheet, read by the app, would let you add a shelf without changing code. |
 | A test for the app itself [S] | CI only checks that the JS files load. A browser test on `?demo` (open a book, lend it, return it, mark it read) would catch broken screens. |
 | Save changes made offline [M] | Keep actions on the device and send them once the connection is back, instead of asking to retry. |
 | Cover photo from the phone [M] | Take a photo in Cambia copertina; Apps Script saves it to a Drive folder and writes its public link into the sheet. Fixes the ~170 books with no cover online. |

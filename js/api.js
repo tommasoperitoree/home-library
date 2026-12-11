@@ -140,6 +140,7 @@ function normalize(raw) {
     loans: (raw.loans || []).map(loanFromApi),
     review: (raw.review || []).map(reviewFromApi),
     wish: (raw.wish || []).map(wishFromApi),
+    settings: raw.settings || null, // the sheet's Settings tab: shelves, family, subjects (family.js applySettings)
     updatedAt: raw.updatedAt || null,
   };
 }
@@ -221,6 +222,7 @@ function rawOf(state) {
     loans: state.loans.map((l) => ({ id: l.id, bookId: l.bookId, book: l.title, library: l.shelf, lentBy: l.lentBy, borrowedBy: l.borrowedBy, dateLent: l.date, expectedReturn: l.due, notes: l.notes })),
     review: (state.review || []).map((x) => ({ isbn: x.isbn, library: x.shelf, title: x.title, author: x.author, status: x.status, added: x.added })),
     wish: (state.wish || []).map(wishToApi),
+    ...(state.settings ? { settings: state.settings } : {}),
   };
 }
 

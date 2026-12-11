@@ -87,7 +87,7 @@ export const ICON = {
 const AV = [['#ffb340', '#ff8a00'], ['#6ac4ff', '#0a84ff'], ['#4cd97b', '#25a244'], ['#cf7cff', '#9a3fd1'], ['#ff7a95', '#e0405e'], ['#7d7bff', '#4b49d6'], ['#c3a37d', '#8a6d4d'], ['#5fd4d0', '#1d9d99']];
 export function face(name, size = 32) {
   const m = memberOf(name);
-  if (m) return `<img class="av" src="${esc(m.face)}" alt="" width="${size}" height="${size}" style="--s:${size}px" decoding="async">`;
+  if (m?.face) return `<img class="av" src="${esc(m.face)}" alt="" width="${size}" height="${size}" style="--s:${size}px" decoding="async">`;
   if (!name) return `<span class="av none" style="--s:${size}px" aria-hidden="true">${svg('<circle cx="12" cy="9" r="3.6"/><path d="M5 20c1.2-3.6 3.8-5.2 7-5.2s5.8 1.6 7 5.2"/>')}</span>`;
   const [a1, a2] = AV[hash(name) % AV.length];
   const ini = String(name).trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();

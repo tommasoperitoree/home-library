@@ -123,7 +123,7 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   };
   vm.createContext(ctx);
   const dir = path.join(ROOT, 'apps-script') + '/';
-  const src = ['api.gs', 'covers.gs', 'enrich.gs', 'subjects.gs', 'sheet.gs', 'wishlist.gs'].map((f) => fs.readFileSync(dir + f, 'utf8')).join('\n');
+  const src = ['api.gs', 'covers.gs', 'enrich.gs', 'subjects.gs', 'sheet.gs', 'wishlist.gs', 'settings.gs'].map((f) => fs.readFileSync(dir + f, 'utf8')).join('\n');
   // Top-level const/let are not globals in a vm script, so expose what the tests need.
   vm.runInContext(src + '\n;this.__x = { ACTIONS, SUBJECTS, connectLink_ };', ctx);
   const post = (body) => JSON.parse(ctx.doPost({ parameter: {}, postData: { contents: JSON.stringify(body) } }).s);

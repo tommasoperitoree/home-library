@@ -57,7 +57,7 @@ function runEnrichmentBatch() {
   const guard = LockService.getDocumentLock();
   if (guard && !guard.tryLock(0)) return;
   try {
-    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const ss = openLibrary_();
     withLock_(() => assignMissingBookIds_(ss)); // api.gs
     enrichBooksBatch_(ss);
     processToReviewBatch_(ss);

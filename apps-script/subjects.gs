@@ -13,7 +13,10 @@
 //   1. its Dewey number (SBN, or Open Library's dewey_decimal_class)
 //   2. words in its subject headings (SBN "soggetti"), in Open Library's
 //      subjects or in Google Books' categories ("Juvenile Fiction", "Religion")
-// At most three per book. The same list is in js/family.js (SUBJECTS).
+// At most three per book. The list in use is the Settings tab's Subject column
+// (settings.gs); this one is for a sheet without it. A subject added there
+// is offered in the app and kept on books, but only those below are ever
+// guessed from a Dewey number or a heading.
 
 const SUBJECTS = [
   'Narrativa', 'Poesia', 'Teatro', 'Letteratura', 'Ragazzi', 'Fumetti',
@@ -146,7 +149,7 @@ function cleanSubjects() {
   const guard = LockService.getDocumentLock(); // not while the backfill is writing
   if (guard) guard.waitLock(60000);
   try {
-    const r = withLock_(() => cleanSubjects_(SpreadsheetApp.openById(SPREADSHEET_ID)), 30000); // api.gs
+    const r = withLock_(() => cleanSubjects_(openLibrary_()), 30000); // api.gs
     Logger.log(`Argomenti: ${r.replaced} sostituiti, ${r.cleared} svuotati`);
     try { SpreadsheetApp.getActive().toast(`${r.replaced} sostituiti, ${r.cleared} svuotati`, 'Argomenti', 6); } catch (e) { /* from the editor */ }
     return r;

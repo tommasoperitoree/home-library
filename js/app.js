@@ -5,7 +5,7 @@
 // where). This file holds the state and every screen.
 
 import * as api from './api.js';
-import { MEMBERS, SHELVES, LANGUAGES, SUBJECTS, subjectsOf, shelfShort, langLabel } from './family.js';
+import { MEMBERS, SHELVES, LANGUAGES, SUBJECTS, subjectsOf, shelfShort, langLabel, applySettings } from './family.js';
 import { coverHTML, coverInner, clothOf, safeCover, findCover, coverChoices, fillMissing, applyFound, missingCount, onDeadCover, searchBooks, amazonLink } from './covers.js';
 import * as scanner from './scanner.js';
 import {
@@ -53,8 +53,10 @@ function prep(b) {
 }
 // A refresh that brings nothing the screens don't already show (including
 // what this device just saved, like a cover it found) doesn't redraw them.
-const sigOf = (d) => JSON.stringify([d.books, d.loans, d.review, d.wish]);
+const sigOf = (d) => JSON.stringify([d.books, d.loans, d.review, d.wish, d.settings]);
 function setData(d) {
+  S.settings = d.settings || null;
+  applySettings(S.settings); // before prep: subjects and shelves as the sheet lists them
   S.books = d.books.map(prep);
   S.loans = d.loans;
   S.review = d.review || [];
