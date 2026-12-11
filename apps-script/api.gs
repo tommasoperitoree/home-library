@@ -1437,6 +1437,7 @@ function _routeShortcut(params) {
   }
   try {
     if (params.action === 'enrich') return _handleEnrichShortcut();
+    if (params.action === 'wish') return _handleWishShortcut(params); // wishlist.gs
     return _handleAddBookShortcut(params);
   } catch (err) {
     return jsonResponse({ ok: false, message: 'Failed: ' + err.toString() });

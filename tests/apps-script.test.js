@@ -914,3 +914,30 @@ t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
   assert.match(R.get({ action: 'amazon', url: 'https://example.com/dp/8845292614' }).error, /Amazon/);
   assert.equal(R.get({ action: 'amazon', url: 'https://amzn.eu/d/abc1234' }, true).error, 'unauthorized');
 });
+
+t('iOS Shortcut: Share → Da comprare adds the shared Amazon link', () => {
+  const pages = {
+    'https://amzn.eu/d/abc1234': { code: 301, headers: { Location: 'https://www.amazon.it/dp/8845292614?ref=x' } },
+    'https://www.amazon.it/dp/B0CKINDLE1': { code: 503, body: 'captcha' },
+  };
+  const R = makeRuntime({ fetch: (url) => pages[url] || { code: 404 } });
+  R.prepare();
+  R.ctx.lookupIsbn_ = (isbn) => (isbn === '9788845292613' ? { title: 'Il nome della rosa', author: 'Umberto Eco' } : null);
+  // The Shortcut sends JSON in the body, like the scanning one.
+  const call = (body) => JSON.parse(R.ctx.doPost({ parameter: {}, postData: { contents: JSON.stringify(body) } }).s);
+  assert.match(call({ secret: 'wrong', action: 'wish', url: 'https://amzn.eu/d/abc1234' }).message, /secret/);
+  let r = call({ secret: 'sec', action: 'wish', url: 'Il nome della rosa di Umberto Eco https://amzn.eu/d/abc1234', by: 'Vitto' });
+  assert.ok(r.ok, r.message);
+  assert.match(r.message, /Il nome della rosa.*da comprare/);
+  assert.deepEqual([r.wish.by, r.wish.isbn, r.wish.link], ['Vitto', '9788845292613', 'https://www.amazon.it/dp/8845292614']);
+  r = call({ secret: 'sec', action: 'wish', url: 'https://amzn.eu/d/abc1234', by: 'Mamma' });
+  assert.ok(r.ok && r.duplicate, 'shared twice: once on the list');
+  r = call({ secret: 'sec', action: 'wish', url: 'https://www.amazon.it/dp/B0CKINDLE1', by: 'Qualcuno' });
+  assert.ok(r.ok);
+  assert.match(r.message, /titolo/);
+  const kindle = R.get({ action: 'books' }).wish.find((w) => w.link === 'https://www.amazon.it/dp/B0CKINDLE1');
+  assert.equal(kindle.t, 'Da Amazon (B0CKINDLE1)');
+  assert.equal(kindle.by, undefined, 'a name outside the family is left out');
+  assert.match(call({ secret: 'sec', action: 'wish', url: 'https://example.com/x' }).message, /Amazon/);
+  assert.match(call({ secret: 'sec', action: 'wish' }).message, /link/);
+});
