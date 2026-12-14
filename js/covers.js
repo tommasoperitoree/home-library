@@ -95,14 +95,18 @@ async function isGone(src) {
 
 export function coverInner(b) {
   const src = safeCover(b.cover);
-  return `<span class="gc"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span>` +
+  // a word too long for one line (Frankenstein) makes the title smaller, not broken in two
+  const long = Math.max(0, ...String(b.title || '').split(/\s+/).map((w) => w.length));
+  const fit = long > 10 ? `;--fit:${Math.max(0.6, 10 / long).toFixed(2)}` : '';
+  return `<span class="gc"${fit ? ` style="${fit.slice(1)}"` : ''}><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span>` +
     (src ? `<img src="${esc(src)}" alt=""${shown.has(src) ? ' decoding="sync"' : ' loading="lazy" decoding="async"'} referrerpolicy="no-referrer" onload="__cov.load(this)" onerror="__cov.error(this)">` : '');
 }
-export function coverHTML(b) {
+// digital: a purple dot on the cover, for a book we only have as an eBook.
+export function coverHTML(b, digital) {
   const [c, t] = clothOf(b);
   const src = safeCover(b.cover);
   const r = src && ratios[ratioKey(src)];
-  return `<span class="cv" style="--c:${c};--t:${t}${r ? `;--r:${r}` : ''}">${coverInner(b)}</span>`;
+  return `<span class="cv" style="--c:${c};--t:${t}${r ? `;--r:${r}` : ''}">${coverInner(b)}${digital ? '<i class="dig" title="Solo digitale"></i>' : ''}</span>`;
 }
 
 /* ---------- finding covers on the web ---------- */

@@ -346,6 +346,7 @@ test('demo: a change redraws only the book it touches; the other covers stay as 
   const { page, errors } = await phone(ctx);
   await page.goto(base + '/?demo');
   await page.locator('#v-libreria .cell').first().waitFor();
+  assert.equal(await page.locator('#libBody .sk').count(), 0, 'the loading placeholders are gone');
   await page.evaluate(() => { window.__cells = [...document.querySelectorAll('#libBody .cell')]; });
   const n = await page.evaluate(() => window.__cells.length);
   // A book not read by Tommi: marking it read changes its frame in the grid.
@@ -364,4 +365,64 @@ test('demo: a change redraws only the book it touches; the other covers stay as 
   assert.equal(r.touched, false, 'the book read was redrawn, with its new frame');
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('demo: Libreria toolbar — covers or list, filters in one row, Azzera, the purple dot on digital-only books', { timeout: 60000 }, async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+  const all = await page.locator('#libBody .cell').count();
+  // every digital-only book, and only those, has the dot
+  const dots = await page.evaluate(() => [...document.querySelectorAll('#libBody .cell')].filter((c) => c.querySelector('.dig')).map((c) => c.querySelector('.cs')?.className || ''));
+  assert.ok(dots.length > 0, 'the demo has digital-only books');
+  assert.ok(dots.every((k) => k.includes('digital')), 'the dot only on books whose status is digital');
+  await page.locator('#viewSeg [data-v="list"]').click();
+  await page.locator('#libBody .brow').first().waitFor();
+  assert.equal(await page.locator('#viewSeg [data-v="list"]').getAttribute('aria-checked'), 'true');
+  assert.equal(await page.locator('#libBody .brow .dig').count(), dots.length, 'the list shows the dot too');
+  await page.locator('#viewSeg [data-v="grid"]').click();
+  await page.locator('#libBody .cell').first().waitFor();
+  assert.equal(await page.locator('#clearF').isHidden(), true, 'no filter: nothing to clear');
+  await page.locator('#availPd').click();
+  await page.locator('#menu button', { hasText: 'Fuori posto' }).click();
+  const out = await page.locator('#libBody .cell').count();
+  assert.ok(out > 0 && out < all);
+  assert.match(await page.locator('#availPd').textContent(), /Fuori posto/);
+  await page.locator('#clearF').click();
+  assert.equal(await page.locator('#libBody .cell').count(), all, 'Azzera brings every book back');
+  assert.equal(await page.locator('#clearF').isHidden(), true);
+  await page.locator('#sortPd').click();
+  await page.locator('#menu button', { hasText: 'Autore' }).click();
+  assert.match(await page.locator('#sortPd').textContent(), /Autore/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('demo: every tab draws, at phone and desktop sizes, without errors; a tab drawn again is left as it is', { timeout: 60000 }, async () => {
+  for (const viewport of [{ width: 320, height: 640 }, { width: 1280, height: 800 }]) {
+    const ctx = await phoneCtx();
+    const { page, errors } = await phone(ctx);
+    await page.setViewportSize(viewport);
+    await page.goto(base + '/?demo');
+    await page.locator('#v-libreria .cell').first().waitFor();
+    const want = { io: 'I miei libri', libreria: 'Libreria', prestiti: 'Prestiti', famiglia: 'Famiglia' };
+    for (const [tab, title] of Object.entries(want)) {
+      await page.locator(`[data-tab="${tab}"]`).click();
+      await page.locator(`#v-${tab}.on h1`).waitFor();
+      assert.equal(await page.locator(`#v-${tab} h1`).textContent(), title);
+      assert.doesNotMatch(await page.locator(`#v-${tab}`).textContent(), /setHTML|undefined|NaN|\[object/, `${tab}: no code or broken values on screen`);
+    }
+    assert.match(await page.locator('#v-prestiti .sub').textContent(), /fuori casa/);
+    assert.ok(await page.locator('#v-famiglia [data-m]').count() >= 2);
+    // drawn again with nothing changed: the same elements stay
+    await page.evaluate(() => { window.__fam = document.querySelector('#v-famiglia .group'); });
+    await page.locator('[data-tab="io"]').click();
+    await page.locator('[data-tab="famiglia"]').click();
+    assert.equal(await page.evaluate(() => document.querySelector('#v-famiglia .group') === window.__fam), true);
+    await page.locator('#v-famiglia [data-m]').first().click();
+    await page.locator('#mBody .hello').waitFor();
+    assert.deepEqual(errors, [], `no errors at ${viewport.width}px`);
+    await ctx.close();
+  }
 });
