@@ -310,7 +310,7 @@ div.stat { cursor: default; }
 .dau { display: block; margin: 0 0 10px; padding: 0; font-family: var(--display); font-size: 18px; color: var(--tint); text-align: left; }
 .dau button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .foot.ahint { margin-top: -14px; }
-.brow .linkbtn { display: inline-block; margin-top: 4px; font-size: 14px; }
+.brow .rt .linkbtn { display: inline-block; margin-top: 4px; font-size: 14px; color: var(--tint); }
 .dau.none { color: var(--label2); cursor: default; }
 .dbadges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
 button.badge { cursor: pointer; }

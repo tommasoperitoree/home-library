@@ -67,6 +67,7 @@ The README explains how to set things up; this file is the backlog.
 - The author field (add, edit, Da comprare) suggests the names in the library as you type, and under it "Nella libreria è scritto **J. K. Rowling**. Usa questo" for a name written another way: the same letters, initials of a full name, or a typo in a long enough name ("Italo Calvno").
 - Libri da completare also lists our books without an author: tap one to write it, or "Nessun autore" (canzonieri, Bibbie, dizionari) writes AA.VV. and takes it off.
 - Subjects for books the catalogues had nothing for, ISBN or not: SBN searched by title and author's surname, the Dewey class most of the other editions with the same title and author carry (a film or theatre programme of the same name is outvoted); still nothing, the subjects most of the author's books in the sheet have (two at least). The backfill now tries every unclassified book, ISBN or not. On a sample of 40 unclassified books: 21 found.
+- Shelf check: ⋯ → Scaffali → Controlla uno scaffale. Pick a shelf and scan what's on it; then a report: Di un altro scaffale (Spostalo qui, or Mettilo qui for a digital-only book), Non in libreria (Aggiungilo qui opens the add form on that shelf), Mancano, Senza codice a barre (tick C'è by eye), Fuori casa o in mano a qualcuno. Kept on the device (`hl.check`) until Finito, so a long shelf can be done in several goes.
 
 ## Rules we settled on
 
@@ -86,6 +87,5 @@ New ideas go here. Size: [S] an evening, [M] a few, [L] bigger.
 
 | Idea | Notes |
 |---|---|
-| Shelf check [M] | Pick a shelf, scan everything on it: what should be there and isn't, and what's there but belongs elsewhere (or isn't in the library at all). |
 | Cover photo from the phone [M] | Take a photo in Cambia copertina; Apps Script saves it to a Drive folder and writes its public link into the sheet. Fixes the ~190 books with no cover online. Later. |
 | Shared-element transition between tabs | Currently a fade; View Transitions API where supported. Later. |

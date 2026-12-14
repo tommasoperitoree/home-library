@@ -558,8 +558,9 @@ function openReviewList() {
     title: 'Da completare', left: { label: 'Fine', strong: true, fn: closeModal },
     body: `${S.review.length ? `<p class="lead">Questi codici sono stati scansionati, ma nessun catalogo li conosce. Prendi il libro in mano e scrivi titolo e autore: lo aggiungo alla libreria con la copertina, se la trovo.</p>
       <div class="group">${S.review.map((x, i) => `<button type="button" class="row brow sysf" data-rv="${i}">${ICON.barcode}<span class="rt"><b>${esc(x.title || 'ISBN ' + x.isbn)}</b><span>${esc([x.title ? x.isbn : '', x.shelf ? shelfShort(x.shelf) : 'Senza scaffale', x.added ? 'scansionato il ' + fmtDay(x.added) : ''].filter(Boolean).join(' · '))}</span></span>${ICON.chev}</button>`).join('')}</div>` : ''}
-      ${none.length ? `<p class="gh">Senza autore · ${none.length}</p><p class="foot up">Tocca un libro per scrivere l'autore. Se non ne ha uno (canzonieri, Bibbie, dizionari), "Nessun autore" lo segna come ${NO_AUTHOR} e lo toglie da qui.</p>
-      <div class="group">${none.map((b) => rowHTML(b, [b.publisher, shelvesLabel(b) || ownFormats(b).join(', ')].filter(Boolean).join(' · '), { noBadges: true, noShelf: true, extra: `<span class="linkbtn sysf" role="button" tabindex="0" data-noauthor="${esc(b.id)}">Nessun autore</span>` })).join('')}</div>` : ''}`,
+      ${none.length ? `<p class="gh">Senza autore · ${none.length}</p>
+      <div class="group">${none.map((b) => rowHTML(b, [b.publisher, shelvesLabel(b) || ownFormats(b).join(', ')].filter(Boolean).join(' · '), { noBadges: true, noShelf: true, extra: `<span class="linkbtn sysf" role="button" tabindex="0" data-noauthor="${esc(b.id)}">Nessun autore</span>` })).join('')}</div>
+      <p class="foot">Tocca un libro per scrivere l'autore. Se non ne ha uno (canzonieri, Bibbie, dizionari), "Nessun autore" lo segna come ${NO_AUTHOR} e lo toglie da qui.</p>` : ''}`,
   });
   modalBody().onclick = async (e) => {
     const na = e.target.closest('[data-noauthor]');
@@ -1668,7 +1669,7 @@ $('#photoIn').addEventListener('change', async (e) => {
   findIsbn(n);
 });
 
-async function findIsbn(isbn) {
+async function findIsbn(isbn, opts) {
   const shelf = $('#addShelfSel')?.value ?? S.addShelf;
   rememberShelf(shelf);
   stopDictation();
@@ -1679,7 +1680,7 @@ async function findIsbn(isbn) {
   try { info = await api.lookup(isbn); } catch (e) { console.warn(e); failed = true; }
   const cover = (info && safeCover(info.coverUrl)) || (await coverP);
   const base = info ? { title: info.title || '', author: info.author || '', publisher: info.publisher || '', year: info.year ? String(info.year).match(/\d{4}/)?.[0] || '' : '', lang: info.language || 'Italian', subjects: info.subjects || '' } : {};
-  openReview({ ...base, isbn, ...placeOf(shelf), cover }, info ? 'found' : failed ? 'failed' : 'notfound', dup);
+  openReview({ ...base, isbn, ...placeOf(shelf), cover }, info ? 'found' : failed ? 'failed' : 'notfound', dup, opts);
 }
 
 const FIELDS = [
@@ -2047,9 +2048,117 @@ function openShelves() {
     body: `<p class="lead">Dove stanno i libri di casa. Tocca uno scaffale per vedere i suoi libri.</p><div class="group">${shelvesAll().map((s) => {
       const n = S.books.filter((b) => onShelf(b, s)).length;
       return `<button type="button" class="row plain go" data-s="${esc(s)}"><span>${esc(s)}</span><span class="rv">${plural(n, 'libro', 'libri')}</span>${ICON.chev}</button>`;
-    }).join('')}</div><p class="foot">Per rinominare uno scaffale cambialo nel foglio (colonna Library) e in js/family.js.</p>`,
+    }).join('')}</div><p class="foot">Per rinominare uno scaffale cambialo nella scheda Settings del foglio.</p>
+    <p class="gh">Controllo</p><div class="group">${CK ? `<button type="button" class="row strong" data-ckgo>Controllo di ${esc(shelfShort(CK.shelf))}: ${plural(Object.keys(CK.seen).length, 'libro visto', 'libri visti')}</button>` : ''}<button type="button" class="row" data-ckpick>${CK ? 'Controlla un altro scaffale' : 'Controlla uno scaffale'}</button></div>
+    <p class="foot">Scansioni i libri di uno scaffale e ti dico cosa manca, cosa è di un altro scaffale e cosa non è in libreria.</p>`,
   });
-  modalBody().onclick = (e) => { const r = e.target.closest('[data-s]'); if (r) { S.shelfF = r.dataset.s; closeModal().then(() => setTab('libreria')); } };
+  modalBody().onclick = (e) => {
+    if (e.target.closest('[data-ckgo]')) return openCheckReport();
+    if (e.target.closest('[data-ckpick]')) return openCheckPicker();
+    const r = e.target.closest('[data-s]');
+    if (r) { S.shelfF = r.dataset.s; closeModal().then(() => setTab('libreria')); }
+  };
+}
+
+/* ---------- Shelf check: scan what's on a shelf, see what's missing or out of place ---------- */
+// Kept on the device until "Finito", so a check can stop and go on later:
+// { shelf, seen: { BookID: copies scanned }, away: [BookID…] (ours, found
+// here, from another shelf), unknown: [ISBN…] (not in the library), here:
+// [BookID…] (no barcode, ticked by hand), started }.
+let CK = LS.get('hl.check', null);
+const saveCheck = () => LS.set('hl.check', CK);
+const isbnOf = (b) => scanner.normIsbn(b.isbn);
+function openCheckPicker() {
+  if (!api.canWrite()) return openConnect(true);
+  openModal({
+    title: 'Controlla uno scaffale', left: { label: 'Indietro', fn: openShelves },
+    body: `<p class="lead">Scegli lo scaffale, poi passa davanti alla fotocamera un libro dopo l'altro (una copia doppia: aspetta un attimo prima della seconda). Puoi fermarti e riprendere quando vuoi.</p>
+      <div class="group">${shelvesAll().map((s) => `<button type="button" class="row plain go" data-s="${esc(s)}"><span>${esc(s)}</span><span class="rv">${plural(S.books.filter((b) => b.shelves.includes(s)).length, 'libro', 'libri')}</span>${ICON.chev}</button>`).join('')}</div>`,
+  });
+  modalBody().onclick = (e) => { const r = e.target.closest('[data-s]'); if (r) startCheck(r.dataset.s, !CK || CK.shelf !== r.dataset.s); };
+}
+async function startCheck(shelf, fresh) {
+  if (fresh) { CK = { shelf, seen: {}, away: [], unknown: [], here: [], started: todayISO() }; saveCheck(); }
+  await closeModal();
+  scanner.openScanner({
+    shelfLabel: 'Controllo · ' + shelfShort(shelf),
+    onCode: onCheckScan,
+    onClose: () => { renderAll(); openCheckReport(); },
+    onShelf: (anchor) => popMenu(anchor, [{ head: 'Per controllare un altro scaffale: chiudi, poi Controlla un altro scaffale' }]),
+  });
+}
+function onCheckScan(isbn) {
+  if (!CK) return;
+  const list = S.books.filter((b) => isbnOf(b) === isbn);
+  const here = list.find((b) => b.shelves.includes(CK.shelf));
+  if (here) {
+    CK.seen[here.id] = (CK.seen[here.id] || 0) + 1;
+    saveCheck();
+    scanner.beep(true);
+    const n = CK.seen[here.id];
+    return scanner.log({ k: 'ok', cover: coverHTML(here), title: here.title, sub: n > 1 ? `Al suo posto · ${n} copie` : 'Al suo posto' });
+  }
+  scanner.beep(false);
+  if (list.length) {
+    const b = list[0];
+    if (!CK.away.includes(b.id)) CK.away.push(b.id);
+    saveCheck();
+    return scanner.log({ k: 'dup', cover: coverHTML(b), title: b.title, sub: b.shelves.length ? `Non è di qui: il suo posto è ${shelvesLabel(b)}` : notOurs(b) ? `Non è nostro${b.borrowedFrom ? ': prestato da ' + b.borrowedFrom : ''}` : 'In libreria senza scaffale di carta' });
+  }
+  if (!CK.unknown.includes(isbn)) CK.unknown.push(isbn);
+  saveCheck();
+  scanner.log({ k: 'nf', title: `ISBN ${isbn}`, sub: 'Non è in libreria: alla fine puoi aggiungerlo qui' });
+}
+function openCheckReport() {
+  if (!CK) return openShelves();
+  const shelf = CK.shelf, short = shelfShort(shelf);
+  const books = S.books.filter((b) => b.shelves.includes(shelf)).sort((a, b) => a._a.localeCompare(b._a) || a._t.localeCompare(b._t));
+  const found = (b) => CK.seen[b.id] || CK.here.includes(b.id);
+  const outside = (b) => !!(S.loanOf.get(b.id) || b.heldBy);
+  const ok = books.filter(found);
+  const missing = books.filter((b) => !found(b) && !outside(b));
+  const withCode = missing.filter(isbnOf), noCode = missing.filter((b) => !isbnOf(b));
+  const out = books.filter((b) => !found(b) && outside(b));
+  const away = CK.away.map((id) => S.byId.get(id)).filter((b) => b && !b.shelves.includes(shelf));
+  const unknown = CK.unknown.filter((i) => !S.books.some((b) => isbnOf(b) === i));
+  const elsewhere = (b) => (b.shelves.length > 1 ? 'anche in ' + b.shelves.filter((x) => x !== shelf).map(shelfShort).join(', ') : '');
+  const mark = (attr, id, label) => `<span class="linkbtn sysf" role="button" tabindex="0" ${attr}="${esc(id)}">${label}</span>`;
+  const sec = (t, note, rows) => (rows.length ? `<p class="gh">${t} · ${rows.length}</p><div class="group">${rows.join('')}</div>${note ? `<p class="foot">${note}</p>` : ''}` : '');
+  openModal({
+    title: 'Controllo', left: { label: 'Chiudi', fn: closeModal },
+    body: `<div class="hello wish"><b>${esc(short)}</b><p>${ok.length} di ${books.length} visti${CK.started ? ' · dal ' + esc(fmtDay(CK.started)) : ''}</p></div>
+      <div class="btns"><button type="button" class="bt fill" data-ckscan>${ICON.cam}${Object.keys(CK.seen).length || CK.unknown.length || CK.away.length ? 'Continua' : 'Scansiona'}</button><button type="button" class="bt gray" data-ckend>Finito</button></div>
+      ${sec('Di un altro scaffale', `Erano qui, ma il foglio li mette altrove.`, away.map((b) => rowHTML(b, b.shelves.length ? 'Il suo posto è ' + shelvesLabel(b) : notOurs(b) ? 'Non è nostro' : 'Senza scaffale', { noBadges: true, noShelf: true, extra: paperless(b) && notOurs(b) ? '' : mark('data-ckmove', b.id, b.shelves.length ? `Spostalo in ${esc(short)}` : `Mettilo in ${esc(short)}`) })))}
+      ${sec('Non in libreria', 'Codici scansionati qui che il foglio non ha.', unknown.map((i) => `<div class="row plain"><span>ISBN ${esc(i)}</span><button type="button" class="tb" data-ckadd="${esc(i)}">Aggiungilo qui</button></div>`))}
+      ${sec('Mancano', 'Non li ho visti: forse sono in un altro scaffale, o qualcuno li ha presi senza segnarlo.', withCode.map((b) => rowHTML(b, [b.author, elsewhere(b)].filter(Boolean).join(' · '), { noBadges: true, noShelf: true })))}
+      ${sec('Senza codice a barre', 'Non hanno ISBN: guarda tu se ci sono.', noCode.map((b) => rowHTML(b, b.author || '', { noBadges: true, noShelf: true, extra: mark('data-ckhere', b.id, "C'è") })))}
+      ${sec('Fuori casa o in mano a qualcuno', '', out.map((b) => rowHTML(b, whereIs(b), { noBadges: true, noShelf: true })))}
+      ${!withCode.length && !noCode.length && !away.length && !unknown.length && books.length ? `<p class="lead">Tutto a posto in ${esc(short)}.</p>` : ''}`,
+  });
+  bindModalBooks(openCheckReport);
+  const books_ = modalBody().onclick;
+  modalBody().onclick = async (e) => {
+    if (e.target.closest('[data-ckscan]')) return startCheck(shelf, false);
+    if (e.target.closest('[data-ckend]')) { CK = null; saveCheck(); toast(`Controllo di ${short} finito`); return closeModal(); }
+    const add = e.target.closest('[data-ckadd]');
+    if (add) { rememberShelf(shelf); openAdd(); return findIsbn(add.dataset.ckadd, { back: openCheckReport, done: openCheckReport }); }
+    const here = e.target.closest('[data-ckhere]');
+    if (here) { e.stopPropagation(); CK.here.push(here.dataset.ckhere); saveCheck(); return openCheckReport(); }
+    const mv = e.target.closest('[data-ckmove]');
+    const b = mv && S.byId.get(mv.dataset.ckmove);
+    if (b) {
+      e.stopPropagation();
+      try {
+        if (b.shelves.length) await act('setLibrary', withId(b, { library: shelf, from: b.shelf }), `Spostato in ${short}`);
+        else await act('addCopyToShelf', { ...withId(b), isbn: b.isbn, library: shelf, __id: undefined }, `Ora è in ${short}`);
+      } catch { return; }
+      const nb = S.books.find((x) => x.bookId === b.bookId && x.bookId) || b;
+      CK.seen[nb.id] = (CK.seen[nb.id] || 0) + 1;
+      saveCheck();
+      return openCheckReport();
+    }
+    return books_(e);
+  };
 }
 
 let coverProgress = null;
