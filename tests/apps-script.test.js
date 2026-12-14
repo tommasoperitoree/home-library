@@ -628,6 +628,35 @@ t('authors: "Nome Cognome", without the catalogue\'s dates, one spelling per per
   assert.equal(R8.ctx.authorsToTidy_(ss).length, 0, 'nothing left the second time');
 });
 
+t('no author: songbooks, dictionaries, Bibles… get AA.VV., a book by someone never does', () => {
+  const R = makeRuntime();
+  R.prepare();
+  const c = R.ctx;
+  ['Canti Blu', 'Liederbuch', 'Dizionario Garzanti Italiano Francese', 'Italian Dictionary', 'La mia prima enciclopedia', 'Vangeli e Atti degli apostoli', 'Le patenti A e B', 'Le mille e una notte - volume I', 'Triduo pasquale ambrosiano']
+    .forEach((x) => assert.ok(c.isAuthorless_(x), x));
+  ['Niente di nuovo sul fronte occidentale', 'Il gigante egoista', 'Cantare insieme', 'Canon EOS Digital Rebel XT'].forEach((x) => assert.ok(!c.isAuthorless_(x), x));
+  // New rows: only when the author is empty.
+  assert.equal(R.post({ action: 'addBook', token: T, title: 'Canti 2024', shelf: 'Libreria - scala' }).book.a, 'AA.VV.');
+  assert.equal(R.post({ action: 'addBook', token: T, title: 'Canto di Natale', author: 'Charles Dickens', shelf: 'Libreria - scala' }).book.a, 'Charles Dickens');
+  // Rows already there: the backfill and tidyAuthors.
+  const ss = c.SpreadsheetApp.openById();
+  const t = c._booksTable_(ss), ca = t.col('author');
+  const songs = R.post({ action: 'addBook', token: T, title: 'Songbook', shelf: 'Libreria - scala' }).book;
+  const dict = R.post({ action: 'addBook', token: T, title: 'Dizionario Spagnolo', shelf: 'Libreria - scala' }).book;
+  const novel = R.post({ action: 'addBook', token: T, title: 'Un romanzo qualunque', shelf: 'Libreria - scala' }).book;
+  [songs, dict, novel].forEach((b) => t.sheet.getRange(b.r, ca + 1).setValue(''));
+  assert.ok(c.tidyAuthors_(ss) >= 2);
+  const now = (b) => R.get({ action: 'books' }).books.find((x) => x.id === b.id).a;
+  assert.equal(now(songs), 'AA.VV.');
+  assert.equal(now(dict), 'AA.VV.');
+  assert.ok(!now(novel), 'a novel without author stays to be completed');
+  t.sheet.getRange(songs.r, ca + 1).setValue('');
+  c.PropertiesService.getScriptProperties().deleteProperty('BACKFILL_NEXT_PASS');
+  let guard = 0;
+  do c.backfillBooks(); while (R.props.BACKFILL_CURSOR !== '2' && guard++ < 100);
+  assert.equal(now(songs), 'AA.VV.', 'the backfill does it too');
+});
+
 t('Da leggere: on and off per person, and off once finished', () => {
   const R8 = makeRuntime();
   R8.prepare();

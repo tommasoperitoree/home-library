@@ -248,7 +248,7 @@ function lookupIsbn_(isbn) {
 
   if (result) {
     result.title = tidyTitle_(result.title); // api.gs: "Titolo. Sottotitolo"
-    result.author = tidyAuthor_(result.author) || null; // api.gs: "Nome Cognome, Nome Cognome"
+    result.author = tidyAuthor_(result.author) || (isAuthorless_(result.title) ? NO_AUTHOR : null); // api.gs: "Nome Cognome, Nome Cognome", or AA.VV.
     result.coverUrl = findCoverForBook_({ isbn, title: result.title, author: result.author }); // covers.gs
     // No Dewey number or useful heading: Google Books' categories, when it answers.
     if (!result.subjects) result.subjects = formatSubjects_(subjectsFor_({ words: [googleCategories_(isbn)] })) || null;

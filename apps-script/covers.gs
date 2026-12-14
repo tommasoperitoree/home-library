@@ -313,6 +313,11 @@ function backfillBooks() {
       const get = (k) => (C[k] >= 0 ? String(row[C[k]] || '').trim() : '');
       const book = { title: get('title'), author: get('author'), isbn: get('isbn'), subjects: get('subjects') };
       if (!book.title) continue;
+      // A songbook, dictionary, Bible… without author: AA.VV. (api.gs).
+      if (C.author >= 0 && !book.author && isAuthorless_(book.title) && String(t.sheet.getRange(i + 1, C.title + 1).getValue()).trim() === book.title) {
+        t.sheet.getRange(i + 1, C.author + 1).setValue(NO_AUTHOR);
+        book.author = NO_AUTHOR;
+      }
       const needCover = C.cover >= 0 && !get('cover');
       const checkCover = upgrade && C.cover >= 0 && !needCover;
       // Without an ISBN too: SBN by title and author, or the author's other books.
