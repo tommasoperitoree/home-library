@@ -258,6 +258,7 @@ test('shelf check: scan a shelf, then move a book found there and see what is mi
   await report.locator('[data-ckmove]').click();
   await toast(page, 'Spostato in');
   await report.locator('.hello', { hasText: '3 di' }).waitFor();
+  await page.waitForFunction(async () => (await import('/js/api.js')).pending() === 0);
   assert.equal(R.get({ action: 'books' }).books.find((x) => x.id === other.id).l, shelf, 'moved, in the sheet');
   assert.ok(await report.locator('[data-ckadd="9780306406157"]').count(), 'the unknown code can be added here');
 
@@ -272,4 +273,156 @@ test('shelf check: scan a shelf, then move a book found there and see what is mi
   assert.equal(await page.evaluate(() => localStorage.getItem('hl.check')), 'null');
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('a slow sheet does not hold the screen: changes show at once and reach it in the background, in order', { timeout: 120000 }, async () => {
+  const R = makeRuntime();
+  R.prepare();
+  const ctx = await phoneCtx();
+  const seen = [];
+  await ctx.route(/^https:\/\/script\.google(usercontent)?\.com\//, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const body = JSON.parse(req.postData() || '{}');
+    if (body.action && body.action !== 'books') { seen.push(body.action); await new Promise((r) => setTimeout(r, 2500)); } // Apps Script, on a bad day
+    const out = req.method() === 'POST'
+      ? R.ctx.doPost({ parameter: {}, postData: { contents: req.postData() || '{}' } })
+      : R.ctx.doGet({ parameter: Object.fromEntries(url.searchParams) });
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.s });
+  });
+  const all = R.get({ action: 'books' });
+  const b = all.books.find((x) => x.l && !x.h && !x.f && !(x.rb || []).includes('Tommi') && !all.loans.some((l) => l.bookId === x.id)
+    && all.books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1);
+  const { page, errors } = await phone(ctx);
+  const code = Buffer.from(JSON.stringify({ t: 'tok' })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  await page.goto(base + '/#connect=' + code);
+  await page.locator('#v-libreria .cell').first().waitFor();
+
+  // An edit: the form closes and the book shows it well before the sheet could answer.
+  await openBook(page, b.t);
+  await page.locator('#dInfo [data-act="edit"]').click();
+  await page.locator('#edF input[name="author"]').fill('Autrice Veloce');
+  const t0 = Date.now();
+  await page.locator('#edF .bt.fill').click();
+  await toast(page, 'Modifiche salvate');
+  await page.locator('#modal').waitFor({ state: 'hidden' });
+  assert.ok(Date.now() - t0 < 2000, `closed in ${Date.now() - t0} ms, not after the sheet's 2.5 s`);
+  await openBook(page, b.t);
+  assert.match(await page.locator('#dInfo .dau').innerText(), /Autrice Veloce/);
+  // Read, then lent, straight away: they queue behind the edit.
+  await page.locator('#dInfo [data-act="read"]').click();
+  await page.locator('#readF .fill').click();
+  await toast(page, 'Segnato come letto');
+  await page.locator('#dInfo [data-act="lend"]').click();
+  await page.fill('#lendWho', 'Sara');
+  await page.locator('#lendF .fill').click();
+  await toast(page, 'Prestato a Sara');
+  assert.ok(Date.now() - t0 < 6000, 'three changes in less time than the sheet takes for two');
+  assert.equal(await page.locator('.warn', { hasText: 'modific' }).count(), 0, 'no "saved on the phone" notice while online');
+
+  // A book added, then read at once: the second change waits for the first one's real BookID.
+  await page.evaluate(async () => {
+    const api = await import('/js/api.js');
+    const state = { books: [], loans: [], review: [], wish: [] };
+    const r = await api.write('addBook', { title: 'Aggiunto di corsa', author: 'Qualcuno', shelf: 'Libreria - scala' }, state, { background: true });
+    if (!r.book.id.startsWith('tmp:')) throw new Error('not shown at once: ' + JSON.stringify(r.book));
+    await api.write('setRead', { id: r.book.bookId, title: r.book.title, member: 'Tommi', read: true }, { ...state, books: [r.book] }, { background: true });
+  });
+  await page.waitForFunction(async () => { const api = await import('/js/api.js'); await api.flush(); return api.pending() === 0; }, null, { timeout: 60000 });
+  const now = R.get({ action: 'books' });
+  const done = now.books.find((x) => x.id === b.id);
+  assert.equal(done.a, 'Autrice Veloce');
+  assert.ok(done.rb.includes('Tommi'), 'read, in the sheet');
+  assert.ok(now.loans.some((l) => l.borrowedBy === 'Sara' && l.bookId === b.id), 'lent, in the sheet');
+  const typed = now.books.find((x) => x.t === 'Aggiunto di corsa');
+  assert.ok(typed && /^B\d+$/.test(typed.id) && (typed.rb || []).includes('Tommi'), 'added with a real BookID, and read');
+  assert.deepEqual(seen.filter((a) => a !== 'setCover').slice(0, 3), ['updateBook', 'setRead', 'lendBook'], 'in the order they were made (covers found meanwhile go on their own)');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('demo: a change redraws only the book it touches; the other covers stay as they are', { timeout: 60000 }, async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+  assert.equal(await page.locator('#libBody .sk').count(), 0, 'the loading placeholders are gone');
+  await page.evaluate(() => { window.__cells = [...document.querySelectorAll('#libBody .cell')]; });
+  const n = await page.evaluate(() => window.__cells.length);
+  // A book not read by Tommi: marking it read changes its frame in the grid.
+  const k = await page.evaluate(() => window.__cells.findIndex((c) => !c.className.includes('fr-')));
+  await page.locator('#libBody .cell').nth(k).click();
+  await page.locator('#dInfo [data-act="read"]').click();
+  await page.locator('#readF .fill').click();
+  await toast(page, 'Segnato come letto');
+  await closeBook(page);
+  const r = await page.evaluate((k) => {
+    const now = [...document.querySelectorAll('#libBody .cell')];
+    return { same: window.__cells.filter((c, i) => i !== k && now.includes(c)).length, touched: now.includes(window.__cells[k]), count: now.length };
+  }, k);
+  assert.equal(r.count, n);
+  assert.equal(r.same, n - 1, 'every other book kept its element (and its loaded cover)');
+  assert.equal(r.touched, false, 'the book read was redrawn, with its new frame');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('demo: Libreria toolbar — covers or list, filters in one row, Azzera, the purple dot on digital-only books', { timeout: 60000 }, async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+  const all = await page.locator('#libBody .cell').count();
+  // every digital-only book, and only those, has the dot
+  const dots = await page.evaluate(() => [...document.querySelectorAll('#libBody .cell')].filter((c) => c.querySelector('.dig')).map((c) => c.querySelector('.cs')?.className || ''));
+  assert.ok(dots.length > 0, 'the demo has digital-only books');
+  assert.ok(dots.every((k) => k.includes('digital')), 'the dot only on books whose status is digital');
+  await page.locator('#viewSeg [data-v="list"]').click();
+  await page.locator('#libBody .brow').first().waitFor();
+  assert.equal(await page.locator('#viewSeg [data-v="list"]').getAttribute('aria-checked'), 'true');
+  assert.equal(await page.locator('#libBody .brow .dig').count(), dots.length, 'the list shows the dot too');
+  await page.locator('#viewSeg [data-v="grid"]').click();
+  await page.locator('#libBody .cell').first().waitFor();
+  assert.equal(await page.locator('#clearF').isHidden(), true, 'no filter: nothing to clear');
+  await page.locator('#availPd').click();
+  await page.locator('#menu button', { hasText: 'Fuori posto' }).click();
+  const out = await page.locator('#libBody .cell').count();
+  assert.ok(out > 0 && out < all);
+  assert.match(await page.locator('#availPd').textContent(), /Fuori posto/);
+  await page.locator('#clearF').click();
+  assert.equal(await page.locator('#libBody .cell').count(), all, 'Azzera brings every book back');
+  assert.equal(await page.locator('#clearF').isHidden(), true);
+  await page.locator('#sortPd').click();
+  await page.locator('#menu button', { hasText: 'Autore' }).click();
+  assert.match(await page.locator('#sortPd').textContent(), /Autore/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('demo: every tab draws, at phone and desktop sizes, without errors; a tab drawn again is left as it is', { timeout: 60000 }, async () => {
+  for (const viewport of [{ width: 320, height: 640 }, { width: 1280, height: 800 }]) {
+    const ctx = await phoneCtx();
+    const { page, errors } = await phone(ctx);
+    await page.setViewportSize(viewport);
+    await page.goto(base + '/?demo');
+    await page.locator('#v-libreria .cell').first().waitFor();
+    const want = { io: 'I miei libri', libreria: 'Libreria', prestiti: 'Prestiti', famiglia: 'Famiglia' };
+    for (const [tab, title] of Object.entries(want)) {
+      await page.locator(`[data-tab="${tab}"]`).click();
+      await page.locator(`#v-${tab}.on h1`).waitFor();
+      assert.equal(await page.locator(`#v-${tab} h1`).textContent(), title);
+      assert.doesNotMatch(await page.locator(`#v-${tab}`).textContent(), /setHTML|undefined|NaN|\[object/, `${tab}: no code or broken values on screen`);
+    }
+    assert.match(await page.locator('#v-prestiti .sub').textContent(), /fuori casa/);
+    assert.ok(await page.locator('#v-famiglia [data-m]').count() >= 2);
+    // drawn again with nothing changed: the same elements stay
+    await page.evaluate(() => { window.__fam = document.querySelector('#v-famiglia .group'); });
+    await page.locator('[data-tab="io"]').click();
+    await page.locator('[data-tab="famiglia"]').click();
+    assert.equal(await page.evaluate(() => document.querySelector('#v-famiglia .group') === window.__fam), true);
+    await page.locator('#v-famiglia [data-m]').first().click();
+    await page.locator('#mBody .hello').waitFor();
+    assert.deepEqual(errors, [], `no errors at ${viewport.width}px`);
+    await ctx.close();
+  }
 });

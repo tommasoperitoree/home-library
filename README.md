@@ -20,6 +20,8 @@ The family's books, on the phone, like Apple Books: every book with its cover, w
 
 **Da comprare** is the family's wishlist: books we'd like to buy, each with who asked for it. Paste a link from Amazon (in the Amazon app: Share → Copy), type an ISBN, or search by title and author: title, author and cover are filled in, and the book opens on Amazon from its page. It shows in I miei libri (yours first), in Famiglia and on each person's page. When it arrives, "L'abbiamo comprato" puts it on a shelf and off the list; scanning its ISBN onto a shelf does the same.
 
+**Changes never wait for the sheet.** Editing a book, adding one, changing its cover, lending, marking it read: the app shows it at once and sends it to the sheet in the background, in order (the sheet's script takes a few seconds to answer). If the sheet then says something different, the app takes its word.
+
 **Offline**, changes aren't lost: marking a book read, lending it, adding one, reordering Da leggere, a scan… are shown at once and kept on the phone, with a note saying how many are waiting, and sent to the sheet in order as soon as the connection is back (or the next time the app opens). A book added offline gets its real BookID then, and the changes made to it after it follow. Each change carries an id, so one that reached the sheet just before the connection dropped is never done twice. If the sheet refuses one (the book was deleted meanwhile), the app says which.
 
 **Controlla uno scaffale** (⋯ → Scaffali): scan the books on a shelf one after another, and the app says which of its books it didn't see, which ones belong on another shelf (one tap moves them here) and which codes aren't in the library at all (one tap adds them). A check can stop and go on later.

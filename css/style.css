@@ -5,6 +5,7 @@
 
 :root {
   color-scheme: light dark;
+  --purple: #8e6bd8;
   --bg: #fff;
   --bg2: #f2f2f7;
   --cell: #fff;
@@ -38,6 +39,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
+    --purple: #a58bf0;
     --bg: #000;
     --bg2: #1c1c1e;
     --cell: #2c2c2e;
@@ -113,7 +115,6 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .ib svg.i { width: 23px; height: 23px; }
 .ib.me { width: 48px; height: 48px; flex: none; }
 .ib.me .av { box-shadow: 0 0 0 .5px var(--glass-edge), 0 4px 14px -4px var(--glass-sh); }
-.lt { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 
 /* ---------- page ---------- */
 .page { max-width: 1180px; margin: 0 auto; padding: 0 20px 40px; }
@@ -146,14 +147,26 @@ body.has-index .page { padding-right: 40px; }
 @media (prefers-color-scheme: dark) { .seg .thumb { background: #636366; } }
 .seg button { position: relative; border: 0; background: none; padding: 0 6px; font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 16px; }
 .seg button[aria-checked=true] { font-weight: 600; }
-.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 26px; }
-.tools .seg { flex: 1 1 300px; max-width: 420px; }
+/* Libreria: search with the covers/list switch beside it, then one row of
+   sort and filters that scrolls sideways on a phone instead of wrapping. */
+.libbar { display: flex; align-items: center; gap: 10px; max-width: 720px; }
+.libbar .sf { flex: 1; min-width: 0; }
+.vseg { display: flex; flex: none; height: 42px; padding: 3px; gap: 2px; border-radius: 21px; background: var(--fill); }
+.vseg button { width: 40px; border: 0; border-radius: 18px; background: none; color: var(--label2); display: grid; place-items: center; cursor: pointer; padding: 0; transition: background .2s, color .2s; }
+.vseg button svg.i { width: 20px; height: 20px; }
+.vseg button[aria-checked=true] { background: var(--cell); color: var(--label); box-shadow: 0 3px 8px rgba(0, 0, 0, .12), 0 0 0 .5px rgba(0, 0, 0, .04); }
+@media (prefers-color-scheme: dark) { .vseg button[aria-checked=true] { background: #636366; } }
+.filters { display: flex; align-items: center; gap: 8px; margin: 12px -20px 22px; padding: 2px 20px; overflow-x: auto; scrollbar-width: none; }
+.filters::-webkit-scrollbar { display: none; }
+.filters .pd { flex: none; }
+.fsep { flex: none; width: 1px; height: 22px; background: var(--sep, rgba(60, 60, 67, .2)); margin: 0 2px; }
+.sortpd { padding-left: 10px; gap: 6px; }
+.sortpd svg.i { width: 17px; height: 17px; }
+.pd.clr { background: none; color: var(--tint); padding: 0 8px; }
 .pd { height: 36px; display: inline-flex; align-items: center; gap: 5px; padding: 0 13px; border: 0; border-radius: 18px; background: var(--fill); font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap; max-width: 230px; }
 .pd span { overflow: hidden; text-overflow: ellipsis; }
 .pd.on { background: var(--tint); color: var(--on-tint); }
 svg.dn { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.ibs { width: 36px; height: 36px; border: 0; border-radius: 18px; background: var(--fill); display: grid; place-items: center; cursor: pointer; color: var(--label); }
-.ibs svg.i { width: 19px; height: 19px; }
 .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -20px 18px; padding: 2px 20px; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { height: 36px; display: inline-flex; align-items: center; gap: 7px; padding: 0 14px 0 8px; border: 0; border-radius: 18px; background: var(--fill); font-size: 15px; font-weight: 500; cursor: pointer; white-space: nowrap; flex: none; }
@@ -171,7 +184,7 @@ svg.dn { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-wid
 .cv::after, .fly::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(90deg, rgba(0, 0, 0, .18), rgba(255, 255, 255, .16) 1.8%, rgba(0, 0, 0, .06) 3.8%, transparent 8%), linear-gradient(180deg, rgba(255, 255, 255, .08), transparent 30%); box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .12); }
 .cv img, .fly img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .gc { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 13cqw 11cqw 10cqw 13cqw; color: var(--t); background: var(--c); }
-.gc b { font: 600 12.5cqw/1.08 var(--serif); text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.gc b { font: 600 calc(12.5cqw * var(--fit, 1))/1.08 var(--serif); text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .gc i { margin-top: auto; font: 500 7cqw/1.2 var(--sys); font-style: normal; opacity: .85; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .gc b::after { content: ""; display: block; width: 18cqw; height: .7cqw; margin-top: 6cqw; background: currentColor; opacity: .5; }
 .sk { aspect-ratio: 2/3; border-radius: 5px; background: var(--fill); animation: pulse 1.4s ease-in-out infinite; }
@@ -319,8 +332,10 @@ button.badge { cursor: pointer; }
 .status .dotc { width: 10px; height: 10px; border-radius: 50%; background: var(--green); flex: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 18%, transparent); }
 .status.loan .dotc { background: var(--orange); box-shadow: 0 0 0 4px color-mix(in srgb, var(--orange) 18%, transparent); }
 .status.late .dotc { background: var(--red); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 18%, transparent); }
-.status.digital .dotc { background: var(--purple, #8e6bd8); box-shadow: 0 0 0 4px color-mix(in srgb, var(--purple, #8e6bd8) 18%, transparent); }
-.cs.digital { color: var(--purple, #8e6bd8); }
+.status.digital .dotc { background: var(--purple); box-shadow: 0 0 0 4px color-mix(in srgb, var(--purple) 18%, transparent); }
+.cs.digital { color: var(--purple); }
+/* digital only: the same purple dot as on the book's page, on its cover */
+.cv .dig { position: absolute; z-index: 1; top: max(5px, 5%); right: max(5px, 6%); width: clamp(8px, 9cqw, 12px); aspect-ratio: 1; border-radius: 50%; background: var(--purple); box-shadow: 0 0 0 2px rgba(255, 255, 255, .92), 0 1px 4px rgba(0, 0, 0, .35); }
 /* lent to us: read here, not ours */
 .status.other .dotc { background: var(--label2); box-shadow: 0 0 0 4px color-mix(in srgb, var(--label2) 18%, transparent); }
 .cs.other { color: var(--label2); font-style: italic; }
@@ -465,7 +480,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .empty.locked a.bt { text-decoration: none; color: var(--label); background: var(--fill); }
 
 /* ---------- Io: reading now, the year, Letti ---------- */
-.pills { display: flex; margin: -6px 0 20px; max-width: 560px; border-radius: 16px; background: var(--bg2); overflow: hidden; }
+.pills { display: flex; margin: -6px 0 20px; max-width: 620px; border-radius: 16px; background: var(--bg2); overflow: hidden; }
 .ipill { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 10px 4px 9px; border: 0; background: none; color: var(--label); cursor: pointer; transition: background .15s; }
 .ipill + .ipill::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; border-left: .5px solid var(--sep); }
 .ipill:active { background: var(--fill); }
@@ -538,6 +553,7 @@ h3.yr small { font: 400 13px var(--sys); color: var(--label2); }
 @media (min-width: 900px) {
   .io-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 16px; align-items: stretch; margin: 0 0 30px; max-width: 1080px; }
   .io-top > * { margin: 0; min-width: 0; }
+  .pills { max-width: 1080px; } /* as wide as the cards under it */
   .io-top #s-now { display: flex; flex-direction: column; overflow: hidden; }
   .io-top #s-now > .now, .io-top .nows { flex: 1; margin: 0; max-width: none; }
   .io-top .nows .now { max-width: none; height: 100%; box-sizing: border-box; }

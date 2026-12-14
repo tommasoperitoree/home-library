@@ -233,7 +233,8 @@ function processToReviewBatch_(ss) {
 //   undefined        — unknown: the request itself failed (network error,
 //                      non-200, unparseable body) — NOT the same as "no
 //                      record", and must not be treated as a final answer.
-function lookupIsbn_(isbn) {
+// opts.cover === false: no cover search (the app looks for one from the browser at the same time).
+function lookupIsbn_(isbn, opts) {
   let erred = false;
 
   let result = lookupSbn_(isbn);
@@ -249,7 +250,7 @@ function lookupIsbn_(isbn) {
   if (result) {
     result.title = tidyTitle_(result.title); // api.gs: "Titolo. Sottotitolo"
     result.author = tidyAuthor_(result.author) || (isAuthorless_(result.title) ? NO_AUTHOR : null); // api.gs: "Nome Cognome, Nome Cognome", or AA.VV.
-    result.coverUrl = findCoverForBook_({ isbn, title: result.title, author: result.author }); // covers.gs
+    result.coverUrl = opts && opts.cover === false ? null : findCoverForBook_({ isbn, title: result.title, author: result.author }); // covers.gs
     // No Dewey number or useful heading: Google Books' categories, when it answers.
     if (!result.subjects) result.subjects = formatSubjects_(subjectsFor_({ words: [googleCategories_(isbn)] })) || null;
     // SBN usually gives the language; Open Library (jscmd=data) never does.

@@ -96,7 +96,8 @@ function doGet(e) {
     if (!checkToken(params.token)) return jsonResponse({ error: 'unauthorized' });
     const isbn = String(params.isbn || '').replace(/[^0-9Xx]/g, '');
     if (isbn.length !== 10 && isbn.length !== 13) return jsonResponse({ error: 'ISBN non valido' });
-    const info = lookupIsbn_(isbn); // enrich.gs
+    // nocover=1: the app searches covers itself, in parallel; skipping it here saves seconds.
+    const info = lookupIsbn_(isbn, { cover: params.nocover !== '1' }); // enrich.gs
     return jsonResponse({ ok: true, info: info || null, failed: info === undefined });
   }
 

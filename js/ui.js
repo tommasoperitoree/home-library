@@ -61,6 +61,7 @@ export const ICON = {
   close: svg('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'),
   search: svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/>'),
   sort: svg('<path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5"/>'),
+  list: svg('<path d="M9 6.5h11M9 12h11M9 17.5h11"/><g fill="currentColor" stroke="none"><circle cx="4.75" cy="6.5" r="1.25"/><circle cx="4.75" cy="12" r="1.25"/><circle cx="4.75" cy="17.5" r="1.25"/></g>'),
   grid: svg('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'),
   cam: svg('<path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.8l1.4-2h4.6l1.4 2h1.8A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.5"/>'),
   photo: svg('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 4 3.5 2.5-2 4.5 3.5"/>'),
@@ -139,7 +140,8 @@ export function popMenu(anchor, items) {
   const r = anchor.getBoundingClientRect();
   menu.hidden = false;
   const w = menu.offsetWidth;
-  const left = Math.min(Math.max(8, r.right - w), innerWidth - w - 8);
+  // under the button, from its left edge when it sits on the left of the screen
+  const left = Math.min(Math.max(8, r.left + r.width / 2 < innerWidth / 2 ? r.left : r.right - w), innerWidth - w - 8);
   const down = r.bottom + 6 + menu.offsetHeight < innerHeight - 8;
   Object.assign(menu.style, {
     left: left + 'px',

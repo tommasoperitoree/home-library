@@ -102,10 +102,6 @@ function fetchAllSafe_(requests) {
   }
 }
 
-function isCoverResponse_(resp) {
-  return looksLikeCover_(coverSize_(resp));
-}
-
 // Book-shaped and big enough. Google's two portrait placeholders are exactly
 // 128×170 ("image not available") and 128×184 (a grey blank book).
 function looksLikeCover_(size) {
