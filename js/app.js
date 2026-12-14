@@ -251,13 +251,15 @@ async function refresh(quiet) {
   }
 }
 
-// Every write goes through here: it updates the state from the script's
-// answer, re-renders and reports. Rejects (after telling the person) on failure.
+// Every write goes through here. It's shown at once, as the script will do
+// it (api.write's guess), and sent to the sheet in the background, in order:
+// the script takes seconds to answer, and nobody should wait for it. Its
+// answer comes back through api.onAnswer (below). Rejects, after telling the
+// person, only when the change can't be made at all (the guess refuses it).
 async function act(action, payload, okMsg) {
   if (!api.canWrite()) { openConnect(true); throw new Error('NO_TOKEN'); }
   try {
-    // Offline: kept on the device and shown at once; sent when the sheet answers.
-    const r = await api.write(action, payload, S);
+    const r = await api.write(action, payload, S, { background: true });
     if (r.queued) queuedNow();
     if (r.book) mergeBook(r.book, payload.__id);
     if (r.loan) { S.loans.push(r.loan); derive(); }
@@ -266,7 +268,7 @@ async function act(action, payload, okMsg) {
     api.saveCache(S);
     renderAll(); refreshDetail();
     const msg = okMsg ? (typeof okMsg === 'function' ? okMsg(r) : okMsg) : '';
-    if (r.queued) toast(`${msg ? msg + ' · ' : ''}salvato sul telefono, lo invio quando torna la connessione`, 3600);
+    if (r.queued && S.offline) toast(`${msg ? msg + ' · ' : ''}salvato sul telefono, lo invio quando torna la connessione`, 3600);
     else if (msg) toast(msg);
     tick(true);
     return r;
@@ -279,14 +281,69 @@ async function act(action, payload, okMsg) {
   }
 }
 
-/* ---------- changes made offline (api.write, api.flush) ---------- */
+/* ---------- changes on their way to the sheet (api.write, api.flush) ---------- */
 let syncTimer = 0;
-// A change just went into the queue: show the count, and try again soon.
+// A change just went into the queue: send it now, behind the others. If the
+// sheet doesn't answer, it waits on the phone (the notice says so) and the
+// app tries again in a while.
 function queuedNow() {
-  S.offline = true;
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => refresh(true), navigator.onLine === false ? 30000 : 4000);
+  if (navigator.onLine === false) { S.offline = true; renderAll(); syncTimer = setTimeout(() => refresh(true), 30000); return; }
+  syncInBackground();
 }
+const bookSig = (b) => JSON.stringify([b.title, b.author, b.shelves, b.copies, b.heldBy, b.cover, b.subjects, b.readBy, b.readOn, b.reading, b.toRead, b.formats, b.borrowedFrom, b.series, b.seriesNo, b.year, b.publisher, b.isbn, b.notes, b.lang]);
+let syncing = null;
+function syncInBackground() {
+  if (syncing) return syncing;
+  syncing = (async () => {
+    try {
+      const r = await api.flush();
+      if (r.failed.length) {
+        const f = r.failed[0];
+        toast(`${plural(r.failed.length, 'modifica non è andata', 'modifiche non sono andate')}: ${f.title ? '«' + f.title + '» · ' : ''}${humanError(f.error)}`, 6000);
+        refresh(true); // the sheet's state, instead of the guess it refused
+      }
+      if (r.left) { // no answer: keep them, say so, try again later
+        if (!S.offline) { S.offline = true; renderAll(); }
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(() => refresh(true), 30000);
+      } else if (S.offline) refresh(true); // back: what the others changed meanwhile too
+    } catch (e) {
+      if (e.message === 'UNAUTHORIZED') { toast('Il collegamento di questo dispositivo non è più valido', 4200); openConnect(true); }
+    } finally {
+      syncing = null;
+      if (api.pending() && !S.offline) syncInBackground(); // queued while this one was sending
+    }
+  })();
+  return syncing;
+}
+// The sheet did a change the app has already shown. What it made gets its real
+// id; the sheet's version of the book replaces the guess, unless another change
+// to it is still on its way (the guess already has that one too).
+api.onAnswer((item, r) => {
+  let redraw = false;
+  if (item.tmp) {
+    const b = S.byId.get(item.tmp);
+    if (b && r.book) {
+      if (api.waitingFor(r.book)) { b.id = r.book.id; b.bookId = r.book.bookId; b.row = r.book.row; }
+      else mergeBook(r.book, item.tmp);
+      if (D.open?.id === item.tmp) D.open = { id: r.book.id, b: S.byId.get(r.book.id) || b };
+      redraw = true;
+    }
+    const l = S.loans.find((x) => x.id === item.tmp);
+    if (l && r.loan) { Object.assign(l, r.loan); redraw = true; }
+    const w = S.wish.find((x) => x.id === item.tmp);
+    if (w && r.wish) { Object.assign(w, r.wish); redraw = true; }
+    derive();
+  } else if (r.book && !api.waitingFor(r.book)) {
+    const now = S.books.find((x) => (r.book.bookId && x.bookId === r.book.bookId) || (x.row === r.book.row && x.title === r.book.title));
+    // The same as the guess (almost always): nothing to redraw.
+    if (!now || bookSig(now) !== bookSig(r.book)) { mergeBook(r.book, now?.id); redraw = true; }
+  }
+  if (r.wish && !item.tmp && !api.waitingFor({ title: r.wish.title })) { mergeWish(r.wish); redraw = true; }
+  api.saveCache(S);
+  if (redraw) { renderAll(); refreshDetail(); }
+});
 // Before reading the sheet, send what's waiting: otherwise the fresh copy
 // would hide changes it doesn't have yet. false while some are still waiting.
 async function sendQueued(quiet) {
@@ -296,7 +353,7 @@ async function sendQueued(quiet) {
     const f = r.failed[0];
     toast(`${plural(r.failed.length, 'modifica fatta offline non è andata', 'modifiche fatte offline non sono andate')}: ${f.title ? '«' + f.title + '» · ' : ''}${humanError(f.error)}`, 6000);
   } else if (r.sent && !r.left && !quiet) toast(`${plural(r.sent, 'modifica inviata', 'modifiche inviate')} al foglio`);
-  else if (r.sent && !r.left) toast(`Tornata la connessione: ${plural(r.sent, 'modifica inviata', 'modifiche inviate')}`);
+  else if (r.sent && !r.left && S.offline) toast(`Tornata la connessione: ${plural(r.sent, 'modifica inviata', 'modifiche inviate')}`);
   if (r.left) { clearTimeout(syncTimer); syncTimer = setTimeout(() => refresh(true), 30000); }
   return !r.left;
 }
@@ -384,7 +441,7 @@ function stripHTML(id, title, items, cap) {
 }
 const notice = () => (api.demo
   ? '<p class="warn">Modalità prova: stai guardando una copia della libreria e le modifiche non vengono salvate.</p>'
-  : api.pending() ? `<p class="warn">${S.offline ? 'Sei offline o il foglio non risponde. ' : ''}${plural(api.pending(), 'modifica salvata', 'modifiche salvate')} sul telefono: ${api.pending() === 1 ? 'la invio' : 'le invio'} al foglio appena torna la connessione.</p>`
+  : api.pending() && S.offline ? `<p class="warn">${S.offline ? 'Sei offline o il foglio non risponde. ' : ''}${plural(api.pending(), 'modifica salvata', 'modifiche salvate')} sul telefono: ${api.pending() === 1 ? 'la invio' : 'le invio'} al foglio appena torna la connessione.</p>`
   : S.offline ? '<p class="warn">Sei offline o il foglio non risponde: vedi l\'ultima copia salvata.</p>' : '');
 
 /* =====================================================================

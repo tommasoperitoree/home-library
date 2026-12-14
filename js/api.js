@@ -195,7 +195,8 @@ export async function load() {
 export async function lookup(isbn) {
   if (demo) return demoServer.lookup(isbn);
   if (!cfg.t) return null;
-  const j = await fetchJSON(`${apiUrl()}?action=lookup&isbn=${encodeURIComponent(isbn)}&token=${encodeURIComponent(cfg.t)}`, { cache: 'no-store' }, 30000);
+  // nocover: findIsbn looks for the cover from the browser at the same time.
+  const j = await fetchJSON(`${apiUrl()}?action=lookup&isbn=${encodeURIComponent(isbn)}&nocover=1&token=${encodeURIComponent(cfg.t)}`, { cache: 'no-store' }, 30000);
   return j.info || null;
 }
 
@@ -244,13 +245,18 @@ export const pending = () => outbox.length;
 
 /** A write that, without a connection, is queued and guessed on `state`
  *  (the app's S). Resolves like call(), plus `queued: true` when it waited.
- *  `simulate: false`: queue it without a guess (a scan needs the catalogues). */
-export async function write(action, fields, state, { simulate = true } = {}) {
+ *  `simulate: false`: queue it without a guess (a scan needs the catalogues).
+ *  `background: true`: don't wait for the sheet at all: the guess comes back
+ *  at once and the change is sent behind the ones already waiting (see
+ *  onAnswer). The script takes seconds to answer; the app doesn't wait. */
+export async function write(action, fields, state, { simulate = true, background = false } = {}) {
   const rid = newRid();
-  // Changes still waiting go first, so the order is kept; if they can't, this one waits behind them.
-  if (outbox.length && !demo && navigator.onLine !== false) await flush().catch(() => {});
-  if (!outbox.length || demo) {
-    try { return await call(action, fields, rid); } catch (e) { if (!e.offline) throw e; }
+  if (!background || demo || !simulate) {
+    // Changes still waiting go first, so the order is kept; if they can't, this one waits behind them.
+    if (outbox.length && !demo && navigator.onLine !== false) await flush().catch(() => {});
+    if (!outbox.length || demo) {
+      try { return await call(action, fields, rid); } catch (e) { if (!e.offline) throw e; }
+    }
   }
   const payload = Object.fromEntries(Object.entries(fields).filter(([k, v]) => !k.startsWith('__') && v !== undefined));
   let r = { ok: true };
@@ -268,6 +274,13 @@ export async function write(action, fields, state, { simulate = true } = {}) {
   saveOutbox();
   return { ...converted(r), queued: true };
 }
+
+// Told about each queued change the sheet has done, with its answer:
+// fn(item, answer). The app swaps temporary ids and takes the sheet's word.
+let answered = null;
+export const onAnswer = (fn) => { answered = fn; };
+/** True while a change to this book (by BookID or title) is still waiting. */
+export const waitingFor = (b) => !!b && outbox.some((x) => (b.bookId && x.payload.id === b.bookId) || (b.title && x.payload.title === b.title));
 
 /** Sends the queued changes, oldest first. Stops at the first one that gets no
  *  answer (still offline); one the script refuses is dropped and reported.
@@ -296,6 +309,7 @@ export function flush() {
         const real = r.book?.id || r.wish?.id || r.loanId || '';
         if (item.tmp && real) outbox = JSON.parse(JSON.stringify(outbox).split(JSON.stringify(item.tmp)).join(JSON.stringify(real)));
         saveOutbox();
+        try { answered?.(item, r); } catch (e) { console.error(e); }
       }
     } finally {
       flushing = null;
