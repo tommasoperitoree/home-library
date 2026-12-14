@@ -4,7 +4,7 @@
 // EnrichISBNBooks_v2.gs and Code_v2.gs: delete those from the project.
 
 // One-time jobs, no longer in the menu (run them from the Apps Script editor if needed):
-// prepareSheet, tidyTitles (sheet.gs), upgradeCovers (covers.gs), cleanSubjects (subjects.gs).
+// prepareSheet, tidyTitles, tidyAuthors (sheet.gs), upgradeCovers (covers.gs), cleanSubjects (subjects.gs).
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('📚 Libreria')
@@ -254,6 +254,8 @@ function prepareSheet_(ss) {
   // 7. Subjects: only names from the list (subjects.gs).
   const subj = cleanSubjects_(ss);
   if (subj.replaced || subj.cleared) done.push(`Subjects: ${subj.replaced} sostituiti con argomenti della lista, ${subj.cleared} svuotati`);
+  const authors = tidyAuthors_(ss);
+  if (authors) done.push(`Author: ${authors} autori riscritti come "Nome Cognome"`);
 
   // 8. Summary tabs.
   const wish = ss.getSheetByName('Wishlist');
@@ -456,6 +458,92 @@ function tidyTitles_(ss) {
   t.sheet.getRange(2, c + 1, col.length, 1).setValues(col);
   const renamed = {};
   todo.forEach((x) => { if (!(x.from in renamed)) { renamed[x.from] = true; _renameInLoans_(ss, x.from, x.to); } });
+  return todo.length;
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// AUTHORS: "Nome Cognome, Nome Cognome"
+// ─────────────────────────────────────────────────────────────────────────
+
+/** Run from the editor: tidies every author in Books and Wishlist (see tidyAuthor_, api.gs). */
+function tidyAuthors() {
+  let ui = null;
+  try { ui = SpreadsheetApp.getUi(); } catch (e) { /* from the editor */ }
+  const ss = openLibrary_();
+  const todo = authorsToTidy_(ss);
+  if (!todo.length) { Logger.log('Autori già a posto'); if (ui) ui.alert('Sistema gli autori', 'Tutti gli autori sono già a posto.', ui.ButtonSet.OK); return; }
+  const seen = {};
+  const sample = todo.filter((x) => !seen[x.from] && (seen[x.from] = true)).map((x) => `• ${x.from}\n   → ${x.to}`);
+  Logger.log(`${todo.length} autori da riscrivere:\n${sample.join('\n')}`);
+  if (ui && ui.alert('Sistema gli autori', `${todo.length} autori da riscrivere, per esempio:\n\n${sample.slice(0, 8).join('\n')}\n\nContinuare?`, ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
+  const n = withLock_(() => tidyAuthors_(ss), 30000);
+  Logger.log(`${n} autori riscritti`);
+  if (ui) ui.alert('Fatto', `${n} autori riscritti.`, ui.ButtonSet.OK);
+}
+
+// The tables whose Author column is tidied.
+function _authorTables_(ss) {
+  return [_booksTable_(ss), ss.getSheetByName('Wishlist') ? _wishTable_(ss) : null] // api.gs, wishlist.gs
+    .filter((t) => t && t.col('author') >= 0);
+}
+
+// [{ t (table), i (row index), from, to }]: every author tidyAuthor_ would
+// change, and every person written two ways ("J.K. Rowling", "J. K.
+// Rowling", "Perez" and "Pérez", "Tui T. Sutherland" and "T. T.
+// Sutherland") gets the spelling most of their books use. Initials and a
+// full name are one person only when no other full name has those initials.
+function authorsToTidy_(ss) {
+  const tables = _authorTables_(ss);
+  const key = (name) => _foldKey_(name).replace(/ /g, '');
+  const count = {}; // key → { spelling → books }
+  const rows = [];
+  tables.forEach((t) => {
+    const c = t.col('author');
+    for (let i = 1; i < t.values.length; i++) {
+      const from = String(t.values[i][c] || '').trim();
+      if (!from) continue;
+      const names = tidyAuthor_(from).split(', ').filter(Boolean);
+      names.forEach((n) => { const k = key(n); (count[k] = count[k] || {})[n] = (count[k][n] || 0) + 1; });
+      rows.push({ t, i, from, names });
+    }
+  });
+  // Initials and surname: "T. T. Sutherland" and "Tui T. Sutherland" → "TT|sutherland".
+  const initials = (n) => {
+    const w = n.split(' ');
+    if (w.length < 2) return null;
+    const given = w.slice(0, -1);
+    return { k: given.map((g) => g[0].toUpperCase()).join('') + '|' + key(w[w.length - 1]), short: given.every((g) => /^\p{Lu}\.$/u.test(g)) };
+  };
+  const same = {}; // initials key → [name key…]
+  for (const k in count) {
+    const x = initials(Object.keys(count[k])[0]);
+    if (x) (same[x.k] = same[x.k] || []).push({ k, short: x.short });
+  }
+  const person = {}; // name key → the key whose spellings it shares
+  for (const ik in same) {
+    const g = same[ik];
+    if (g.length < 2 || !g.some((x) => x.short) || g.filter((x) => !x.short).length > 1) continue;
+    g.forEach((x) => { person[x.k] = g[0].k; });
+  }
+  const spellings = {}; // person → { spelling → books }
+  for (const k in count) {
+    const p = person[k] || k;
+    for (const n in count[k]) (spellings[p] = spellings[p] || {})[n] = ((spellings[p] || {})[n] || 0) + count[k][n];
+  }
+  const best = {};
+  for (const k in count) { const s = spellings[person[k] || k]; best[k] = Object.keys(s).sort((a, b) => s[b] - s[a])[0]; }
+  return rows.map((x) => ({ t: x.t, i: x.i, from: x.from, to: x.names.map((n) => best[key(n)] || n).join(', ') }))
+    .filter((x) => x.to !== x.from);
+}
+
+// Writes them. Caller holds the lock.
+function tidyAuthors_(ss) {
+  const todo = authorsToTidy_(ss);
+  todo.forEach((x) => {
+    const c = x.t.col('author');
+    x.t.sheet.getRange(x.i + 1, c + 1).setValue(x.to);
+    x.t.values[x.i][c] = x.to;
+  });
   return todo.length;
 }
 

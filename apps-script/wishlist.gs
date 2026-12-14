@@ -133,7 +133,7 @@ function saveWish_(ss, p) {
   const link = _cleanLink_(p.link);
   const fields = {
     title,
-    author: String(p.author || '').trim(),
+    author: tidyAuthor_(p.author), // api.gs
     isbn: isbn ? isbnKey_(isbn) : '',
     coverurl: String(p.cover || '').trim(),
     link,
@@ -313,7 +313,7 @@ function titleFromShared_(raw) {
   const one = author.match(/^([^,]+),\s*([^,]+)$/); // "Eco, Umberto" → "Umberto Eco"
   if (one) author = one[2].trim() + ' ' + one[1].trim();
   if (title.length < 2) return null;
-  return { title: tidyTitle_(title), author: author.replace(/\s+/g, ' ').trim() };
+  return { title: tidyTitle_(title), author: tidyAuthor_(author) };
 }
 
 // GET ?action=amazon&url=…: what a pasted Amazon link points at.

@@ -547,6 +547,56 @@ t('titles: "Titolo : sottotitolo" becomes "Titolo. Sottotitolo", everywhere a ti
   assert.equal(R8.ctx.titlesToTidy_(ss).length, 0);
 });
 
+t('authors: "Nome Cognome", without the catalogue\'s dates, one spelling per person', () => {
+  const R8 = makeRuntime();
+  R8.prepare();
+  const tidy = R8.ctx.tidyAuthor_;
+  assert.equal(R8.ctx.formatAuthorName_('Eco, Umberto <1932-2016>'), 'Umberto Eco');
+  assert.equal(R8.ctx.formatAuthorName_('Rossi, Laura <traduttrice>; Bianchi, Cristina <1964- >'), 'Laura Rossi, Cristina Bianchi');
+  assert.equal(tidy('Maurice <1864-1941> Leblanc'), 'Maurice Leblanc', 'already turned round by an older version');
+  assert.equal(tidy('Cristiana <1970 - > Valentini'), 'Cristiana Valentini');
+  assert.equal(tidy('J.K. Rowling, John Tiffany'), 'J. K. Rowling, John Tiffany');
+  assert.equal(tidy('J.R.R.Tolkien'), 'J. R. R. Tolkien');
+  assert.equal(tidy('AA.VV.'), 'AA.VV.');
+  assert.equal(tidy('Max Bolliger; Gianni De Conno'), 'Max Bolliger, Gianni De Conno');
+  assert.equal(tidy('Mario Rossi, Mario Rossi'), 'Mario Rossi');
+  assert.equal(tidy('Luciana Giussani Angela Giussani'), 'Luciana Giussani, Angela Giussani');
+  assert.equal(tidy('Zelia e Luigi Martìn'), 'Zelia e Luigi Martìn');
+  // Popes: "Papa", the Italian name, Roman numerals.
+  assert.equal(tidy('Benedictus 16. papa'), 'Papa Benedetto XVI');
+  assert.equal(tidy('Papa Benedictus XVI'), 'Papa Benedetto XVI');
+  assert.equal(tidy('Ioannes Paulus 2. papa'), 'Papa Giovanni Paolo II');
+  assert.equal(tidy('Austen Ivereigh, papa Francesco'), 'Austen Ivereigh, Papa Francesco');
+  assert.equal(tidy('Mary Pope Osborne'), 'Mary Pope Osborne');
+  assert.equal(R8.ctx.formatAuthorName_('Benedictus <papa ; 16.>'), 'Papa Benedetto XVI');
+  // From SBN, through the scanner.
+  const R2 = makeRuntime({ fetch: (url) => (url.includes('search.json') ? { code: 200, body: { briefRecords: [{ titolo: 'Arsenio Lupin', autorePrincipale: 'Leblanc, Maurice <1864-1941>', pubblicazione: 'Milano : Mondadori, 1990' }] } } : { code: 404 }) });
+  assert.equal(R2.post({ action: 'scanIsbn', token: T, isbn: '9788804000000', library: 'Libreria - scala' }).book.a, 'Maurice Leblanc');
+  // New rows and edits.
+  let r = R8.post({ action: 'addBook', token: T, title: 'Nuovo', author: 'Mario <1950-> Rossi', shelf: 'Libreria - scala' });
+  assert.equal(r.book.a, 'Mario Rossi');
+  r = R8.post({ action: 'updateBook', token: T, id: r.book.id, patch: { author: 'C.S. Lewis' } });
+  assert.equal(r.book.a, 'C. S. Lewis');
+  // The one-time job: tidied, and a person written two ways takes the spelling most books use.
+  const ss = R8.ctx.SpreadsheetApp.openById();
+  const add = (author) => R8.post({ action: 'addBook', token: T, title: 'Un libro ' + author, shelf: 'Libreria - scala' }).book;
+  const rows = ['J. K. Rowling', 'J. K. Rowling', 'Cristina Pérez', 'Cristina Pérez'].map(add)
+    .concat([add('J.K. Rowling, Jack Thorne'), add('Cristina Perez')]);
+  const t = R8.ctx._booksTable_(ss), c = t.col('author');
+  const raw = ['J. K. Rowling', 'J. K. Rowling', 'Cristina Pérez', 'Cristina Pérez', 'J.K. Rowling; Jack Thorne', 'Cristina Perez', 'Lia <1931- > Levi',
+    'T. T. Sutherland', 'T. T. Sutherland', 'Tui T. Sutherland', 'J. Smith', 'John Smith', 'Jane Smith'];
+  while (rows.length < raw.length) rows.push(add('x' + rows.length));
+  rows.forEach((b, k) => t.sheet.getRange(b.r, c + 1).setValue(raw[k])); // as typed by hand
+  assert.ok(R8.ctx.tidyAuthors_(ss) >= 3);
+  const by = (b) => R8.get({ action: 'books' }).books.find((x) => x.id === b.id).a;
+  assert.equal(by(rows[4]), 'J. K. Rowling, Jack Thorne');
+  assert.equal(by(rows[5]), 'Cristina Pérez');
+  assert.equal(by(rows[6]), 'Lia Levi');
+  assert.equal(by(rows[9]), 'T. T. Sutherland', 'initials and the full name: one person');
+  assert.deepEqual([10, 11, 12].map((k) => by(rows[k])), ['J. Smith', 'John Smith', 'Jane Smith'], 'J. could be either: left alone');
+  assert.equal(R8.ctx.authorsToTidy_(ss).length, 0, 'nothing left the second time');
+});
+
 t('Da leggere: on and off per person, and off once finished', () => {
   const R8 = makeRuntime();
   R8.prepare();

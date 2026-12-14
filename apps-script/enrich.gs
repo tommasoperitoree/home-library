@@ -248,6 +248,7 @@ function lookupIsbn_(isbn) {
 
   if (result) {
     result.title = tidyTitle_(result.title); // api.gs: "Titolo. Sottotitolo"
+    result.author = tidyAuthor_(result.author) || null; // api.gs: "Nome Cognome, Nome Cognome"
     result.coverUrl = findCoverForBook_({ isbn, title: result.title, author: result.author }); // covers.gs
     // No Dewey number or useful heading: Google Books' categories, when it answers.
     if (!result.subjects) result.subjects = formatSubjects_(subjectsFor_({ words: [googleCategories_(isbn)] })) || null;
@@ -353,11 +354,14 @@ function lookupOpenLibrary_(isbn) {
   };
 }
 
+// SBN's "Eco, Umberto <1932-2016>; Rossi, Mario" → "Umberto Eco, Mario Rossi".
+// The dates (or a role, "<traduttrice>") go before the name is turned round,
+// or they'd land between first name and surname.
 function formatAuthorName_(raw) {
   if (!raw) return raw;
   const formatted = [];
-  for (let part of String(raw).split(';')) {
-    part = part.trim();
+  for (let part of dropAuthorBrackets_(raw).split(';')) { // api.gs
+    part = part.replace(/\s+/g, ' ').trim();
     if (!part) continue;
     const commaIdx = part.indexOf(',');
     if (commaIdx !== -1) {
@@ -368,7 +372,7 @@ function formatAuthorName_(raw) {
       formatted.push(part);
     }
   }
-  return formatted.length ? formatted.join('; ') : null;
+  return formatted.length ? tidyAuthor_(formatted.join(', ')) : null; // api.gs
 }
 
 function parsePubblicazione_(value) {
