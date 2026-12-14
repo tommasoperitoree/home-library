@@ -483,7 +483,7 @@ function renderAll() {
   // Your face lives in the top bar, next to ⋯ +, on every tab and when scrolled.
   const me = $('#barMe');
   me.hidden = !S.me;
-  if (S.me) { me.innerHTML = face(S.me, 40); me.setAttribute('aria-label', `Sei ${S.me}: cambia persona`); me.onclick = () => openChooser(); }
+  if (S.me) { setHTML(me, face(S.me, 40)); me.setAttribute('aria-label', `Sei ${S.me}: cambia persona`); me.onclick = () => openChooser(); }
   const big = $('.view.on .large');
   largeObs?.disconnect();
   if (big) {
@@ -520,6 +520,44 @@ function libList() {
     shelf: (a, b) => a._t.localeCompare(b._t), // grouped by shelf in renderLib
   }[S.sort] || ((a, b) => a._t.localeCompare(b._t));
   return l.slice().sort(by);
+}
+// Redraws a list of books in `box` keeping the element, and so the loaded
+// cover, of every book that looks the same as before: only the books that
+// changed are rebuilt, and the rest are moved into the new order. Replacing
+// the whole list made every cover load and appear again after each change.
+// Clicks are handled on the document, so a kept element needs nothing else.
+// Writes HTML (or text) only when it's different from last time: rewriting
+// even the same content above the grid makes the browser lay out all its
+// covers again (a tenth of a second and more on a phone).
+const setHTML = (el, html) => { if (el && el.__h !== html) { el.innerHTML = html; el.__h = html; } };
+const setText = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
+function patchBooks(box, wrapClass, books, htmlOf) {
+  let wrap = box.firstElementChild;
+  if (box.children.length !== 1 || !wrap || wrap.className !== wrapClass) {
+    const htmls = books.map(htmlOf);
+    box.innerHTML = `<div class="${wrapClass}">${htmls.join('')}</div>`;
+    [...box.firstElementChild.children].forEach((el, i) => { el.__h = htmls[i]; });
+    return;
+  }
+  const old = new Map([...wrap.children].map((el) => [el.dataset.id, el]));
+  const tpl = document.createElement('template');
+  let prev = null;
+  for (const b of books) {
+    const html = htmlOf(b);
+    let el = old.get(b.id);
+    old.delete(b.id);
+    if (!el || el.__h !== html) {
+      tpl.innerHTML = html;
+      const made = tpl.content.firstElementChild;
+      made.__h = html;
+      if (el) el.replaceWith(made); // in its place: the books after it don't move
+      el = made;
+    }
+    const at = prev ? prev.nextSibling : wrap.firstChild;
+    if (at !== el) wrap.insertBefore(el, at);
+    prev = el;
+  }
+  old.forEach((el) => el.remove()); // books no longer in the list
 }
 const letterOf = (b) => { const c = ((S.sort === 'author' ? b._a : b._t)[0] || '').toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
 
@@ -566,14 +604,15 @@ function renderLib() {
   const list = S.loaded ? libList() : [];
   const n = ours().length;
   const digi = S.books.filter(digitalOnly).length;
-  $('#libSub').textContent = !S.loaded ? 'Apro la libreria…' : `${plural(n, 'libro', 'libri')}${digi ? ` · ${digi} ${digi === 1 ? 'digitale' : 'digitali'}` : ''}${list.length !== n ? ` · ${list.length} mostrati` : ''}`;
-  const pd = (el, on, text) => { el.className = 'pd' + (on ? ' on' : ''); el.innerHTML = `<span>${esc(text)}</span>${ICON.down}`; };
+  setText($('#libSub'), !S.loaded ? 'Apro la libreria…' : `${plural(n, 'libro', 'libri')}${digi ? ` · ${digi} ${digi === 1 ? 'digitale' : 'digitali'}` : ''}${list.length !== n ? ` · ${list.length} mostrati` : ''}`);
+  const pd = (el, on, text) => { el.classList.toggle('on', !!on); setHTML(el, `<span>${esc(text)}</span>${ICON.down}`); };
   pd($('#shelfPd'), S.shelfF, S.shelfF ? shelfName(S.shelfF) : 'Scaffale');
   pd($('#langPd'), S.langF, S.langF ? langLabel(S.langF) : 'Lingua');
   pd($('#subjPd'), S.subjF, S.subjF ? (S.subjF === '—' ? 'Da classificare' : S.subjF) : 'Argomento');
-  $('#langPd').hidden = new Set(S.books.map((b) => b.lang)).size < 2 && !S.langF;
-  $('#libNotice').innerHTML = notice() + reviewTip();
-  $('#revTip')?.addEventListener('click', openReviewList);
+  const oneLang = new Set(S.books.map((b) => b.lang)).size < 2 && !S.langF;
+  if ($('#langPd').hidden !== oneLang) $('#langPd').hidden = oneLang;
+  setHTML($('#libNotice'), notice() + reviewTip());
+  if ($('#revTip')) $('#revTip').onclick = openReviewList;
   const body = $('#libBody'), idx = $('#index');
   const noIndex = () => { idx.hidden = true; document.body.classList.remove('has-index'); };
   if (!S.loaded) { body.innerHTML = `<div class="grid">${'<div class="sk"></div>'.repeat(12)}</div>`; return noIndex(); }
@@ -587,12 +626,14 @@ function renderLib() {
     body.innerHTML = groups.map(([s, bs]) => `<h2 class="sect">${esc(placeTitle(s))}<small>${plural(bs.length, 'libro', 'libri')}</small></h2>${block(bs)}`).join('');
     return noIndex();
   }
-  body.innerHTML = block(list);
+  if (S.view === 'list') patchBooks(body, 'group', list, (b) => rowHTML(b, undefined, { framed: true }));
+  else patchBooks(body, 'grid', list, (b) => cellHTML(b, undefined, false, true));
   S.firsts = new Map();
   if (S.sort !== 'recent') for (const b of list) { const L = letterOf(b); if (!S.firsts.has(L)) S.firsts.set(L, b.id); }
-  idx.innerHTML = [...S.firsts.keys()].map((L) => `<span data-l="${L}">${L}</span>`).join('');
+  setHTML(idx, [...S.firsts.keys()].map((L) => `<span data-l="${L}">${L}</span>`).join(''));
   // a search that lands after a switch to another tab doesn't bring the index there
-  idx.hidden = S.firsts.size < 5 || S.tab !== 'libreria';
+  const noIdx = S.firsts.size < 5 || S.tab !== 'libreria';
+  if (idx.hidden !== noIdx) idx.hidden = noIdx;
   document.body.classList.toggle('has-index', !idx.hidden);
 }
 

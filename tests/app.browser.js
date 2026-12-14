@@ -340,3 +340,28 @@ test('a slow sheet does not hold the screen: changes show at once and reach it i
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('demo: a change redraws only the book it touches; the other covers stay as they are', { timeout: 60000 }, async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+  await page.evaluate(() => { window.__cells = [...document.querySelectorAll('#libBody .cell')]; });
+  const n = await page.evaluate(() => window.__cells.length);
+  // A book not read by Tommi: marking it read changes its frame in the grid.
+  const k = await page.evaluate(() => window.__cells.findIndex((c) => !c.className.includes('fr-')));
+  await page.locator('#libBody .cell').nth(k).click();
+  await page.locator('#dInfo [data-act="read"]').click();
+  await page.locator('#readF .fill').click();
+  await toast(page, 'Segnato come letto');
+  await closeBook(page);
+  const r = await page.evaluate((k) => {
+    const now = [...document.querySelectorAll('#libBody .cell')];
+    return { same: window.__cells.filter((c, i) => i !== k && now.includes(c)).length, touched: now.includes(window.__cells[k]), count: now.length };
+  }, k);
+  assert.equal(r.count, n);
+  assert.equal(r.same, n - 1, 'every other book kept its element (and its loaded cover)');
+  assert.equal(r.touched, false, 'the book read was redrawn, with its new frame');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

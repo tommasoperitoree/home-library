@@ -6,14 +6,16 @@
 // next time). The sheet and the catalogues are fetched directly; the app
 // keeps its own copy of the data in localStorage.
 //
-// Covers from Open Library (redirected to archive.org: about 2 s each, and
-// only cached for 3 hours by the browser) are kept here once loaded, so they
-// show at once from then on. Both hosts allow CORS, so the responses are
-// ordinary ones, not opaque: they take their real size in storage. The other
-// cover hosts don't, and stay with the browser's own cache.
-const CACHE = 'libreria-v28';
+// Covers are kept here once loaded, so they show at once from then on, even
+// after the browser has cleared its own cache (a home-screen app on iPhone
+// does that often): Open Library (redirected to archive.org: about 2 s each,
+// and only cached for 3 hours by the browser), Apple Books and Amazon. These
+// hosts allow CORS, so the responses are ordinary ones, not opaque: they take
+// their real size in storage. IBS and Google Books don't (an opaque response
+// counts as megabytes in the storage quota), and stay with the browser's cache.
+const CACHE = 'libreria-v29';
 const COVERS = 'libreria-covers-v1';
-const COVER_HOSTS = ['covers.openlibrary.org'];
+const COVER_HOSTS = ['covers.openlibrary.org', 'is1-ssl.mzstatic.com', 'is2-ssl.mzstatic.com', 'is3-ssl.mzstatic.com', 'is4-ssl.mzstatic.com', 'is5-ssl.mzstatic.com', 'images-na.ssl-images-amazon.com', 'm.media-amazon.com'];
 const MAX_COVERS = 1500;
 // Fraunces from Google Fonts: kept after the first load so the app looks the same offline.
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];

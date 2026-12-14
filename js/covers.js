@@ -43,6 +43,10 @@ let onDead = null;
 /** `fn(url)` is called when a cover link answers 404: the image is gone. */
 export const onDeadCover = (fn) => { onDead = fn; };
 
+// Covers this page has already shown: a new <img> for one of them (a list
+// redrawn, a strip, the book's page) is decoded at once instead of lazily,
+// so it appears in the same frame instead of after the drawn cover.
+const shown = new Set();
 window.__cov = {
   load(img) {
     // A placeholder that loads fine (Google's grey book, a pixel) is no
@@ -56,6 +60,7 @@ window.__cov = {
       if (!checked.has(src)) { checked.add(src); onDead?.(src); }
       return;
     }
+    shown.add(img.getAttribute('src'));
     const r = fitRatio(img.naturalWidth / img.naturalHeight);
     if (!r) return;
     img.parentNode.style.setProperty('--r', r.toFixed(3));
@@ -91,7 +96,7 @@ async function isGone(src) {
 export function coverInner(b) {
   const src = safeCover(b.cover);
   return `<span class="gc"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span>` +
-    (src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="__cov.load(this)" onerror="__cov.error(this)">` : '');
+    (src ? `<img src="${esc(src)}" alt=""${shown.has(src) ? ' decoding="sync"' : ' loading="lazy" decoding="async"'} referrerpolicy="no-referrer" onload="__cov.load(this)" onerror="__cov.error(this)">` : '');
 }
 export function coverHTML(b) {
   const [c, t] = clothOf(b);
