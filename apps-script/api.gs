@@ -1226,6 +1226,7 @@ function _appendBooksRow_(ss, fields) {
   if ('library' in fields) fields.library = joinShelves_(splitShelves_(fields.library));
   if (fields.title) fields.title = tidyTitle_(fields.title);
   if (fields.author) fields.author = tidyAuthor_(fields.author);
+  else if (fields.title && isAuthorless_(fields.title)) fields.author = NO_AUTHOR;
   fields.copies = copiesFor_(fields.copies, splitShelves_(fields.library));
   // Digital only: no paper copy to count.
   if (fields.format && !splitShelves_(fields.library).length) fields.copies = '';
@@ -1416,6 +1417,16 @@ function tidyAuthor_(raw) {
     }
   }
   return out.join(', ');
+}
+
+// Books that have no author of their own: songbooks, dictionaries,
+// encyclopedias, Bibles and Gospels, liturgy, the driving-licence manuals,
+// Le mille e una notte. Written "AA.VV." when the author is empty (never over
+// an author someone wrote: "Canto di Natale", "La prima Bibbia" by Franceschini).
+const NO_AUTHOR = 'AA.VV.';
+function isAuthorless_(title) {
+  const t = String(title || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return /\b(canti|canto|cancionero|canzoniere|liederbuch|songbook|book of hours|dizionari[oe]?|dictionar(y|ies)|enciclopedia|encyclopedia|atlante|bibbia|vangel[oi]|atti degli apostoli|triduo|liturgi[ae]|messale|patenti|mille e una notte)\b/.test(t);
 }
 
 // Angle brackets out: dates and roles go, but SBN's "Benedictus <papa ; 16.>"

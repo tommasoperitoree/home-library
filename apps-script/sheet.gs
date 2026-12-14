@@ -492,16 +492,20 @@ function _authorTables_(ss) {
 // Rowling", "Perez" and "Pérez", "Tui T. Sutherland" and "T. T.
 // Sutherland") gets the spelling most of their books use. Initials and a
 // full name are one person only when no other full name has those initials.
+// A songbook, dictionary, Bible… with no author gets AA.VV. (isAuthorless_).
 function authorsToTidy_(ss) {
   const tables = _authorTables_(ss);
   const key = (name) => _foldKey_(name).replace(/ /g, '');
   const count = {}; // key → { spelling → books }
   const rows = [];
   tables.forEach((t) => {
-    const c = t.col('author');
+    const c = t.col('author'), ct = t.col('title');
     for (let i = 1; i < t.values.length; i++) {
       const from = String(t.values[i][c] || '').trim();
-      if (!from) continue;
+      if (!from) {
+        if (ct >= 0 && isAuthorless_(t.values[i][ct])) rows.push({ t, i, from, names: [NO_AUTHOR] }); // api.gs
+        continue;
+      }
       const names = tidyAuthor_(from).split(', ').filter(Boolean);
       names.forEach((n) => { const k = key(n); (count[k] = count[k] || {})[n] = (count[k][n] || 0) + 1; });
       rows.push({ t, i, from, names });
