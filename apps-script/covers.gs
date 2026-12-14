@@ -307,7 +307,7 @@ function backfillBooks() {
     if (C.title < 0) return { tried: 0, covers: 0, subjects: 0 };
     const deadline = Date.now() + 4 * 60 * 1000;
     const upgrade = props.getProperty('COVER_UPGRADE') === '1';
-    let tried = 0, covers = 0, subjects = 0, i = Math.max(1, cursor - 1);
+    let tried = 0, covers = 0, subjects = 0, i = Math.max(1, cursor - 1), byAuthor = null;
     for (; i < t.values.length && tried < (upgrade ? 80 : BACKFILL_BATCH) && Date.now() < deadline; i++) {
       const row = t.values[i];
       const get = (k) => (C[k] >= 0 ? String(row[C[k]] || '').trim() : '');
@@ -315,11 +315,12 @@ function backfillBooks() {
       if (!book.title) continue;
       const needCover = C.cover >= 0 && !get('cover');
       const checkCover = upgrade && C.cover >= 0 && !needCover;
-      const needSubjects = C.subjects >= 0 && !isClassified_(book.subjects) && (book.isbn || book.subjects);
+      // Without an ISBN too: SBN by title and author, or the author's other books.
+      const needSubjects = C.subjects >= 0 && !isClassified_(book.subjects);
       if (!needCover && !needSubjects && !checkCover) continue;
       tried++;
       const url = needCover ? findCoverForBook_(book) : checkCover ? betterCover_(book, get('cover')) : null;
-      const found = needSubjects ? formatSubjects_(classifyBook_(book)) : ''; // subjects.gs
+      const found = needSubjects ? formatSubjects_(classifyBook_(book, byAuthor || (byAuthor = authorSubjectsIndex_(t)))) : ''; // subjects.gs
       // Rows can move while we search: write only if this row is still that book.
       const still = C.id >= 0 && get('id')
         ? String(t.sheet.getRange(i + 1, C.id + 1).getValue()).trim() === get('id')

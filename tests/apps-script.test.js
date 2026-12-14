@@ -333,6 +333,37 @@ t('cleanSubjects: old headings become subjects from the list, or go', () => {
   assert.deepEqual({ ...R6.ctx.cleanSubjects() }, { replaced: 0, cleared: 0 }, 'nothing left to do the second time');
 });
 
+t('subjects without an ISBN: SBN by title and author, then the author\'s other books', () => {
+  // Three editions of Il padrone del mondo: two novels, one theatre programme.
+  const editions = { A: '823.912 (21.) NARRATIVA INGLESE', B: '823.912 (22.) NARRATIVA INGLESE', C: '792.0945 (21.) TEATRO' };
+  const searched = [];
+  const R = makeRuntime({
+    fetch: (url) => {
+      if (url.includes('search.json?any=')) {
+        searched.push(decodeURIComponent(url.split('any=')[1]));
+        return { code: 200, body: { briefRecords: [
+          { codiceIdentificativo: 'C', titolo: 'Il padrone del mondo : spettacolo / Robert Benson', autorePrincipale: 'Benson, Robert Hugh' },
+          { codiceIdentificativo: 'A', titolo: 'Il padrone del mondo : romanzo / Robert Benson', autorePrincipale: 'Benson, Robert Hugh' },
+          { codiceIdentificativo: 'X', titolo: 'Il padrone del mondo / Mario Rossi', autorePrincipale: 'Rossi, Mario' },
+          { codiceIdentificativo: 'B', titolo: "Il *padrone del mondo / Robert Hugh Benson", autorePrincipale: 'Benson, Robert Hugh' },
+          { codiceIdentificativo: 'D', titolo: 'Un altro libro / Robert Benson', autorePrincipale: 'Benson, Robert Hugh' },
+        ] } };
+      }
+      const bid = (url.match(/bid=([^&]+)/) || [])[1];
+      if (bid) return { code: 200, body: bid === 'X' || bid === 'D' ? { classificazioneDewey: '200' } : editions[bid] ? { classificazioneDewey: editions[bid] } : {} };
+      return { code: 404, body: '' };
+    },
+  });
+  const c = R.ctx;
+  assert.deepEqual([...c.classifyBook_({ title: 'Il padrone del mondo. Romanzo', author: 'Robert Hugh Benson' })], ['Narrativa'], 'most editions are novels: the theatre one and the other author are left out');
+  assert.equal(searched[0], 'Il padrone del mondo benson');
+  // Nothing in SBN: what most of the author's books are, with two at least.
+  const idx = { [c._personKey_('Pinin Carpi')]: [['Ragazzi', 'Narrativa'], ['Ragazzi'], ['Ragazzi', 'Narrativa']], [c._personKey_('Solo Uno')]: [['Storia']] };
+  assert.deepEqual([...c.classifyBook_({ title: 'Cion Cion Blu', author: 'Pinin Carpi' }, idx)], ['Ragazzi', 'Narrativa']);
+  assert.deepEqual([...c.classifyBook_({ title: 'Qualcosa', author: 'Solo Uno' }, idx)], [], 'one book of theirs is not enough');
+  assert.deepEqual([...c.authorSubjects_('Pinin Carpi, Altro Autore', idx)], ['Ragazzi', 'Narrativa'], 'the first author');
+});
+
 t('scanIsbn: duplicate, then a found book with cover and subjects', () => {
   assert.equal(post({ action: 'scanIsbn', token: T, isbn: FIRST.isbn, library: 'x' }).status, 'duplicate');
   const R2 = makeRuntime({ fetch: (url) => sbn(url) || (url.includes('ibs.it') ? img(jpeg(536, 800)) : { code: 404 }) });

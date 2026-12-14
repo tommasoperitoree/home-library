@@ -41,6 +41,82 @@ function surname(n) {
   if (PART.test(w[i - 1])) i--;
   return w.slice(i).join(' ');
 }
+// Authors: "Nome Cognome, Nome Cognome" (the script tidies them, tidyAuthor_).
+// One person = the same letters, whatever the accents, dots and spaces.
+const authorsOf = (s) => String(s || '').split(/\s*[,;]\s*/).map((x) => x.trim()).filter(Boolean);
+const personKey = (n) => fold(n).replace(/[^a-z0-9]/g, '');
+const byPerson = (k) => (b) => authorsOf(b.author).some((n) => personKey(n) === k);
+// Every person in the library and Da comprare: key → { name (the spelling most books use), n }.
+function peopleAll() {
+  const seen = new Map();
+  for (const x of [...S.books, ...S.wish]) for (const n of authorsOf(x.author)) {
+    const k = personKey(n);
+    if (!k) continue;
+    const p = seen.get(k) || { spell: new Map(), n: 0 };
+    p.spell.set(n, (p.spell.get(n) || 0) + 1);
+    p.n++;
+    seen.set(k, p);
+  }
+  return new Map([...seen].map(([k, p]) => [k, { name: [...p.spell].sort((a, b) => b[1] - a[1])[0][0], n: p.n }]));
+}
+// A name typed in a form that isn't the library's: the library's spelling of
+// the same person, or null. The same letters ("Perez" / "Pérez", "J.K." /
+// "J. K."), initials of a full name ("T. T. Sutherland" / "Tui T.
+// Sutherland"), or a typo or two in a name long enough ("Tolkein").
+function knownAuthor(name, people = peopleAll()) {
+  const k = personKey(name);
+  if (!k) return null;
+  const same = people.get(k);
+  if (same) return same.name !== name.trim() ? same.name : null;
+  const w = fold(name).split(/[\s.]+/).filter(Boolean);
+  const last = personKey(w[w.length - 1] || '');
+  let best = null, bestScore = 0;
+  for (const [pk, p] of people) {
+    const v = fold(p.name).split(/[\s.]+/).filter(Boolean);
+    let score = 0;
+    if (w.length > 1 && v.length === w.length && personKey(v[v.length - 1]) === last && v.slice(0, -1).every((g, i) => g[0] === w[i][0]) && (v.slice(0, -1).some((g) => g.length === 1) || w.slice(0, -1).some((g) => g.length === 1))) score = 3;
+    else if (k.length >= 7 && Math.abs(pk.length - k.length) <= 2 && editDistance(pk, k) <= (k.length >= 12 ? 2 : 1)) score = 2;
+    if (score && (score > bestScore || (score === bestScore && p.n > best.n))) { best = p; bestScore = score; }
+  }
+  return best ? best.name : null;
+}
+function editDistance(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+// The author field of a form: suggestions from the library as you type, and
+// under it "Nella libreria è scritto …" for a name written another way.
+function authorFieldHTML(value, placeholder = 'Nome Cognome') {
+  return `<label class="row"><span>Autore</span><input name="author" value="${esc(value || '')}" placeholder="${esc(placeholder)}" autocomplete="off" list="authorsDL"></label>`;
+}
+function authorHintHTML() {
+  return `<p class="foot ahint" data-ahint hidden></p><datalist id="authorsDL">${[...peopleAll().values()].sort((a, b) => b.n - a.n).slice(0, 800).map((p) => `<option value="${esc(p.name)}">`).join('')}</datalist>`;
+}
+function bindAuthorHint(f) {
+  const input = f.elements.author, hint = $('[data-ahint]', f);
+  if (!input || !hint) return;
+  const people = peopleAll();
+  const check = () => {
+    const names = authorsOf(input.value);
+    const fix = names.map((n) => knownAuthor(n, people));
+    hint.hidden = !fix.some(Boolean);
+    if (hint.hidden) return;
+    hint.innerHTML = `Nella libreria è scritto ${fix.filter(Boolean).map((x) => `<b>${esc(x)}</b>`).join(', ')}. <button type="button" class="linkbtn">Usa questo</button>`;
+    hint.querySelector('button').onclick = () => {
+      input.value = names.map((n, i) => fix[i] || n).join(', ');
+      input.dispatchEvent(new Event('input'));
+    };
+  };
+  let t = 0;
+  input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(check, 250); });
+  check();
+}
+
 const ART = /^(il|lo|la|i|gli|le|un|uno|una|the|a|an|el|los|las)\s+|^(l|un|dell|nell|all)['’]\s*/i;
 const titleKey = (t) => fold(String(t || '').replace(ART, '')).replace(/^[^a-z0-9]+/, '');
 
@@ -464,20 +540,39 @@ function renderLib() {
 }
 
 /* ---------- scanned ISBNs no catalogue knew (the ToReview sheet) ---------- */
+// Books of ours with no author: they're on the list too, until someone writes
+// one, or says it has none ("AA.VV.": songbooks, Bibles, dictionaries).
+const NO_AUTHOR = 'AA.VV.';
+const authorless = () => ours().filter((b) => !b.stub && !authorsOf(b.author).length).sort((a, b) => a._t.localeCompare(b._t));
 function reviewTip() {
-  const n = S.review.length;
-  if (!n) return '';
-  return `<div class="group"><button type="button" class="row brow tip sysf" id="revTip">${ICON.barcode}<span class="rt"><b>${plural(n, 'libro da completare', 'libri da completare')}</b><span>Scansionati ma non trovati nei cataloghi: scrivi tu titolo e autore</span></span>${ICON.chev}</button></div>`;
+  const n = S.review.length, m = authorless().length;
+  if (!n && !m) return '';
+  const why = [n ? 'scansionati ma non trovati nei cataloghi' : '', m ? 'senza autore' : ''].filter(Boolean).join(' o ');
+  return `<div class="group"><button type="button" class="row brow tip sysf" id="revTip">${ICON.barcode}<span class="rt"><b>${plural(n + m, 'libro da completare', 'libri da completare')}</b><span>${why[0].toUpperCase() + why.slice(1)}: scrivi tu quello che manca</span></span>${ICON.chev}</button></div>`;
 }
 function openReviewList() {
   if (!api.canWrite()) return openConnect(true);
-  if (!S.review.length) return closeModal();
+  const none = authorless();
+  if (!S.review.length && !none.length) return closeModal();
   openModal({
     title: 'Da completare', left: { label: 'Fine', strong: true, fn: closeModal },
-    body: `<p class="lead">Questi codici sono stati scansionati, ma nessun catalogo li conosce. Prendi il libro in mano e scrivi titolo e autore: lo aggiungo alla libreria con la copertina, se la trovo.</p>
-      <div class="group">${S.review.map((x, i) => `<button type="button" class="row brow sysf" data-rv="${i}">${ICON.barcode}<span class="rt"><b>${esc(x.title || 'ISBN ' + x.isbn)}</b><span>${esc([x.title ? x.isbn : '', x.shelf ? shelfShort(x.shelf) : 'Senza scaffale', x.added ? 'scansionato il ' + fmtDay(x.added) : ''].filter(Boolean).join(' · '))}</span></span>${ICON.chev}</button>`).join('')}</div>`,
+    body: `${S.review.length ? `<p class="lead">Questi codici sono stati scansionati, ma nessun catalogo li conosce. Prendi il libro in mano e scrivi titolo e autore: lo aggiungo alla libreria con la copertina, se la trovo.</p>
+      <div class="group">${S.review.map((x, i) => `<button type="button" class="row brow sysf" data-rv="${i}">${ICON.barcode}<span class="rt"><b>${esc(x.title || 'ISBN ' + x.isbn)}</b><span>${esc([x.title ? x.isbn : '', x.shelf ? shelfShort(x.shelf) : 'Senza scaffale', x.added ? 'scansionato il ' + fmtDay(x.added) : ''].filter(Boolean).join(' · '))}</span></span>${ICON.chev}</button>`).join('')}</div>` : ''}
+      ${none.length ? `<p class="gh">Senza autore · ${none.length}</p>
+      <div class="group">${none.map((b) => rowHTML(b, [b.publisher, shelvesLabel(b) || ownFormats(b).join(', ')].filter(Boolean).join(' · '), { noBadges: true, noShelf: true, extra: `<span class="linkbtn sysf" role="button" tabindex="0" data-noauthor="${esc(b.id)}">Nessun autore</span>` })).join('')}</div>
+      <p class="foot">Tocca un libro per scrivere l'autore. Se non ne ha uno (canzonieri, Bibbie, dizionari), "Nessun autore" lo segna come ${NO_AUTHOR} e lo toglie da qui.</p>` : ''}`,
   });
-  modalBody().onclick = (e) => {
+  modalBody().onclick = async (e) => {
+    const na = e.target.closest('[data-noauthor]');
+    const nb = na && S.byId.get(na.dataset.noauthor);
+    if (nb) {
+      e.stopPropagation();
+      try { await act('updateBook', withId(nb, { patch: { author: NO_AUTHOR } }), `${nb.title}: ${NO_AUTHOR}`); } catch { return; }
+      return openReviewList();
+    }
+    const book = e.target.closest('[data-id]');
+    const b = book && S.byId.get(book.dataset.id);
+    if (b) return openEdit(b, { back: openReviewList, focus: 'author' });
     const row = e.target.closest('[data-rv]');
     const x = row && S.review[+row.dataset.rv];
     if (x) openReview({ isbn: x.isbn, shelf: x.shelf, title: x.title, author: x.author }, 'review', [], { back: openReviewList, done: openReviewList });
@@ -755,6 +850,38 @@ function openSeries(name) {
   openModal({ title: name, left: { label: 'Chiudi', fn: closeModal }, body: `<p class="lead">${plural(s.list.length, 'volume', 'volumi')} in casa</p><div class="group">${s.list.map((b) => rowHTML(b, `${b.seriesNo ? 'Volume ' + b.seriesNo + ' · ' : ''}${b.author || ''}`, { noBadges: false })).join('')}</div>` });
   bindModalBooks();
 }
+// An author's page: every book of theirs we have (co-written ones too), who
+// has read them, and the ones we'd like to buy.
+function openAuthor(name) {
+  const k = personKey(name);
+  const p = peopleAll().get(k);
+  const shown = p ? p.name : name;
+  const list = S.books.filter(byPerson(k)).sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t));
+  const mine = list.filter((b) => !notOurs(b)), lent = list.filter(notOurs);
+  const wishes = S.wish.filter(byPerson(k));
+  const readers = MEMBERS.map((m) => m.name).map((m) => [m, list.filter((b) => b.readBy.includes(m)).length]).filter(([, n]) => n);
+  const others = [...new Set(list.flatMap((b) => authorsOf(b.author)).filter((n) => personKey(n) !== k))];
+  const sub = (b) => [authorsOf(b.author).length > 1 ? 'con ' + authorsOf(b.author).filter((n) => personKey(n) !== k).join(', ') : '', b.year].filter(Boolean).join(' · ');
+  const sec = (t, rows) => (rows.length ? `<p class="gh">${t}</p><div class="group">${rows.join('')}</div>` : '');
+  openModal({
+    title: '', left: { label: 'Chiudi', fn: closeModal },
+    body: `<div class="hello wish"><b>${esc(shown)}</b><p>${[plural(mine.length, 'libro', 'libri') + ' in casa', S.me ? `${list.filter((b) => b.readBy.includes(S.me)).length} letti da te` : ''].filter(Boolean).join(' · ')}</p></div>
+      ${readers.length ? `<p class="gh">Chi l'ha letto</p><div class="group pad"><span class="faces-inl">${readers.map(([m, n]) => `${face(m, 22)}<span>${esc(m)} · ${n}</span>`).join('')}</span></div>` : ''}
+      ${sec('In casa', mine.map((b) => rowHTML(b, sub(b))))}
+      ${sec('Letti, prestati da altri', lent.map((b) => rowHTML(b, sub(b))))}
+      ${sec('Da comprare', wishes.map((w) => wishRowHTML(w)))}
+      ${others.length ? `<p class="gh">Ha scritto anche con</p><div class="chips wrap">${others.slice(0, 12).map((n) => `<button type="button" class="chip t" data-author="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+      <div class="group"><button type="button" class="row" data-asearch>Cerca "${esc(surname(shown))}" in Libreria</button></div>`,
+  });
+  bindModalBooks(() => openAuthor(name));
+  const books = modalBody().onclick;
+  modalBody().onclick = (e) => {
+    const au = e.target.closest('[data-author]');
+    if (au) return openAuthor(au.dataset.author);
+    if (e.target.closest('[data-asearch]')) return closeModal().then(() => searchFor(surname(shown)));
+    return books(e);
+  };
+}
 function bindModalBooks(back) {
   modalBody().onclick = (e) => {
     const wr = e.target.closest('[data-wish]');
@@ -1025,7 +1152,7 @@ function openWishForm(base, how, opts = {}) {
     body: `${note ? `<p class="lead">${note}</p>` : ''}${have.length && base.isbn ? `<p class="warn">Questo ISBN ce l'abbiamo già in libreria (${esc(have.map((b) => shelvesLabel(b) || ownFormats(b).join(', ') || 'senza scaffale').join('; '))}).</p>` : ''}
       <form id="wishForm"><div class="rvcov"><button type="button" class="cbox" id="fCov" aria-label="Scegli la copertina">${coverHTML(base)}</button><button type="button" class="tb" id="fCovBtn">Scegli la copertina</button><input type="hidden" name="cover" value="${val('cover')}"></div>
       <div id="covPick"></div>
-      <div class="group form">${WISH_FIELDS.map(([k, l, ph]) => `<label class="row"><span>${l}</span><input name="${k}" value="${val(k)}" placeholder="${esc(ph)}" autocomplete="off"${k === 'isbn' ? ' inputmode="numeric"' : k === 'link' ? ' inputmode="url"' : ''}></label>`).join('')}</div>
+      <div class="group form">${WISH_FIELDS.map(([k, l, ph]) => (k === 'author' ? authorFieldHTML(base.author) : `<label class="row"><span>${l}</span><input name="${k}" value="${val(k)}" placeholder="${esc(ph)}" autocomplete="off"${k === 'isbn' ? ' inputmode="numeric"' : k === 'link' ? ' inputmode="url"' : ''}></label>`)).join('')}</div>${authorHintHTML()}
       <p class="gh">Chi lo vorrebbe</p><div class="chips wrap" data-by>${[...MEMBERS.map((m) => m.name), ''].map((n) => `<button type="button" class="chip t" data-n="${esc(n)}" aria-pressed="${n === (by || '')}">${n ? face(n, 20) + esc(n) : 'Per tutti'}</button>`).join('')}</div>
       <input type="hidden" name="by" value="${esc(by || '')}">
       <p class="ferr" id="wishFErr" hidden></p><button class="bt fill wide">${editing ? 'Salva' : 'Aggiungi alla lista'}</button></form>`,
@@ -1033,6 +1160,7 @@ function openWishForm(base, how, opts = {}) {
   const f = $('#wishForm');
   const preview = () => { $('#fCov', f).innerHTML = coverHTML({ ...base, ...readForm(f) }); };
   ['title', 'author'].forEach((k) => f.elements[k].addEventListener('input', preview));
+  bindAuthorHint(f);
   const pick = () => coverPickerInto($('#covPick', f), () => ({ ...base, ...readForm(f) }), (url) => { f.elements.cover.value = url; preview(); });
   $('#fCovBtn', f).onclick = pick;
   $('#fCov', f).onclick = pick;
@@ -1246,7 +1374,7 @@ function infoHTML(b) {
   const st = statusOf(b), l = st.l;
   const mineRead = S.me && b.readBy.includes(S.me);
   const head = `${b.stub ? '<span class="badge">Non è nel catalogo</span>' : ''}<h2 id="dTitle">${esc(b.title)}</h2>
-    ${b.author ? `<button type="button" class="dau" data-act="author">${esc(b.author)}</button>` : '<p class="dau none">Autore non indicato</p>'}
+    ${b.author ? `<p class="dau">${authorsOf(b.author).map((n) => `<button type="button" data-author="${esc(n)}">${esc(n)}</button>`).join(', ')}</p>` : '<p class="dau none">Autore non indicato</p>'}
     <div class="dbadges">${b.series ? `<button type="button" class="badge series" data-act="series">${esc(b.series)}${b.seriesNo ? ' · ' + esc(b.seriesNo) : ''}</button>` : ''}${b.lang !== 'Italian' ? `<span class="badge">${esc(langLabel(b.lang))}</span>` : ''}${b.year ? `<span class="badge">${esc(b.year)}</span>` : ''}</div>`;
   const status = `<div class="status ${st.k}${st.late > 0 ? ' late' : ''}"><span class="dotc"></span><span><b>${esc(st.text)}</b>${l
     ? `<small>${esc(l.lentBy ? `da ${l.lentBy} · ` : '')}dal ${fmtDay(l.date, true)}${l.due ? ` · rientro ${fmtDay(l.due, true)}` : ''}${st.late > 0 ? ` · in ritardo di ${plural(st.late, 'giorno', 'giorni')}` : ''}${l.notes ? ` · ${esc(l.notes)}` : ''}</small>`
@@ -1296,7 +1424,13 @@ function infoHTML(b) {
     }
   } else if (l) acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
 
-  const sameAuthor = b.author && !b.stub ? S.books.filter((x) => x.id !== b.id && x.author === b.author && (!b.series || x.series !== b.series)).sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t)) : [];
+  // Other books by each of its authors (the first two), co-written ones too.
+  const shownOther = new Set([b.id]);
+  const sameAuthor = b.stub ? [] : authorsOf(b.author).filter((n) => personKey(n) !== personKey(NO_AUTHOR)).slice(0, 2).map((n) => {
+    const list = S.books.filter((x) => !shownOther.has(x.id) && byPerson(personKey(n))(x) && (!b.series || x.series !== b.series)).sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t));
+    list.forEach((x) => shownOther.add(x.id));
+    return { n, list };
+  }).filter((x) => x.list.length);
   const sameSeries = b.series ? S.books.filter((x) => x.id !== b.id && x.series === b.series).sort((x, y) => x._s.localeCompare(y._s)) : [];
   const readers = b.readBy.length ? `<span class="faces-inl">${b.readBy.map((n) => `${face(n, 22)}<span>${esc(n)}${readOn(b, n) ? ' · ' + esc(fmtDay(readOn(b, n))) : ''}</span>`).join('')}</span>` : '';
   const subs = subjectsOf(b);
@@ -1309,7 +1443,7 @@ function infoHTML(b) {
     </div>
     ${subjects}
     ${sameSeries.length ? `<div class="shelf-h"><h2>${esc(b.series)}</h2></div><div class="strip in">${sameSeries.map((x) => cellHTML(x, x.seriesNo ? 'Volume ' + x.seriesNo : '')).join('')}</div>` : ''}
-    ${sameAuthor.length ? `<div class="shelf-h"><h2>Altri di ${esc(surname(b.author))}</h2></div><div class="strip in">${sameAuthor.slice(0, 24).map((x) => cellHTML(x, '')).join('')}</div>` : ''}
+    ${sameAuthor.map((x) => `<div class="shelf-h"><h2>Altri di ${esc(surname(x.n))}</h2><button type="button" class="tb" data-author="${esc(x.n)}">Vedi tutti</button></div><div class="strip in">${x.list.slice(0, 24).map((y) => cellHTML(y, '')).join('')}</div>`).join('')}
     <div class="group">
       ${notOurs(b) ? '<button type="button" class="row" data-act="copy">L\'abbiamo comprato: scegli lo scaffale</button>' : digitalOnly(b) ? '<button type="button" class="row" data-act="copy">Ce l\'abbiamo anche di carta: scegli lo scaffale</button>' : `<button type="button" class="row" data-act="move">Cambia scaffale</button>
       <button type="button" class="row" data-act="copy">Aggiungi una copia in un altro scaffale</button>`}
@@ -1406,12 +1540,13 @@ dInfo.addEventListener('click', async (e) => {
     ps.setAttribute('aria-pressed', String(on));
     return tick();
   }
+  const au = e.target.closest('[data-author]');
+  if (au) { await closeDetail(true); return openAuthor(au.dataset.author); }
   const t = e.target.closest('[data-act]');
   if (!t || !D.open) return;
   const b = D.open.b, a = t.dataset.act, l = statusOf(b).l;
   if (a === 'back') { D.mode = 'view'; D.pending = null; return refreshDetail(); }
   if (a === 'connect') return openConnect(true);
-  if (a === 'author') { await closeDetail(true); return searchFor(b.author); }
   if (a === 'series') { await closeDetail(true); return openSeries(b.series); }
   if (!api.canWrite()) return openConnect(true);
   if (a === 'take') return needMe(() => act('setHeldBy', withId(b, { heldBy: S.me }), 'Ce l\'hai tu').catch(() => {}));
@@ -1534,7 +1669,7 @@ $('#photoIn').addEventListener('change', async (e) => {
   findIsbn(n);
 });
 
-async function findIsbn(isbn) {
+async function findIsbn(isbn, opts) {
   const shelf = $('#addShelfSel')?.value ?? S.addShelf;
   rememberShelf(shelf);
   stopDictation();
@@ -1545,7 +1680,7 @@ async function findIsbn(isbn) {
   try { info = await api.lookup(isbn); } catch (e) { console.warn(e); failed = true; }
   const cover = (info && safeCover(info.coverUrl)) || (await coverP);
   const base = info ? { title: info.title || '', author: info.author || '', publisher: info.publisher || '', year: info.year ? String(info.year).match(/\d{4}/)?.[0] || '' : '', lang: info.language || 'Italian', subjects: info.subjects || '' } : {};
-  openReview({ ...base, isbn, ...placeOf(shelf), cover }, info ? 'found' : failed ? 'failed' : 'notfound', dup);
+  openReview({ ...base, isbn, ...placeOf(shelf), cover }, info ? 'found' : failed ? 'failed' : 'notfound', dup, opts);
 }
 
 const FIELDS = [
@@ -1560,7 +1695,7 @@ function formHTML(b, opts = {}) {
   const row = ([k, l, ph]) => `<label class="row"><span>${l}</span><input name="${k}" value="${val(k)}" placeholder="${esc(ph)}" autocomplete="off"${['year', 'isbn', 'seriesNo'].includes(k) ? ' inputmode="numeric"' : ''}></label>`;
   return `<div class="rvcov"><button type="button" class="cbox" id="fCov" aria-label="Scegli la copertina">${coverHTML(b)}</button><button type="button" class="tb" id="fCovBtn">Scegli la copertina</button><input type="hidden" name="cover" value="${val('cover')}"></div>
     <div id="covPick"></div>
-    <div class="group form">${FIELDS.slice(0, 2).map(row).join('')}</div>
+    <div class="group form">${row(FIELDS[0])}${authorFieldHTML(b.author)}</div>${authorHintHTML()}
     ${shelfChipsHTML(b.shelves || api.splitShelves(b.shelf))}
     ${formatChipsHTML(fmts)}
     <div data-others${fmts.includes(NOT_OURS) ? '' : ' hidden'}>
@@ -1592,6 +1727,7 @@ const readForm = (root) => Object.fromEntries($$('input[name],select[name]', roo
 function bindForm(f, base) {
   const preview = () => { const v = readForm(f); $('#fCov', f).innerHTML = coverHTML({ ...base, ...v }); };
   ['title', 'author'].forEach((k) => f.elements[k].addEventListener('input', preview));
+  bindAuthorHint(f);
   const pick = () => coverPickerInto($('#covPick', f), () => ({ ...base, ...readForm(f) }), (url) => { f.elements.cover.value = url; preview(); });
   $('#fCovBtn', f).onclick = pick;
   $('[data-subjs]', f).onclick = (e) => {
@@ -1706,13 +1842,15 @@ async function markReading(b, how, date, already) {
   else if (how === 'toread') await act('setToRead', withId(b, { member: S.me, on: true }), pre + 'in Da leggere');
 }
 
-function openEdit(b) {
+function openEdit(b, opts = {}) {
+  const done = opts.back || closeModal;
   openModal({
-    title: 'Modifica', left: { label: 'Annulla', fn: closeModal }, right: { label: 'Salva', strong: true, fn: () => $('#edF').requestSubmit() },
+    title: 'Modifica', left: { label: opts.back ? 'Indietro' : 'Annulla', fn: done }, right: { label: 'Salva', strong: true, fn: () => $('#edF').requestSubmit() },
     body: `<form id="edF">${formHTML(b)}<button class="bt fill wide">Salva le modifiche</button></form>`,
   });
   const f = $('#edF');
   bindForm(f, b);
+  if (opts.focus) setTimeout(() => f.elements[opts.focus]?.focus(), 350);
   f.onsubmit = async (e) => {
     e.preventDefault();
     const v = readForm(f);
@@ -1727,11 +1865,11 @@ function openEdit(b) {
     if (from !== (b.borrowedFrom || '')) patch.borrowedFrom = from;
     // Compared with the subjects on the list, so old free-text headings survive an unrelated edit.
     if (v.subjects !== subjectsOf(b).join(', ')) patch.subjects = v.subjects;
-    if (!Object.keys(patch).length) return closeModal();
+    if (!Object.keys(patch).length) return done();
     try {
       await act('updateBook', withId(b, { patch }), 'Modifiche salvate');
       if (patch.title) { for (const l of S.loans) if (l.title === b.title) l.title = patch.title; derive(); }
-      closeModal();
+      done();
     } catch { /* reported */ }
   };
 }
@@ -1910,9 +2048,117 @@ function openShelves() {
     body: `<p class="lead">Dove stanno i libri di casa. Tocca uno scaffale per vedere i suoi libri.</p><div class="group">${shelvesAll().map((s) => {
       const n = S.books.filter((b) => onShelf(b, s)).length;
       return `<button type="button" class="row plain go" data-s="${esc(s)}"><span>${esc(s)}</span><span class="rv">${plural(n, 'libro', 'libri')}</span>${ICON.chev}</button>`;
-    }).join('')}</div><p class="foot">Per rinominare uno scaffale cambialo nel foglio (colonna Library) e in js/family.js.</p>`,
+    }).join('')}</div><p class="foot">Per rinominare uno scaffale cambialo nella scheda Settings del foglio.</p>
+    <p class="gh">Controllo</p><div class="group">${CK ? `<button type="button" class="row strong" data-ckgo>Controllo di ${esc(shelfShort(CK.shelf))}: ${plural(Object.keys(CK.seen).length, 'libro visto', 'libri visti')}</button>` : ''}<button type="button" class="row" data-ckpick>${CK ? 'Controlla un altro scaffale' : 'Controlla uno scaffale'}</button></div>
+    <p class="foot">Scansioni i libri di uno scaffale e ti dico cosa manca, cosa è di un altro scaffale e cosa non è in libreria.</p>`,
   });
-  modalBody().onclick = (e) => { const r = e.target.closest('[data-s]'); if (r) { S.shelfF = r.dataset.s; closeModal().then(() => setTab('libreria')); } };
+  modalBody().onclick = (e) => {
+    if (e.target.closest('[data-ckgo]')) return openCheckReport();
+    if (e.target.closest('[data-ckpick]')) return openCheckPicker();
+    const r = e.target.closest('[data-s]');
+    if (r) { S.shelfF = r.dataset.s; closeModal().then(() => setTab('libreria')); }
+  };
+}
+
+/* ---------- Shelf check: scan what's on a shelf, see what's missing or out of place ---------- */
+// Kept on the device until "Finito", so a check can stop and go on later:
+// { shelf, seen: { BookID: copies scanned }, away: [BookID…] (ours, found
+// here, from another shelf), unknown: [ISBN…] (not in the library), here:
+// [BookID…] (no barcode, ticked by hand), started }.
+let CK = LS.get('hl.check', null);
+const saveCheck = () => LS.set('hl.check', CK);
+const isbnOf = (b) => scanner.normIsbn(b.isbn);
+function openCheckPicker() {
+  if (!api.canWrite()) return openConnect(true);
+  openModal({
+    title: 'Controlla uno scaffale', left: { label: 'Indietro', fn: openShelves },
+    body: `<p class="lead">Scegli lo scaffale, poi passa davanti alla fotocamera un libro dopo l'altro (una copia doppia: aspetta un attimo prima della seconda). Puoi fermarti e riprendere quando vuoi.</p>
+      <div class="group">${shelvesAll().map((s) => `<button type="button" class="row plain go" data-s="${esc(s)}"><span>${esc(s)}</span><span class="rv">${plural(S.books.filter((b) => b.shelves.includes(s)).length, 'libro', 'libri')}</span>${ICON.chev}</button>`).join('')}</div>`,
+  });
+  modalBody().onclick = (e) => { const r = e.target.closest('[data-s]'); if (r) startCheck(r.dataset.s, !CK || CK.shelf !== r.dataset.s); };
+}
+async function startCheck(shelf, fresh) {
+  if (fresh) { CK = { shelf, seen: {}, away: [], unknown: [], here: [], started: todayISO() }; saveCheck(); }
+  await closeModal();
+  scanner.openScanner({
+    shelfLabel: 'Controllo · ' + shelfShort(shelf),
+    onCode: onCheckScan,
+    onClose: () => { renderAll(); openCheckReport(); },
+    onShelf: (anchor) => popMenu(anchor, [{ head: 'Per controllare un altro scaffale: chiudi, poi Controlla un altro scaffale' }]),
+  });
+}
+function onCheckScan(isbn) {
+  if (!CK) return;
+  const list = S.books.filter((b) => isbnOf(b) === isbn);
+  const here = list.find((b) => b.shelves.includes(CK.shelf));
+  if (here) {
+    CK.seen[here.id] = (CK.seen[here.id] || 0) + 1;
+    saveCheck();
+    scanner.beep(true);
+    const n = CK.seen[here.id];
+    return scanner.log({ k: 'ok', cover: coverHTML(here), title: here.title, sub: n > 1 ? `Al suo posto · ${n} copie` : 'Al suo posto' });
+  }
+  scanner.beep(false);
+  if (list.length) {
+    const b = list[0];
+    if (!CK.away.includes(b.id)) CK.away.push(b.id);
+    saveCheck();
+    return scanner.log({ k: 'dup', cover: coverHTML(b), title: b.title, sub: b.shelves.length ? `Non è di qui: il suo posto è ${shelvesLabel(b)}` : notOurs(b) ? `Non è nostro${b.borrowedFrom ? ': prestato da ' + b.borrowedFrom : ''}` : 'In libreria senza scaffale di carta' });
+  }
+  if (!CK.unknown.includes(isbn)) CK.unknown.push(isbn);
+  saveCheck();
+  scanner.log({ k: 'nf', title: `ISBN ${isbn}`, sub: 'Non è in libreria: alla fine puoi aggiungerlo qui' });
+}
+function openCheckReport() {
+  if (!CK) return openShelves();
+  const shelf = CK.shelf, short = shelfShort(shelf);
+  const books = S.books.filter((b) => b.shelves.includes(shelf)).sort((a, b) => a._a.localeCompare(b._a) || a._t.localeCompare(b._t));
+  const found = (b) => CK.seen[b.id] || CK.here.includes(b.id);
+  const outside = (b) => !!(S.loanOf.get(b.id) || b.heldBy);
+  const ok = books.filter(found);
+  const missing = books.filter((b) => !found(b) && !outside(b));
+  const withCode = missing.filter(isbnOf), noCode = missing.filter((b) => !isbnOf(b));
+  const out = books.filter((b) => !found(b) && outside(b));
+  const away = CK.away.map((id) => S.byId.get(id)).filter((b) => b && !b.shelves.includes(shelf));
+  const unknown = CK.unknown.filter((i) => !S.books.some((b) => isbnOf(b) === i));
+  const elsewhere = (b) => (b.shelves.length > 1 ? 'anche in ' + b.shelves.filter((x) => x !== shelf).map(shelfShort).join(', ') : '');
+  const mark = (attr, id, label) => `<span class="linkbtn sysf" role="button" tabindex="0" ${attr}="${esc(id)}">${label}</span>`;
+  const sec = (t, note, rows) => (rows.length ? `<p class="gh">${t} · ${rows.length}</p><div class="group">${rows.join('')}</div>${note ? `<p class="foot">${note}</p>` : ''}` : '');
+  openModal({
+    title: 'Controllo', left: { label: 'Chiudi', fn: closeModal },
+    body: `<div class="hello wish"><b>${esc(short)}</b><p>${ok.length} di ${books.length} visti${CK.started ? ' · dal ' + esc(fmtDay(CK.started)) : ''}</p></div>
+      <div class="btns"><button type="button" class="bt fill" data-ckscan>${ICON.cam}${Object.keys(CK.seen).length || CK.unknown.length || CK.away.length ? 'Continua' : 'Scansiona'}</button><button type="button" class="bt gray" data-ckend>Finito</button></div>
+      ${sec('Di un altro scaffale', `Erano qui, ma il foglio li mette altrove.`, away.map((b) => rowHTML(b, b.shelves.length ? 'Il suo posto è ' + shelvesLabel(b) : notOurs(b) ? 'Non è nostro' : 'Senza scaffale', { noBadges: true, noShelf: true, extra: paperless(b) && notOurs(b) ? '' : mark('data-ckmove', b.id, b.shelves.length ? `Spostalo in ${esc(short)}` : `Mettilo in ${esc(short)}`) })))}
+      ${sec('Non in libreria', 'Codici scansionati qui che il foglio non ha.', unknown.map((i) => `<div class="row plain"><span>ISBN ${esc(i)}</span><button type="button" class="tb" data-ckadd="${esc(i)}">Aggiungilo qui</button></div>`))}
+      ${sec('Mancano', 'Non li ho visti: forse sono in un altro scaffale, o qualcuno li ha presi senza segnarlo.', withCode.map((b) => rowHTML(b, [b.author, elsewhere(b)].filter(Boolean).join(' · '), { noBadges: true, noShelf: true })))}
+      ${sec('Senza codice a barre', 'Non hanno ISBN: guarda tu se ci sono.', noCode.map((b) => rowHTML(b, b.author || '', { noBadges: true, noShelf: true, extra: mark('data-ckhere', b.id, "C'è") })))}
+      ${sec('Fuori casa o in mano a qualcuno', '', out.map((b) => rowHTML(b, whereIs(b), { noBadges: true, noShelf: true })))}
+      ${!withCode.length && !noCode.length && !away.length && !unknown.length && books.length ? `<p class="lead">Tutto a posto in ${esc(short)}.</p>` : ''}`,
+  });
+  bindModalBooks(openCheckReport);
+  const books_ = modalBody().onclick;
+  modalBody().onclick = async (e) => {
+    if (e.target.closest('[data-ckscan]')) return startCheck(shelf, false);
+    if (e.target.closest('[data-ckend]')) { CK = null; saveCheck(); toast(`Controllo di ${short} finito`); return closeModal(); }
+    const add = e.target.closest('[data-ckadd]');
+    if (add) { rememberShelf(shelf); openAdd(); return findIsbn(add.dataset.ckadd, { back: openCheckReport, done: openCheckReport }); }
+    const here = e.target.closest('[data-ckhere]');
+    if (here) { e.stopPropagation(); CK.here.push(here.dataset.ckhere); saveCheck(); return openCheckReport(); }
+    const mv = e.target.closest('[data-ckmove]');
+    const b = mv && S.byId.get(mv.dataset.ckmove);
+    if (b) {
+      e.stopPropagation();
+      try {
+        if (b.shelves.length) await act('setLibrary', withId(b, { library: shelf, from: b.shelf }), `Spostato in ${short}`);
+        else await act('addCopyToShelf', { ...withId(b), isbn: b.isbn, library: shelf, __id: undefined }, `Ora è in ${short}`);
+      } catch { return; }
+      const nb = S.books.find((x) => x.bookId === b.bookId && x.bookId) || b;
+      CK.seen[nb.id] = (CK.seen[nb.id] || 0) + 1;
+      saveCheck();
+      return openCheckReport();
+    }
+    return books_(e);
+  };
 }
 
 let coverProgress = null;

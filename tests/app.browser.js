@@ -106,6 +106,52 @@ test('demo: open a book, lend it, return it, mark it read', { timeout: 90000 }, 
   await ctx.close();
 });
 
+test('demo: an author\'s page, the library\'s spelling of a name, a book without author to complete', { timeout: 90000 }, async () => {
+  const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
+  const theirs = books.filter((x) => x.a === 'Italo Calvino');
+  assert.ok(theirs.length >= 2, 'demo books by Calvino');
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+
+  // The author under the title opens their page, with every book of theirs.
+  await openBook(page, theirs[0].t);
+  await page.locator('#dInfo .dau [data-author="Italo Calvino"]').click();
+  await page.locator('#mBody .hello', { hasText: 'Italo Calvino' }).waitFor();
+  assert.equal(await page.locator('#mBody .brow[data-id]').count(), theirs.length);
+  await page.locator('#mBody .brow[data-id]', { hasText: theirs[1].t }).click();
+  await page.locator('#dInfo [data-act="read"]').waitFor();
+
+  // A name typed another way: "Nella libreria è scritto …", one tap to use it.
+  await page.locator('#dInfo [data-act="edit"]').click();
+  const author = page.locator('#edF input[name="author"]');
+  await author.fill('Italo Calvno');
+  const hint = page.locator('#edF [data-ahint]');
+  await hint.locator('b', { hasText: 'Italo Calvino' }).waitFor();
+  await hint.locator('button').click();
+  assert.equal(await author.inputValue(), 'Italo Calvino');
+  await hint.waitFor({ state: 'hidden' });
+
+  // No author: on the "da completare" list until it gets one, or "Nessun autore".
+  await author.fill('');
+  await page.locator('#edF .bt.fill').click();
+  await toast(page, 'Modifiche salvate');
+  await page.locator('[data-tab="libreria"]').click();
+  await page.fill('#q', '');
+  const before = await page.locator('#revTip b').innerText();
+  await page.locator('#revTip').click();
+  await page.locator('#mBody .brow[data-id]', { hasText: theirs[1].t }).waitFor();
+  await page.locator('#mBody [data-noauthor]').click();
+  await toast(page, 'AA.VV.');
+  await page.locator('#mBody [data-rv]').first().waitFor(); // the list again, with the scanned ISBNs only
+  assert.equal(await page.locator('#mBody [data-noauthor]').count(), 0, 'no book without author left');
+  assert.equal(Number(before.match(/\d+/)[0]) - 1, Number((await page.locator('#revTip b').innerText()).match(/\d+/)[0]));
+
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('offline: changes wait on the phone and reach the sheet when the connection is back', { timeout: 120000 }, async () => {
   const R = makeRuntime();
   R.prepare();
@@ -166,6 +212,64 @@ test('offline: changes wait on the phone and reach the sheet when the connection
   assert.ok(typed && /^B\d+$/.test(typed.id), 'the offline book got a real BookID');
   assert.ok(typed.rb && typed.rb.includes('Tommi'), 'and its read points at it');
   assert.equal(logRows().length, before + 2);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('shelf check: scan a shelf, then move a book found there and see what is missing', { timeout: 120000 }, async () => {
+  const R = makeRuntime();
+  R.prepare();
+  const ctx = await phoneCtx();
+  await ctx.route(/^https:\/\/script\.google(usercontent)?\.com\//, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const out = req.method() === 'POST'
+      ? R.ctx.doPost({ parameter: {}, postData: { contents: req.postData() || '{}' } })
+      : R.ctx.doGet({ parameter: Object.fromEntries(url.searchParams) });
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.s });
+  });
+  const isbn13 = (x) => /^97[89]\d{10}$/.test(String(x.isbn || '')) && x.isbn;
+  const all = R.get({ action: 'books' }).books.filter((x) => isbn13(x) && x.l && !x.l.includes(',') && !x.h);
+  const shelf = 'Libreria - scala';
+  const mine = all.filter((x) => x.l === shelf && all.filter((y) => y.isbn === x.isbn).length === 1);
+  const other = all.find((x) => x.l !== shelf && all.filter((y) => y.isbn === x.isbn).length === 1);
+  assert.ok(mine.length >= 3 && other, 'books to scan');
+
+  const { page, errors } = await phone(ctx);
+  const code = Buffer.from(JSON.stringify({ t: 'tok' })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  await page.goto(base + '/#connect=' + code);
+  await page.locator('#v-libreria .cell').first().waitFor();
+
+  await page.locator('#moreBtn').click();
+  await page.locator('[role="menuitem"], .menu button', { hasText: 'Scaffali' }).first().click();
+  await page.locator('#mBody [data-ckpick]').click();
+  await page.locator('#mBody [data-s]', { hasText: shelf }).click();
+  await page.locator('#scanShelfName', { hasText: 'Controllo' }).waitFor();
+  // No camera here: the codes go in as the camera would hand them over.
+  for (const x of [mine[0], mine[1], other]) await page.evaluate(async (i) => (await import('/js/scanner.js')).rescan(i), x.isbn);
+  await page.evaluate(async () => (await import('/js/scanner.js')).rescan('9780306406157'));
+  await page.locator('.slog.dup', { hasText: other.t }).waitFor();
+  await page.locator('.slog.nf', { hasText: '9780306406157' }).waitFor();
+  await page.locator('#scanClose').click();
+
+  const report = page.locator('#mBody');
+  await report.locator('.hello', { hasText: `2 di ${R.get({ action: 'books' }).books.filter((x) => (x.l || '').split(', ').includes(shelf)).length} visti` }).waitFor();
+  assert.ok(await report.locator('.brow', { hasText: mine[2].t }).count(), 'a book not scanned is missing');
+  await report.locator('[data-ckmove]').click();
+  await toast(page, 'Spostato in');
+  await report.locator('.hello', { hasText: '3 di' }).waitFor();
+  assert.equal(R.get({ action: 'books' }).books.find((x) => x.id === other.id).l, shelf, 'moved, in the sheet');
+  assert.ok(await report.locator('[data-ckadd="9780306406157"]').count(), 'the unknown code can be added here');
+
+  // Stopped and picked up again: the check is kept on the phone.
+  await page.reload();
+  await page.locator('#v-libreria .cell').first().waitFor();
+  await page.locator('#moreBtn').click();
+  await page.locator('[role="menuitem"], .menu button', { hasText: 'Scaffali' }).first().click();
+  await page.locator('#mBody [data-ckgo]', { hasText: '3 libri visti' }).click();
+  await page.locator('#mBody [data-ckend]').click();
+  await toast(page, 'finito');
+  assert.equal(await page.evaluate(() => localStorage.getItem('hl.check')), 'null');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
