@@ -62,6 +62,12 @@ The README explains how to set things up; this file is the backlog.
 - Changes made offline: a write that gets no answer (no network, or the script too slow) is kept on the device (`hl.outbox`) and shown at once, as `localScript()` in `js/api.js` (the demo's stand-in for the script, now shared) says the script would do it; scans wait without a guess. They're sent in order when the connection is back, the app comes to the front, or every 30 s; a refresh sends them first so the fresh copy has them. A book, wish or loan made offline has a `tmp:` id until the sheet gives the real one, which the queued writes after it get. Every write has a `rid`, and the script answers one it has already done (6 h, CacheService) with the same answer, so a resend never adds a second copy or loan. Refused ones are dropped and named in a toast.
 - A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs.
 
+- Authors are "Nome Cognome, Nome Cognome" (`tidyAuthor_`): SBN's dates and roles in angle brackets go before the name is turned round ("Eco, Umberto <1932-2016>" was "Umberto <1932-2016> Eco"), initials get a space ("J. K. Rowling"), popes are "Papa Benedetto XVI", two people run together are split. Applied to new rows, edits, lookups and wishes; `tidyAuthors` (from the editor, and in `prepareSheet`) fixed the old ones and gives each person the spelling most of their books use, initials and a full name included ("Tui T." → "T. T. Sutherland") when no other full name shares them.
+- Author page: the names under a book's title, one button each, open the author's page: every book of theirs (co-written ones too, "con …"), who has read how many, Da comprare by them, who they wrote with, and a search in Libreria. "Altri di …" on a book's page is per person (each of the first two authors), with Vedi tutti. One person = the same letters, accents, dots and spaces aside.
+- The author field (add, edit, Da comprare) suggests the names in the library as you type, and under it "Nella libreria è scritto **J. K. Rowling**. Usa questo" for a name written another way: the same letters, initials of a full name, or a typo in a long enough name ("Italo Calvno").
+- Libri da completare also lists our books without an author: tap one to write it, or "Nessun autore" (canzonieri, Bibbie, dizionari) writes AA.VV. and takes it off.
+- Subjects for books the catalogues had nothing for, ISBN or not: SBN searched by title and author's surname, the Dewey class most of the other editions with the same title and author carry (a film or theatre programme of the same name is outvoted); still nothing, the subjects most of the author's books in the sheet have (two at least). The backfill now tries every unclassified book, ISBN or not. On a sample of 40 unclassified books: 21 found.
+
 ## Rules we settled on
 
 - **One row per book, several shelves.** Library lists the book's shelves ("A, B"); Copies is the total and never fewer than the shelves (the script, the app and `onEdit` all raise it). Lending or holding never changes Library; moving a copy, putting it back elsewhere (a spare copy goes there, otherwise the copy from the loan's shelf or the first shelf moves) or "Togli la copia da uno scaffale" does. Returning a loan to a shelf also clears Held By.
@@ -80,8 +86,6 @@ New ideas go here. Size: [S] an evening, [M] a few, [L] bigger.
 
 | Idea | Notes |
 |---|---|
-| Cover photo from the phone [M] | Take a photo in Cambia copertina; Apps Script saves it to a Drive folder and writes its public link into the sheet. Fixes the ~170 books with no cover online. |
-| Returned loans history | The API only sends open loans; a "Restituiti di recente" list needs `parseLoans` to include the last few returned. |
-| Reading goals | ReadLog has the dates: a yearly count per person, or a "what we read in 2026" page. |
-| Series gaps | Series Tracker is gone with prepareSheet; a TotalVolumes column could come back in Books if we want "missing volume 4". |
-| Shared-element transition between tabs | Currently a fade; View Transitions API where supported. |
+| Shelf check [M] | Pick a shelf, scan everything on it: what should be there and isn't, and what's there but belongs elsewhere (or isn't in the library at all). |
+| Cover photo from the phone [M] | Take a photo in Cambia copertina; Apps Script saves it to a Drive folder and writes its public link into the sheet. Fixes the ~190 books with no cover online. Later. |
+| Shared-element transition between tabs | Currently a fade; View Transitions API where supported. Later. |

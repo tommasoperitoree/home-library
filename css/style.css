@@ -307,7 +307,10 @@ div.stat { cursor: default; }
 .dslot { width: 224px; height: 336px; }
 .dinfo { padding: 34px 32px 34px 30px; min-height: 100%; }
 .dinfo h2 { font: 650 28px/1.15 var(--display); letter-spacing: -.01em; margin: 0 0 4px; padding-right: 36px; text-wrap: balance; }
-.dau { display: block; margin: 0 0 10px; padding: 0; border: 0; background: none; font-family: var(--display); font-size: 18px; color: var(--tint); cursor: pointer; text-align: left; }
+.dau { display: block; margin: 0 0 10px; padding: 0; font-family: var(--display); font-size: 18px; color: var(--tint); text-align: left; }
+.dau button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.foot.ahint { margin-top: -14px; }
+.brow .linkbtn { display: inline-block; margin-top: 4px; font-size: 14px; }
 .dau.none { color: var(--label2); cursor: default; }
 .dbadges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
 button.badge { cursor: pointer; }

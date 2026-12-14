@@ -13,6 +13,10 @@
 //   1. its Dewey number (SBN, or Open Library's dewey_decimal_class)
 //   2. words in its subject headings (SBN "soggetti"), in Open Library's
 //      subjects or in Google Books' categories ("Juvenile Fiction", "Religion")
+//   3. no ISBN, or nothing for this edition: SBN searched by title and author,
+//      the Dewey number most of the other editions carry
+//   4. still nothing: what most of the same author's books in the sheet are
+//      (two of them at least)
 // At most three per book. The list in use is the Settings tab's Subject column
 // (settings.gs); this one is for a sheet without it. A subject added there
 // is offered in the app and kept on books, but only those below are ever
@@ -119,9 +123,10 @@ function formatSubjects_(list) {
 /**
  * Looks a book up in the catalogues just for its subjects (the backfill).
  * `book.subjects` may hold the old free-text headings: they count as words.
- * Returns a list, empty when nothing matched.
+ * `byAuthor` (authorSubjectsIndex_) is the last resort. Returns a list,
+ * empty when nothing matched.
  */
-function classifyBook_(book) {
+function classifyBook_(book, byAuthor) {
   const words = [book.subjects];
   let dewey = '';
   const isbn = isbnKey_(book.isbn); // api.gs
@@ -134,7 +139,72 @@ function classifyBook_(book) {
     }
     if (!dewey) words.push(googleCategories_(isbn)); // covers.gs
   }
-  return subjectsFor_({ dewey, words });
+  let found = subjectsFor_({ dewey, words });
+  if (!dewey) {
+    const other = sbnDeweyByTitle_(book);
+    if (other) found = subjectsFor_({ dewey: other, words });
+  }
+  if (!found.length && byAuthor) found = authorSubjects_(book.author, byAuthor);
+  return found;
+}
+
+// Other editions in SBN, by title and the first author's surname: records
+// whose title starts like ours and that name the author. Of the first few
+// with a Dewey number, the class most of them share (a film or a theatre
+// programme with the same title is outvoted). '' when none.
+const SBN_EDITIONS_MAX = 8;
+function sbnDeweyByTitle_(book) {
+  const title = String(book.title || '').split(/\. |: /)[0].trim();
+  const fold = (s) => _foldKey_(String(s || '').replace(/\*/g, '')); // sheet.gs
+  const want = fold(title).slice(0, 25);
+  if (want.length < 3) return '';
+  const first = String(book.author || '').split(/\s*[,;]\s*/)[0].trim();
+  const surname = first && first !== 'AA.VV.' ? fold(first.split(/\s+/).pop()) : '';
+  const data = fetchJson_('https://opac.sbn.it/opacmobilegw/search.json?any=' + encodeURIComponent((title + ' ' + surname).trim())); // enrich.gs
+  const recs = ((data && data.briefRecords) || []).filter((r) => r.codiceIdentificativo && fold(r.titolo).indexOf(want) === 0
+    && (!surname || fold((r.autorePrincipale || '') + ' ' + (r.titolo || '')).indexOf(surname) >= 0)).slice(0, SBN_EDITIONS_MAX);
+  if (!recs.length) return '';
+  const res = fetchAllSafe_(recs.map((r) => ({ url: 'https://opac.sbn.it/opacmobilegw/full.json?bid=' + encodeURIComponent(r.codiceIdentificativo), muteHttpExceptions: true }))); // covers.gs
+  const votes = {}, example = {};
+  res.forEach((resp) => {
+    if (!resp || resp.getResponseCode() !== 200) return;
+    let full;
+    try { full = JSON.parse(resp.getContentText()); } catch (e) { return; }
+    const d = String((full && full.classificazioneDewey) || '').trim();
+    const cls = (d.match(/^\d{3}/) || [])[0];
+    if (!cls) return;
+    votes[cls] = (votes[cls] || 0) + 1;
+    if (!example[cls]) example[cls] = d;
+  });
+  const best = Object.keys(votes).sort((a, b) => votes[b] - votes[a])[0];
+  return best ? example[best] : '';
+}
+
+// The sheet's classified books by person: { personKey: [[subjects]…] }.
+function _personKey_(name) { return _foldKey_(name).replace(/ /g, ''); } // sheet.gs
+function authorSubjectsIndex_(t) {
+  const ca = t.col('author'), cs = t.col('subjects'), out = {};
+  if (ca < 0 || cs < 0) return out;
+  for (let i = 1; i < t.values.length; i++) {
+    const subs = String(t.values[i][cs] || '').trim();
+    if (!isClassified_(subs)) continue;
+    String(t.values[i][ca] || '').split(/\s*[,;]\s*/).forEach((n) => {
+      const k = _personKey_(n);
+      if (k && k !== 'aavv') (out[k] = out[k] || []).push(parseSubjects_(subs));
+    });
+  }
+  return out;
+}
+
+// The subjects more than half of the first author's books have, when there
+// are two books of theirs at least.
+function authorSubjects_(author, byAuthor) {
+  const first = String(author || '').split(/\s*[,;]\s*/)[0];
+  const theirs = byAuthor[_personKey_(first)] || [];
+  if (theirs.length < 2) return [];
+  const n = {};
+  theirs.forEach((list) => list.forEach((s) => { n[s] = (n[s] || 0) + 1; }));
+  return Object.keys(n).filter((s) => n[s] * 2 > theirs.length).sort((a, b) => n[b] - n[a]).slice(0, SUBJECTS_MAX);
 }
 
 /**

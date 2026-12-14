@@ -106,6 +106,52 @@ test('demo: open a book, lend it, return it, mark it read', { timeout: 90000 }, 
   await ctx.close();
 });
 
+test('demo: an author\'s page, the library\'s spelling of a name, a book without author to complete', { timeout: 90000 }, async () => {
+  const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
+  const theirs = books.filter((x) => x.a === 'Italo Calvino');
+  assert.ok(theirs.length >= 2, 'demo books by Calvino');
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+
+  // The author under the title opens their page, with every book of theirs.
+  await openBook(page, theirs[0].t);
+  await page.locator('#dInfo .dau [data-author="Italo Calvino"]').click();
+  await page.locator('#mBody .hello', { hasText: 'Italo Calvino' }).waitFor();
+  assert.equal(await page.locator('#mBody .brow[data-id]').count(), theirs.length);
+  await page.locator('#mBody .brow[data-id]', { hasText: theirs[1].t }).click();
+  await page.locator('#dInfo [data-act="read"]').waitFor();
+
+  // A name typed another way: "Nella libreria è scritto …", one tap to use it.
+  await page.locator('#dInfo [data-act="edit"]').click();
+  const author = page.locator('#edF input[name="author"]');
+  await author.fill('Italo Calvno');
+  const hint = page.locator('#edF [data-ahint]');
+  await hint.locator('b', { hasText: 'Italo Calvino' }).waitFor();
+  await hint.locator('button').click();
+  assert.equal(await author.inputValue(), 'Italo Calvino');
+  await hint.waitFor({ state: 'hidden' });
+
+  // No author: on the "da completare" list until it gets one, or "Nessun autore".
+  await author.fill('');
+  await page.locator('#edF .bt.fill').click();
+  await toast(page, 'Modifiche salvate');
+  await page.locator('[data-tab="libreria"]').click();
+  await page.fill('#q', '');
+  const before = await page.locator('#revTip b').innerText();
+  await page.locator('#revTip').click();
+  await page.locator('#mBody .brow[data-id]', { hasText: theirs[1].t }).waitFor();
+  await page.locator('#mBody [data-noauthor]').click();
+  await toast(page, 'AA.VV.');
+  await page.locator('#mBody [data-rv]').first().waitFor(); // the list again, with the scanned ISBNs only
+  assert.equal(await page.locator('#mBody [data-noauthor]').count(), 0, 'no book without author left');
+  assert.equal(Number(before.match(/\d+/)[0]) - 1, Number((await page.locator('#revTip b').innerText()).match(/\d+/)[0]));
+
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('offline: changes wait on the phone and reach the sheet when the connection is back', { timeout: 120000 }, async () => {
   const R = makeRuntime();
   R.prepare();
