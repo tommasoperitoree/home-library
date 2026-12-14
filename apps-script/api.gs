@@ -490,6 +490,7 @@ function handleUpdateBook(ss, p) {
       let v = patch[key] === null || patch[key] === undefined ? '' : String(patch[key]).trim();
       if (key === 'title' && !v) continue; // never blank a title
       if (key === 'title') v = tidyTitle_(v);
+      if (key === 'author') v = tidyAuthor_(v);
       if (key === 'year') v = _yearValue_(v);
       if (key === 'seriesOrder') v = _numberish_(v);
       if (key === 'copies') v = Math.max(1, Math.floor(Number(v)) || 1);
@@ -1224,6 +1225,7 @@ function _appendBooksRow_(ss, fields) {
   fields = Object.assign({}, fields);
   if ('library' in fields) fields.library = joinShelves_(splitShelves_(fields.library));
   if (fields.title) fields.title = tidyTitle_(fields.title);
+  if (fields.author) fields.author = tidyAuthor_(fields.author);
   fields.copies = copiesFor_(fields.copies, splitShelves_(fields.library));
   // Digital only: no paper copy to count.
   if (fields.format && !splitShelves_(fields.library).length) fields.copies = '';
@@ -1391,6 +1393,65 @@ function tidyTitle_(raw) {
     }
   }
   return out + s.slice(at);
+}
+
+// Authors are written "Nome Cognome, Nome Cognome": the catalogues' dates and
+// roles in angle brackets ("Umberto <1932-2016> Eco", "Laura <traduttrice>
+// Russo") go, initials get a space ("J.K. Rowling" → "J. K. Rowling", not
+// "AA.VV."), "; " between names becomes ", ", a name given twice is kept once,
+// two people run together ("Luciana Giussani Angela Giussani") are split, and
+// a pope is "Papa Benedetto XVI" (see popeName_).
+function tidyAuthor_(raw) {
+  const s = dropAuthorBrackets_(raw);
+  const out = [], seen = {};
+  for (let name of s.split(/\s*[;,]\s*/)) {
+    name = name.replace(/(?<!\p{L})(\p{Lu})\.\s*(?=\p{Lu})/gu, '$1. ').replace(/\s+/g, ' ').trim();
+    name = popeName_(name);
+    const two = name.match(/^(\S+) (\S+) (\S+) \2$/); // "Luciana Giussani Angela Giussani"
+    for (const one of two ? [two[1] + ' ' + two[2], two[3] + ' ' + two[2]] : [name]) {
+      const key = one.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      if (!key || seen[key]) continue;
+      seen[key] = true;
+      out.push(one);
+    }
+  }
+  return out.join(', ');
+}
+
+// Angle brackets out: dates and roles go, but SBN's "Benedictus <papa ; 16.>"
+// keeps "papa 16." (without the ";" that would split it in two).
+function dropAuthorBrackets_(raw) {
+  return String(raw === null || raw === undefined ? '' : raw)
+    .replace(/<([^>]*)>/g, (m, inside) => (/\bpapa\b/i.test(inside) ? ' ' + inside.replace(/[;,]/g, ' ') + ' ' : ' '));
+}
+
+// "Benedictus 16. papa", "Papa Benedictus XVI", "papa Francesco" →
+// "Papa Benedetto XVI", "Papa Francesco": "Papa", the Italian name, the
+// number in Roman numerals. Only with the word "papa" ("Mary Pope Osborne"
+// and "Joseph Ratzinger" stay as they are).
+const POPE_NAMES_ = {
+  benedictus: 'Benedetto', franciscus: 'Francesco', ioannes: 'Giovanni', johannes: 'Giovanni', iohannes: 'Giovanni',
+  paulus: 'Paolo', pius: 'Pio', leo: 'Leone', gregorius: 'Gregorio', clemens: 'Clemente', innocentius: 'Innocenzo',
+  urbanus: 'Urbano', bonifatius: 'Bonifacio', sixtus: 'Sisto', alexander: 'Alessandro',
+};
+function popeName_(name) {
+  if (!/(^|\s)papa(\s|$)/i.test(name)) return name;
+  let n = '';
+  const words = name.split(/\s+/).filter((w) => {
+    if (/^papa$/i.test(w)) return false;
+    const arabic = w.match(/^(\d+)\.?$/);
+    if (arabic) { n = romanNumeral_(Number(arabic[1])); return false; }
+    if (/^[IVXL]+\.?$/.test(w)) { n = w.replace('.', ''); return false; }
+    return true;
+  }).map((w) => POPE_NAMES_[w.toLowerCase()] || w);
+  if (!words.length) return name;
+  return ['Papa'].concat(words, n ? [n] : []).join(' ');
+}
+
+function romanNumeral_(n) {
+  let out = '';
+  [[50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].forEach(([v, r]) => { while (n >= v) { out += r; n -= v; } });
+  return out;
 }
 
 const _yearValue_ = (v) => { const m = String(v || '').match(/\b(\d{4})\b/); return m ? Number(m[1]) : ''; };
