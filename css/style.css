@@ -162,7 +162,7 @@ body.has-index .filters { margin-right: 0; padding-right: 0; }
 .filters::-webkit-scrollbar { display: none; }
 .filters .pd { flex: none; }
 .fgroup { display: contents; }
-.ftoggle { display: none; gap: 6px; padding-left: 10px; }
+.filters .ftoggle { display: none; gap: 6px; padding-left: 10px; } /* beats .pd's inline-flex */
 .ftoggle svg.i { width: 17px; height: 17px; }
 .ftoggle[aria-expanded=true] svg.dn { transform: rotate(180deg); }
 .fsep { flex: none; width: 1px; height: 22px; background: var(--sep, rgba(60, 60, 67, .2)); margin: 0 2px; }
@@ -456,7 +456,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   .chips { margin: 0 -16px 18px; padding: 2px 16px; }
   /* sort, then one "Filtri" button that opens the four filters on a row below */
   .filters { flex-wrap: wrap; overflow: visible; margin: 12px 0 22px; padding: 0; }
-  .ftoggle { display: inline-flex; }
+  .filters .ftoggle { display: inline-flex; }
   .fgroup { order: 9; display: none; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; }
   .fgroup.open { display: flex; }
   .bar-in { padding: 0 16px; }

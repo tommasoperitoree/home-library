@@ -414,16 +414,23 @@ test('demo: the A–Z index stays still in its own gutter: the search, the filte
       const r = (el) => el.getBoundingClientRect();
       const ix = r(document.querySelector('#index'));
       const things = [...document.querySelectorAll('.libbar, #libFilters .pd:not([hidden]), #libFilters .fgroup.open, #libNotice .group')].filter((el) => r(el).width);
+      // a pill scrolled out of the filter row is clipped by it, not under the index
+      const row = r(document.querySelector('#libFilters')).right;
+      const right = (el) => (el.closest('#libFilters') ? Math.min(r(el).right, row) : r(el).right);
+      const far = things.reduce((a, el) => (right(el) > right(a) ? el : a));
       return {
         ix: { top: ix.top, bottom: ix.bottom, left: ix.left },
-        rightmost: Math.max(...things.map((el) => r(el).right)),
+        rightmost: right(far), what: far.id || far.className,
         bar: r(document.querySelector('#bar')).bottom, dock: r(document.querySelector('.dock .tabbar')).top,
         sizes: [...new Set([...document.querySelectorAll('#index span')].map((x) => x.getBoundingClientRect().height.toFixed(1)))],
       };
     });
     const at = `${viewport.width}×${viewport.height}`;
     const shut = await look();
-    assert.ok(shut.rightmost <= shut.ix.left, `${at}: nothing under the index (rightmost ${shut.rightmost} ≤ ${shut.ix.left})`);
+    assert.ok(shut.rightmost <= shut.ix.left, `${at}: nothing under the index (${shut.what} ends at ${shut.rightmost} > ${shut.ix.left})`);
+    const wide = viewport.width >= 700;
+    assert.equal(await page.locator('#fToggle').isVisible(), !wide, `${at}: the Filtri button only on a phone`);
+    assert.equal(await page.locator('#availPd').isVisible(), wide, `${at}: on a wider screen the filters are in the row`);
     assert.ok(shut.ix.top >= shut.bar && shut.ix.bottom <= shut.dock, `${at}: between the top bar and the tab bar`);
     assert.equal(shut.sizes.length, 1, `${at}: every letter the same height`);
     if (await page.locator('#fToggle').isVisible()) {
@@ -435,7 +442,7 @@ test('demo: the A–Z index stays still in its own gutter: the search, the filte
       await page.locator('#menu button').nth(labels.reduce((best, t, i) => (n(t) > n(labels[best]) ? i : best), 0)).click();
       await page.locator('#index:not([hidden])').waitFor();
       const open = await look();
-      assert.ok(open.rightmost <= open.ix.left, `${at}: the open filters keep clear too (rightmost ${open.rightmost} ≤ ${open.ix.left})`);
+      assert.ok(open.rightmost <= open.ix.left, `${at}: the open filters keep clear too (${open.what} ends at ${open.rightmost} > ${open.ix.left})`);
       await page.locator('#clearF').click();
     }
     // it doesn't move with the page
