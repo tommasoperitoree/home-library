@@ -216,6 +216,45 @@ test('offline: changes wait on the phone and reach the sheet when the connection
   await ctx.close();
 });
 
+test('Cambia copertina: a photo from the phone goes to Drive, its link to the sheet, and shows on the book', { timeout: 120000 }, async () => {
+  const R = makeRuntime();
+  R.prepare();
+  const ctx = await phoneCtx();
+  await ctx.route(/^https:\/\/script\.google(usercontent)?\.com\//, async (route) => {
+    const req = route.request();
+    const out = req.method() === 'POST'
+      ? R.ctx.doPost({ parameter: {}, postData: { contents: req.postData() || '{}' } })
+      : R.ctx.doGet({ parameter: Object.fromEntries(new URL(req.url()).searchParams) });
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.s });
+  });
+  // Drive, serving the photo back (the real one would be the JPEG the app made).
+  const pic = fs.readFileSync(path.join(ROOT, 'icons/icon-180.png'));
+  await ctx.route(/^https:\/\/lh3\.googleusercontent\.com\//, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: pic }));
+  const all = R.get({ action: 'books' });
+  const b = all.books.find((x) => x.l && !x.cover && all.books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1);
+  assert.ok(b, 'a book without a cover');
+
+  const { page, errors } = await phone(ctx);
+  const code = Buffer.from(JSON.stringify({ t: 'tok' })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  await page.goto(base + '/#connect=' + code);
+  await page.locator('#v-libreria .cell').first().waitFor();
+  await openBook(page, b.t);
+  await page.locator('#dInfo [data-act="cover"]').click();
+  await page.locator('#cpPhoto input').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: pic });
+  await page.locator('#cpPrev img[src^="data:image/jpeg"]').waitFor();
+  await page.locator('#mRight:not([disabled])').click();
+  await toast(page, 'Copertina aggiornata');
+
+  const files = Object.values(R.drive.files);
+  assert.equal(files.length, 1, 'one photo in Drive');
+  assert.equal(files[0].type, 'image/jpeg', 'sent as a JPEG, whatever the camera made');
+  const url = 'https://lh3.googleusercontent.com/d/' + files[0].id;
+  assert.equal(R.get({ action: 'books' }).books.find((x) => x.id === b.id).cover, url, 'its link in the sheet');
+  await page.locator(`#detail img[src="${url}"]`).first().waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('shelf check: scan a shelf, then move a book found there and see what is missing', { timeout: 120000 }, async () => {
   const R = makeRuntime();
   R.prepare();

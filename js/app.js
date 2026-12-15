@@ -6,7 +6,7 @@
 
 import * as api from './api.js';
 import { MEMBERS, SHELVES, LANGUAGES, SUBJECTS, subjectsOf, shelfShort, langLabel, applySettings } from './family.js';
-import { coverHTML, coverInner, clothOf, safeCover, findCover, coverChoices, fillMissing, applyFound, missingCount, onDeadCover, searchBooks, amazonLink } from './covers.js';
+import { coverHTML, coverInner, clothOf, safeCover, isPhoto, photoDataUrl, findCover, coverChoices, fillMissing, applyFound, missingCount, onDeadCover, searchBooks, amazonLink } from './covers.js';
 import * as scanner from './scanner.js';
 import {
   $, $$, esc, fold, plural, isPhone, RM, LS, ICON, face, SPRING, EXIT, lock, unlock,
@@ -375,7 +375,8 @@ const healing = new Set();
 let healQueue = Promise.resolve();
 onDeadCover((url) => { healQueue = healQueue.then(() => heal(url)).catch(() => {}); });
 async function heal(url) {
-  if (S.offline || !S.loaded) return;
+  // A photo that doesn't load (Drive slow, the file just shared) is still the cover.
+  if (S.offline || !S.loaded || isPhoto(url)) return;
   for (const b of S.books.filter((x) => safeCover(x.cover) === url && !healing.has(x.id))) {
     healing.add(b.id);
     const found = await findCover({ ...b, cover: '' }).catch(() => '');
@@ -2032,13 +2033,52 @@ async function coverPickerInto(box, getBook, onPick) {
   $$('.pick', box).forEach((p) => (p.onclick = () => { $$('.pick', box).forEach((x) => x.classList.toggle('on', x === p)); onPick(p.dataset.u); }));
   $('#covUrl', box).onchange = (e) => { const u = safeCover(e.target.value); if (u) onPick(u); };
 }
+// Cambia copertina: one found on the web, a link, or a photo taken with the
+// phone (for the books no catalogue has). A photo is sent at once, not
+// queued: it's too big to wait on the phone, and the sheet gives its link.
 function openCoverPicker(b) {
-  openModal({ title: 'Copertina', left: { label: 'Annulla', fn: closeModal }, right: { label: 'Usa', strong: true, disabled: true, fn: save }, body: `<div class="rvcov"><span class="cbox" id="cpPrev">${coverHTML(b)}</span><p class="cap">${esc(b.title)}</p></div><div id="cpBox"></div>` });
-  let chosen = null;
-  coverPickerInto($('#cpBox'), () => b, (url) => { chosen = url; $('#cpPrev').innerHTML = coverHTML({ ...b, cover: url }); setModal({ right: { label: 'Usa', strong: true, fn: save } }); });
+  openModal({ title: 'Copertina', left: { label: 'Annulla', fn: closeModal }, right: { label: 'Usa', strong: true, disabled: true, fn: save }, body: `<div class="rvcov"><span class="cbox" id="cpPrev">${coverHTML(b)}</span><p class="cap">${esc(b.title)}</p></div>
+    <div class="group"><label class="row" id="cpPhoto">Fotografa la copertina<input type="file" accept="image/*" hidden></label></div>
+    <p class="foot">Inquadra solo la copertina, dritta e senza riflessi.</p><div id="cpBox"></div>` });
+  let chosen = null, photo = null;
+  const ready = () => setModal({ right: { label: 'Usa', strong: true, fn: save } });
+  coverPickerInto($('#cpBox'), () => b, (url) => { chosen = url; photo = null; $('#cpPrev').innerHTML = coverHTML({ ...b, cover: url }); ready(); });
+  $('#cpPhoto input').onchange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try { photo = await photoDataUrl(file); } catch { toast('Non riesco a leggere la foto', 3600); return; }
+    chosen = null;
+    $$('#cpBox .pick').forEach((x) => x.classList.remove('on'));
+    $('#cpPrev').innerHTML = coverHTML({ ...b, cover: '' });
+    const cv = $('#cpPrev .cv'), im = new Image();
+    im.alt = '';
+    im.onload = () => cv.style.setProperty('--r', (im.naturalWidth / im.naturalHeight).toFixed(3));
+    im.src = photo;
+    cv.append(im);
+    ready();
+  };
   async function save() {
+    if (photo) return savePhoto();
     if (chosen === null) return;
     try { await act('setCover', withId(b, { cover: chosen }), 'Copertina aggiornata'); closeModal(); } catch { /* reported */ }
+  }
+  async function savePhoto() {
+    if (!api.canWrite()) return openConnect(true);
+    if (!b.row || String(b.id).startsWith('tmp:')) return toast('Il libro non è ancora sul foglio: riprova tra poco', 3600);
+    setModal({ right: { label: 'Invio…', strong: true, disabled: true } });
+    try {
+      const r = await api.call('uploadCover', { ...ref(b), image: photo });
+      if (r.book) mergeBook(r.book, b.id);
+      api.saveCache(S);
+      renderAll(); refreshDetail();
+      toast('Copertina aggiornata');
+      closeModal();
+    } catch (e) {
+      console.error(e);
+      toast(e.offline ? 'Serve la connessione per inviare la foto' : humanError(e.message), 4200);
+      ready();
+    }
   }
 }
 

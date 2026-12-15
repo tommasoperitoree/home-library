@@ -93,8 +93,34 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   });
   const fetched = [];
   const cache = {}; // CacheService
+  // DriveApp: folders and files by id, enough for the cover photos (covers.gs).
+  const drive = { folders: {}, files: {}, n: 0 };
+  const driveFile = (blob, folder) => {
+    const id = 'F' + ++drive.n;
+    const f = drive.files[id] = { id, name: blob.name, type: blob.type, bytes: blob.bytes, folder, sharing: null, trashed: false };
+    return { getId: () => id, setSharing: (a, p) => { f.sharing = a + ':' + p; }, setTrashed: (v) => { f.trashed = v; } };
+  };
+  const DriveApp = {
+    Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' }, Permission: { VIEW: 'VIEW' },
+    createFolder: (name) => {
+      const id = 'D' + ++drive.n;
+      drive.folders[id] = { id, name, trashed: false };
+      return DriveApp.getFolderById(id);
+    },
+    getFolderById: (id) => {
+      const d = drive.folders[id];
+      if (!d) throw new Error('no folder ' + id);
+      return { getId: () => id, getUrl: () => 'https://drive.google.com/drive/folders/' + id, isTrashed: () => d.trashed, createFile: (blob) => driveFile(blob, id) };
+    },
+    getFileById: (id) => {
+      const f = drive.files[id];
+      if (!f) throw new Error('no file ' + id);
+      return { getId: () => id, setTrashed: (v) => { f.trashed = v; } };
+    },
+  };
   const ctx = {
     console,
+    DriveApp,
     SpreadsheetApp: {
       openById: () => spreadsheet,
       getUi: () => { throw new Error('no ui'); },
@@ -112,6 +138,8 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
     Utilities: {
       formatDate: (d, tz, f) => f.replace('yyyy', d.getFullYear()).replace('MM', String(d.getMonth() + 1).padStart(2, '0')).replace('dd', String(d.getDate()).padStart(2, '0')),
       getUuid: () => 'aaaaaaaa-bbbb-cccc-dddd-' + Math.random().toString(16).slice(2, 14).padEnd(12, '0'),
+      base64Decode: (s) => [...Buffer.from(s, 'base64')],
+      newBlob: (bytes, type, name) => ({ bytes, type, name }),
       base64EncodeWebSafe: (s) => Buffer.from(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
       sleep() {},
     },
@@ -132,7 +160,7 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   // Reads need the token like writes; `anon: true` leaves it out.
   const get = (parameter, anon) => JSON.parse(ctx.doGet({ parameter: anon ? parameter : { token: props.WRITE_TOKEN, ...parameter } }).s);
   const prepare = () => ctx.prepareSheet_(spreadsheet);
-  return { ctx, sheets, props, post, get, fetched, prepare };
+  return { ctx, sheets, props, post, get, fetched, prepare, drive };
 }
 
 module.exports = { makeRuntime, assert };

@@ -509,6 +509,8 @@ function localScript(look = {}) {
         return ok(b);
       }
       if (a === 'setCover') { const b = need(p); b.cover = p.cover; return ok(b); }
+      // A photo goes to the family's Drive (apps-script/covers.gs): the demo has none.
+      if (a === 'uploadCover') { need(p); throw new Error('Nella prova le foto non si salvano: serve il foglio di casa'); }
       if (a === 'updateBook') {
         const b = need(p), q = p.patch || {};
         const map = { title: 't', author: 'a', publisher: 'pub', year: 'year', language: 'lang', isbn: 'isbn', notes: 'notes', seriesName: 'sn', seriesOrder: 'so', cover: 'cover', copies: 'copies', library: 'l', subjects: 'subjects', format: 'f', borrowedFrom: 'bf' };

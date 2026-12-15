@@ -265,6 +265,7 @@ function isPlaceholder_(size, bytes) {
  * again later), or null to leave it.
  */
 function betterCover_(book, url) {
+  if (isPhotoCover_(url)) return null; // someone photographed it: that's the cover
   const now = coverState_(url);
   if (now.state === 'ok') return null;
   if (now.state === 'dead') return findCoverForBook_(book) || '';
@@ -346,4 +347,87 @@ function backfillBooks() {
   } finally {
     if (guard) guard.releaseLock();
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// PHOTOS: a cover photographed with the phone
+// ─────────────────────────────────────────────────────────────────────────
+// For the books no catalogue has a cover for. The app shrinks the photo
+// (about 1200 px on the long side, a JPEG of 100–300 KB) and sends it as a
+// data URL; the script saves it in a Drive folder of its own, shares it as
+// "anyone with the link can view" and writes its link into Cover URL. The
+// link is the image itself (lh3.googleusercontent.com/d/<id>), so it shows in
+// an <img> like any other cover. A new photo of the same book, or another
+// cover chosen for it, sends the old photo to the Drive trash.
+// The folder's id is kept in the script property COVER_FOLDER_ID; delete the
+// property and the next photo makes a new folder.
+const PHOTO_FOLDER = 'Libreria — copertine';
+const PHOTO_URL = 'https://lh3.googleusercontent.com/d/';
+const PHOTO_MAX_CHARS = 4 * 1024 * 1024; // base64: about 3 MB of picture
+
+/** A cover that is one of our photos: never replaced by a search. */
+function isPhotoCover_(url) {
+  return String(url || '').indexOf(PHOTO_URL) === 0;
+}
+
+/**
+ * Run once from the editor after updating the script: Google asks for access
+ * to Drive (for the photos), and the folder is made. Until then a photo from
+ * the app fails, and so may the web app's other answers.
+ */
+function authorizeCoverPhotos() {
+  const f = photoFolder_();
+  Logger.log('Foto delle copertine in: ' + f.getUrl());
+}
+
+function photoFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('COVER_FOLDER_ID');
+  if (id) {
+    try {
+      const f = DriveApp.getFolderById(id);
+      if (!f.isTrashed()) return f;
+    } catch (e) { /* gone: make another */ }
+  }
+  const f = DriveApp.createFolder(PHOTO_FOLDER);
+  props.setProperty('COVER_FOLDER_ID', f.getId());
+  return f;
+}
+
+function trashPhoto_(url) {
+  if (!isPhotoCover_(url)) return;
+  try {
+    DriveApp.getFileById(url.slice(PHOTO_URL.length).split(/[?=#]/)[0]).setTrashed(true);
+  } catch (e) { /* already gone, or not ours */ }
+}
+
+// { id | row+title, image: 'data:image/jpeg;base64,…' } → the book, with the photo as its cover.
+function handleUploadCover(ss, p) {
+  const m = String(p.image || '').match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return jsonResponse({ error: 'La foto non è un\'immagine' });
+  if (m[2].length > PHOTO_MAX_CHARS) return jsonResponse({ error: 'La foto è troppo grande' });
+  // Find the book before saving anything, so a deleted book leaves no file behind.
+  const t = _booksTable_(ss); // api.gs
+  const i = _needBookIndex_(t, p);
+  if (t.col('coverurl') < 0) return jsonResponse({ error: 'Books sheet missing Cover URL (or Cover) column' });
+  const idC = t.col('bookid'), titleC = t.col('title');
+  const name = [idC >= 0 ? t.values[i][idC] : '', titleC >= 0 ? t.values[i][titleC] : ''].map((s) => String(s || '').trim()).filter(Boolean).join(' ').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 120) || 'copertina';
+  const ext = m[1] === 'image/png' ? '.png' : m[1] === 'image/webp' ? '.webp' : '.jpg';
+  // Drive takes a few seconds: done outside the lock, the sheet written under it.
+  const file = photoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], name + ext));
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  const url = PHOTO_URL + file.getId();
+  let old = '';
+  const out = withLock_(() => {
+    const now = _booksTable_(ss);
+    const k = _findBookIndex_(now, p);
+    if (k < 0) return null;
+    const c = now.col('coverurl');
+    old = String(now.values[k][c] || '').trim();
+    now.sheet.getRange(k + 1, c + 1).setValue(url);
+    return _bookResponse_(ss, k + 1);
+  });
+  if (!out) { file.setTrashed(true); return jsonResponse({ error: 'book not found: ' + (p.title || '') }); }
+  if (old !== url) trashPhoto_(old);
+  return out;
 }

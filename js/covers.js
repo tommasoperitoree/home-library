@@ -24,6 +24,29 @@ const CLOTH = [
 ];
 export const clothOf = (b) => CLOTH[hash(b.title + '\u0001' + b.author) % CLOTH.length];
 
+// A cover someone photographed with the phone: saved in the family's Drive
+// (apps-script/covers.gs uploadCover). It is the cover: never searched for again.
+export const PHOTO_URL = 'https://lh3.googleusercontent.com/d/';
+export const isPhoto = (url) => String(url || '').startsWith(PHOTO_URL);
+
+/** A photo from the camera or the library, shrunk to `max` px on its long side: a JPEG data URL. */
+export async function photoDataUrl(file, max = 1200) {
+  const src = URL.createObjectURL(file);
+  try {
+    const im = new Image();
+    im.src = src;
+    await im.decode(); // turned the right way up by the browser (EXIF orientation)
+    const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(im.naturalWidth * k);
+    c.height = Math.round(im.naturalHeight * k);
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85);
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+}
+
 export function safeCover(url) {
   const u = String(url || '').trim().replace(/^http:\/\/(books\.google|books\.googleusercontent)/, 'https://$1');
   return /^https:\/\//.test(u) ? u : '';
