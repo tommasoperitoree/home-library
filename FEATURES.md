@@ -33,8 +33,8 @@ In this order.
 | B1 Each request reads each tab once [M] | Every write re-reads ReadLog and ToRead twice and writes cell by cell: the reason the script takes seconds. |
 | M1 `app.js` split by screen, Prettier and ESLint [M] | One formatting PR, then one PR per screen. |
 | M2 One source for each rule [M] | A parity test between `localScript` and the script; family, shelves and subjects defined once. |
-| S3 steps 2–3, F6 Per-device keys [M] | ZXing with `integrity` and a CSP; then one key per device, cut off one at a time. |
-| S6 A separate Google account for deploys [S] | The deploy token is the owner's personal account. |
+| S3 step 2, a Content Security Policy [S] | After the inline `onload`/`onerror` in `js/covers.js` become listeners. |
+| S3 step 3, F6 Per-device keys [M] | One key per device, cut off one at a time. Not needed while only the family's phones have the link. |
 | S7 Public defaults, Shortcut secret [S] | Generic family and room names in the code; say that sharing the iOS Shortcut shares its secret. |
 | F5 Change log [S] | "Modifiche recenti" from the Writes tab (after S5). |
 | F7 A rating or a note with Letto; Consiglia a… [S] | |
@@ -162,6 +162,7 @@ In this order.
 - Connection link (`#connect=`) instead of a token in the source. The library is private: reading needs the token too (POST `books`; GET `books`/`stats` refuse without it); a device without it sees only "Collega questo dispositivo" and the demo, keeps no copy, and disconnecting deletes its copy. [#9] [#24]
 - `showConnectLink` (sheet menu) and `rotateWriteToken`. [#9] The key never goes in a URL: every request is a POST. A replaced key drops the device's copy of the library but not the changes waiting to be sent: the lock screen says how many, and the new link sends them; Scollega deletes them too.
 - Demo on an invented library (`data/demo/`, `scripts/make_demo.py`), with no library data in the repo; `?demo` mode on the bundled data. [#24]
+- ZXing, the only code loaded from another site, is checked against the published file's hash (`integrity`); the workflows' actions are pinned to commits; the README explains why deploys should use a Google account made only for the library. [#48]
 
 ### Look and feel
 
@@ -246,3 +247,4 @@ In this order.
 [#44]: https://github.com/tommasoperitoree/home-library/pull/44
 [#45]: https://github.com/tommasoperitoree/home-library/pull/45
 [#46]: https://github.com/tommasoperitoree/home-library/pull/46
+[#48]: https://github.com/tommasoperitoree/home-library/pull/48
