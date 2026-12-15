@@ -1203,3 +1203,32 @@ t('A write sent twice with the same rid is done once (a change queued offline, s
   assert.ok(R.post({ action: 'saveWish', token: T, title: '', rid: 'r-3' }).error);
   assert.ok(R.post({ action: 'saveWish', token: T, title: 'Ora sì', rid: 'r-3' }).ok);
 });
+
+t('Text written to the sheet stays text: never a formula, never a date', () => {
+  const R9 = makeRuntime();
+  R9.prepare();
+  const formulas = () => Object.values(R9.sheets).flatMap((s) => s._formulas);
+  const b = R9.post({ action: 'addBook', token: T, title: '=SOMMA(1;2)', author: '+39 Rossi', shelf: 'Libreria - scala', seriesName: 'Serie', seriesOrder: '1/2', notes: '3/4 della pagina' }).book;
+  assert.equal(b.t, '=SOMMA(1;2)');
+  assert.equal(b.a, '+39 Rossi');
+  assert.equal(String(b.so), '1/2');
+  assert.equal(b.notes, '3/4 della pagina'); // not a date-like whole value: untouched either way
+  const e = R9.post({ action: 'updateBook', token: T, id: b.id, title: b.t, patch: { notes: '12/5', title: '-Rumore bianco', author: '@autore' } }).book;
+  assert.equal(e.notes, '12/5');
+  assert.equal(e.t, '-Rumore bianco');
+  assert.equal(e.a, '@autore');
+  const l = R9.post({ action: 'lendBook', token: T, id: b.id, title: e.t, lentBy: 'Tommi', borrowedBy: '=HYPERLINK("https://x.example/";"Sara")', notes: '=1+1' }).loan;
+  assert.equal(l.borrowedBy, '=HYPERLINK("https://x.example/";"Sara")');
+  assert.equal(l.notes, '=1+1');
+  assert.equal(R9.post({ action: 'setHeldBy', token: T, id: b.id, title: e.t, heldBy: '=A1' }).book.h, '=A1');
+  const w = R9.post({ action: 'saveWish', token: T, title: '=2+2', author: '1/3', notes: '-' }).wish;
+  assert.equal(w.t, '=2+2');
+  assert.equal(w.a, '1/3');
+  // Read back from the sheet itself, not from the answers.
+  const d = R9.get({ action: 'books' });
+  assert.ok(d.books.some((x) => x.t === '-Rumore bianco' && x.notes === '12/5' && x.h === '=A1'));
+  assert.ok(d.loans.some((x) => x.borrowedBy.startsWith('=HYPERLINK')));
+  assert.deepEqual(formulas(), [], 'nothing became a formula');
+  // Numbers and dates are written as they are.
+  assert.equal(typeof R9.sheets.Books._data().at(-1)[head('Books', R9).indexOf('Copies')], 'number');
+});

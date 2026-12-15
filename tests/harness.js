@@ -38,6 +38,17 @@ function makeSheet(name, rows) {
   const rowAt = (n) => { while (data.length < n) data.push([]); return pad(data[n - 1]); };
   const validations = {}; // column (1-based) → rule
   const fmt = { setBackground() { return fmt; }, setFontColor() { return fmt; }, setFontWeight() { return fmt; }, clearDataValidations() { return fmt; } };
+  // What Sheets does with a string it's given: one starting with ' is text
+  // (the ' isn't kept), one starting with = is a formula (#ERROR! here, and
+  // noted in `formulas`), and one that reads as a day/month becomes a date.
+  const formulas = [];
+  const put = (v) => {
+    if (typeof v !== 'string') return v;
+    if (v[0] === "'") return v.slice(1);
+    if (v[0] === '=') { formulas.push(v); return '#ERROR!'; }
+    const m = v.trim().match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/);
+    return m ? new Date(+(m[3] || 2026), m[2] - 1, +m[1]) : v;
+  };
   const sheet = {
     name,
     getName: () => name,
@@ -46,7 +57,7 @@ function makeSheet(name, rows) {
     getLastColumn: () => width(),
     getMaxRows: () => 1000,
     getMaxColumns: () => width(),
-    appendRow: (row) => { data.push(pad(row.slice())); },
+    appendRow: (row) => { data.push(pad(row.map(put))); },
     deleteRow: (n) => { data.splice(n - 1, 1); },
     insertColumnBefore: (c) => { cols = width() + 1; data.forEach((r) => { pad(r); r.splice(c - 1, 0, ''); }); },
     insertColumnAfter: (c) => { cols = width() + 1; data.forEach((r) => { pad(r); r.splice(c, 0, ''); }); },
@@ -56,8 +67,8 @@ function makeSheet(name, rows) {
       ...fmt,
       getValue: () => (data[row - 1] || [])[col - 1] ?? '',
       getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (data[row - 1 + i] || [])[col - 1 + j] ?? '')),
-      setValue: (v) => { rowAt(row)[col - 1] = v; },
-      setValues: (vs) => vs.forEach((r, i) => r.forEach((v, j) => { rowAt(row + i)[col - 1 + j] = v; })),
+      setValue: (v) => { rowAt(row)[col - 1] = put(v); },
+      setValues: (vs) => vs.forEach((r, i) => r.forEach((v, j) => { rowAt(row + i)[col - 1 + j] = put(v); })),
       setDataValidation: (rule) => { validations[col] = rule; },
       getDataValidation: () => {
         const r = validations[col];
@@ -65,6 +76,7 @@ function makeSheet(name, rows) {
       },
     }),
     _data: () => data,
+    _formulas: formulas,
     _validations: validations,
   };
   return sheet;

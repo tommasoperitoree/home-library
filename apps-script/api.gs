@@ -501,7 +501,7 @@ function handleUpdateBook(ss, p) {
       if (key === 'format') v = joinShelves_(normalizeFormats_(v));
       if (key === 'language') v = v ? normalizeLanguage(v) : '';
       if (key === 'subjects') v = formatSubjects_(Array.isArray(patch[key]) ? patch[key] : v);
-      t.sheet.getRange(rowNum, c + 1).setValue(v);
+      t.sheet.getRange(rowNum, c + 1).setValue(cellText_(v));
       t.values[i][c] = v;
     }
     if ('copies' in patch || 'library' in patch) _keepCopies_(t, i);
@@ -519,7 +519,7 @@ function _renameInLoans_(ss, oldTitle, newTitle) {
   const c = values[0].map(normalizeHeaderKey).indexOf('booktitle');
   if (c < 0) return;
   for (let r = 1; r < values.length; r++) {
-    if (String(values[r][c] || '').trim() === oldTitle) sheet.getRange(r + 1, c + 1).setValue(newTitle);
+    if (String(values[r][c] || '').trim() === oldTitle) sheet.getRange(r + 1, c + 1).setValue(cellText_(newTitle));
   }
 }
 
@@ -551,7 +551,7 @@ function handleSetHeldBy(ss, p) {
     const i = _needBookIndex_(t, p);
     const heldC = t.col('heldby');
     if (heldC < 0) return jsonResponse({ error: 'Books sheet missing Held By column' });
-    t.sheet.getRange(i + 1, heldC + 1).setValue(String(p.heldBy || '').trim());
+    t.sheet.getRange(i + 1, heldC + 1).setValue(cellText_(String(p.heldBy || '').trim()));
     if (p.library !== undefined && p.library !== null) _placeCopy_(t, i, p.library, p.from);
     return _bookResponse_(ss, i + 1);
   });
@@ -741,7 +741,7 @@ function _appendToLog_(log, id, reader, date, col) {
   row[log.c.reader] = reader;
   const c = log.c[col || 'finished'];
   if (c >= 0) row[c] = _asDate_(date);
-  log.sheet.appendRow(row);
+  log.sheet.appendRow(cellRow_(row));
 }
 // The member's open row for the book (Started, no Finished), or -1.
 function _openRow_(log, id, reader) {
@@ -879,7 +879,7 @@ function _setShelves_(t, i, shelves) {
   const c = t.col('library');
   if (c < 0) return;
   const v = joinShelves_(shelves);
-  t.sheet.getRange(i + 1, c + 1).setValue(v);
+  t.sheet.getRange(i + 1, c + 1).setValue(cellText_(v));
   t.values[i][c] = v;
   _keepCopies_(t, i);
   _ownedNow_(t, i);
@@ -1062,7 +1062,7 @@ function handleLendBook(ss, p) {
       borrowedbyexternal: borrowedBy, borrowedby: borrowedBy, datelent: p.dateLent ? new Date(p.dateLent) : new Date(),
       expectedreturn: p.expectedReturn ? new Date(p.expectedReturn) : '', notes: p.notes || '',
     };
-    sheet.appendRow(header.map((k) => (k in fields ? fields[k] : '')));
+    sheet.appendRow(cellRow_(header.map((k) => (k in fields ? fields[k] : ''))));
     const loan = _loanFromRow_(header, sheet.getRange(sheet.getLastRow(), 1, 1, header.length).getValues()[0]);
     delete loan._returned;
     return jsonResponse({ ok: true, loanId: id, row: sheet.getLastRow(), loan });
@@ -1254,7 +1254,7 @@ function _appendBooksRow_(ss, fields) {
     const v = fields[key];
     if (i >= 0 && v !== undefined && v !== null && v !== '') row[i] = v;
   }
-  t.sheet.appendRow(row);
+  t.sheet.appendRow(cellRow_(row));
   return t.sheet.getLastRow();
 }
 
@@ -1298,7 +1298,7 @@ function _appendToReview_(ss, fields) {
     const v = fields[String(name).trim()];
     if (v !== undefined && v !== null && v !== '') row[i] = v;
   });
-  sheet.appendRow(row);
+  sheet.appendRow(cellRow_(row));
   return sheet.getLastRow();
 }
 
@@ -1365,6 +1365,20 @@ function normalizeLanguage(raw) {
 }
 
 const isDate_ = (v) => Object.prototype.toString.call(v) === '[object Date]';
+
+// Text written to the sheet stays the text that was typed. Sheets turns a
+// string starting with = (or + - @) into a formula, and one that looks like a
+// date or a fraction ("3/4", "1-2", "12.5.2020") into a date: a title, a note,
+// a borrower's name or a series number typed that way would be lost. A
+// leading apostrophe tells Sheets "this is text"; it isn't part of the value
+// (getValue gives the text back without it). Numbers and dates pass as they are.
+const FORMULA_START_ = /^[=+\-@]/;
+const DATE_LIKE_ = /^\d{1,4}\s*[\/.\-]\s*\d{1,4}(\s*[\/.\-]\s*\d{1,4})?$/;
+function cellText_(v) {
+  if (typeof v !== 'string' || !v) return v;
+  return FORMULA_START_.test(v) || DATE_LIKE_.test(v.trim()) ? "'" + v : v;
+}
+const cellRow_ = (row) => row.map(cellText_);
 
 function formatDateDMY(value) {
   if (!value) return '';

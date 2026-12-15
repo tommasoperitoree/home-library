@@ -391,7 +391,7 @@ function mergeDuplicates_(ss) {
       const dates = g.rows.map((i) => t.values[i][c(k)]).filter(isDate_);
       if (dates.length) row[c(k)] = new Date(Math.min.apply(null, dates.map((d) => d.getTime())));
     });
-    t.sheet.getRange(keep + 1, 1, 1, row.length).setValues([row]);
+    t.sheet.getRange(keep + 1, 1, 1, row.length).setValues([cellRow_(row)]); // api.gs: text stays text
     const keepId = c('bookid') >= 0 ? String(row[c('bookid')] || '').trim() : '';
     others.forEach((i) => {
       const id = c('bookid') >= 0 ? String(t.values[i][c('bookid')] || '').trim() : '';
@@ -455,7 +455,7 @@ function tidyTitles_(ss) {
   const c = t.col('title');
   const col = t.values.slice(1).map((row) => [row[c]]);
   todo.forEach((x) => { col[x.i - 1] = [x.to]; });
-  t.sheet.getRange(2, c + 1, col.length, 1).setValues(col);
+  t.sheet.getRange(2, c + 1, col.length, 1).setValues(col.map(cellRow_)); // api.gs: text stays text
   const renamed = {};
   todo.forEach((x) => { if (!(x.from in renamed)) { renamed[x.from] = true; _renameInLoans_(ss, x.from, x.to); } });
   return todo.length;
@@ -545,7 +545,7 @@ function tidyAuthors_(ss) {
   const todo = authorsToTidy_(ss);
   todo.forEach((x) => {
     const c = x.t.col('author');
-    x.t.sheet.getRange(x.i + 1, c + 1).setValue(x.to);
+    x.t.sheet.getRange(x.i + 1, c + 1).setValue(cellText_(x.to));
     x.t.values[x.i][c] = x.to;
   });
   return todo.length;

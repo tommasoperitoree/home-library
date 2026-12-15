@@ -107,7 +107,7 @@ function enrichBooksBatch_(ss) {
       if (row < 0) return; // deleted or filled in meanwhile
       if (!info || !info.title) return moveNotFoundRowToToReview_(ss, sheet, row, isbn);
       const fields = infoToBookFields_(info);
-      for (const key in fields) if (C(key) >= 0) sheet.getRange(row, C(key) + 1).setValue(fields[key]);
+      for (const key in fields) if (C(key) >= 0) sheet.getRange(row, C(key) + 1).setValue(cellText_(fields[key]));
     }, 20000);
   }
 }
@@ -203,7 +203,7 @@ function processToReviewBatch_(ss) {
       const row = _rowByIsbn_(sheet, isbn, true);
       if (row < 0) return; // typed in or dismissed from the app meanwhile
       const current = sheet.getRange(row, 1, 1, header.length).getValues()[0];
-      const setCell = (key, value) => { if (c(key) >= 0) sheet.getRange(row, c(key) + 1).setValue(value); };
+      const setCell = (key, value) => { if (c(key) >= 0) sheet.getRange(row, c(key) + 1).setValue(cellText_(value)); };
       if (!info || !info.title) {
         setCell('reviewstatus', 'Manca Titolo');
         setCell('scannote', notFoundNote_());
