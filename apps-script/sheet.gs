@@ -58,9 +58,9 @@ function onEdit(e) {
 // SHELVES: the shelves when the sheet has no Settings tab (settings.gs loads
 // the tab's into this array); shelves already in Books are added.
 const SHELVES = [
-  'Libreria bianca - mansarda', 'Libreria legno - mansarda', 'Cubotti - mansarda',
-  'Libreria bianca - cameretta piccoli', 'Cubotti - cameretta piccoli', 'Cubotti - cameretta grandi',
-  'Mensola - cameretta grandi', 'Mensola - letto Ale', 'Libreria - scala',
+  'Libreria bianca - soggiorno', 'Libreria legno - soggiorno', 'Cubotti - soggiorno',
+  'Libreria bianca - studio', 'Cubotti - studio', 'Cubotti - camera',
+  'Mensola - camera', 'Mensola - corridoio', 'Libreria - ingresso',
 ];
 const LANGUAGE_VALUES = ['Italian', 'English', 'Spanish', 'German', 'French', 'Latin', 'Portuguese', 'Swedish'];
 const REVIEW_STATUSES = ['Manca Titolo', 'Manca Autore', 'Pronto', 'Duplicato'];

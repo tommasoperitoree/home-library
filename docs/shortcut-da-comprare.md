@@ -24,7 +24,7 @@ Under it, tap "If there's no input" → **Get Clipboard**. That way it also work
 
 ## 4. Ask who wants the book
 
-Add **List** with these items: `Papà`, `Mamma`, `Tommi`, `Vitto`, `Checco`, `Giachi`, `Gio`, `Ale`, `Per tutti`.
+Add **List** with the names in the sheet's Settings tab, Family column (spelled the same), then `Per tutti`.
 
 Below it add **Choose from List** and set its prompt to `Chi lo vorrebbe?`.
 

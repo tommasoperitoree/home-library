@@ -15,7 +15,7 @@ In this order.
 
 | Idea | Notes |
 |---|---|
-| U3 One spelling of a shelf on a book's page [S] | The status card says "Cubotti · Mansarda", the Scaffale row "Cubotti - mansarda". |
+| U3 One spelling of a shelf on a book's page [S] | The status card says "Cubotti · Soggiorno", the Scaffale row "Cubotti - soggiorno". |
 | U4 Lock screen without the app's chrome [S] | It shows the tab bar, + and ⋯, and a stray "I miei libri" title. |
 | F1 "Non è più nostro" instead of deleting [S] | Given away, sold, lost: the row stays with its reads, out of Libreria and the counts; a "Non più in casa" filter. Deleting today erases everyone's reading history (B3). |
 | F2 Loan history and borrower pages [S] | Returned loans are in the sheet but never shown (B4): "Prestiti passati" on a book, a page per borrower, suggestions from every past borrower. |
@@ -33,7 +33,6 @@ In this order.
 | M2 One source for each rule [M] | A parity test between `localScript` and the script; family, shelves and subjects defined once. |
 | S3 step 2, a Content Security Policy [S] | After the inline `onload`/`onerror` in `js/covers.js` become listeners. |
 | S3 step 3, F6 Per-device keys [M] | One key per device, cut off one at a time. Not needed while only the family's phones have the link. |
-| S7 Public defaults, Shortcut secret [S] | Generic family and room names in the code; say that sharing the iOS Shortcut shares its secret. |
 | F5 Change log [S] | "Modifiche recenti" from the Writes tab (after S5). |
 | F7 A rating or a note with Letto; Consiglia a… [S] | |
 | F8 Missing volumes of a series; other editions [S] | "Hai 1, 2 e 4: manca il 3"; "ce l'abbiamo in un'altra edizione". |
@@ -112,6 +111,7 @@ In this order.
 
 - Each person's counts and a sheet with their books; totals (titles, copies, authors, series); books per shelf, tapping through to Libreria. [#4] [#9]
 - Shelves, family and subjects in one place: the sheet's **Settings** tab (see [The sheet and the script](#the-sheet-and-the-script)). A new person gets an initial for a face. [#35]
+- The family's names, drawn faces and shelves are private: faces in the Settings tab's Face column (SVG), sent only to connected devices with the library and shown as images; the code, demo, tests and screenshots use invented ones. The script copied the old public face files into the tab once (`seedFaces_`). [#50]
 
 ### Authors
 
@@ -195,7 +195,7 @@ In this order.
 - **Titles** are "Titolo. Sottotitolo" (`tidyTitle_`): applied to new rows, edits and catalogue lookups; `tidyTitles` (one-time) fixed the old ones. [#15]
 - **Loan beats hand:** a book on loan shows as lent even if someone at home is marked as holding it. [#8]
 - **ToReview** only holds scanned ISBNs no catalogue knows. Found books go straight to Books; a confirmed miss is retried at most once a day, and the app lists it as "da completare" until someone types it in. [#5] [#7] [#10]
-- **Reading** lives in ReadLog, one row per reading (a re-read is a second row; the app shows the latest). Names are shown in family order: Papà, Mamma, Tommi, Vitto, Checco, Giachi, Gio, Ale (the Settings tab's Family column). [#10] [#23] [#35]
+- **Reading** lives in ReadLog, one row per reading (a re-read is a second row; the app shows the latest). Names are shown in family order (the Settings tab's Family column). [#10] [#23] [#35]
 - **BookID** is permanent and never reused; a copy on another shelf is the same BookID. [#10]
 - **Subjects**: at most three, only from the list; old free-text headings stay until the backfill or someone replaces them. [#10]
 - **The write key is not a secret from the family**, only from the public: it travels in the connection link and lives on each device. [#24]
@@ -248,3 +248,4 @@ In this order.
 [#46]: https://github.com/tommasoperitoree/home-library/pull/46
 [#48]: https://github.com/tommasoperitoree/home-library/pull/48
 [#49]: https://github.com/tommasoperitoree/home-library/pull/49
+[#50]: https://github.com/tommasoperitoree/home-library/pull/50

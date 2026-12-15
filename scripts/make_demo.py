@@ -28,9 +28,9 @@ def in_year(month, day=12):
     return (d if d <= TODAY else d.replace(year=TODAY.year - 1)).isoformat()
 
 
-BIANCA, LEGNO, CUBOTTI = 'Libreria bianca - mansarda', 'Libreria legno - mansarda', 'Cubotti - mansarda'
-PICCOLI, CUB_PICCOLI = 'Libreria bianca - cameretta piccoli', 'Cubotti - cameretta piccoli'
-GRANDI, MENSOLA, ALE, SCALA = 'Cubotti - cameretta grandi', 'Mensola - cameretta grandi', 'Mensola - letto Ale', 'Libreria - scala'
+BIANCA, LEGNO, CUBOTTI = 'Libreria bianca - soggiorno', 'Libreria legno - soggiorno', 'Cubotti - soggiorno'
+PICCOLI, CUB_PICCOLI = 'Libreria bianca - studio', 'Cubotti - studio'
+GRANDI, MENSOLA, ALE, SCALA = 'Cubotti - camera', 'Mensola - camera', 'Mensola - corridoio', 'Libreria - ingresso'
 
 # title, author, year, subjects, shelves ('' for digital only), extra fields
 BOOKS = [
@@ -102,19 +102,19 @@ BOOKS = [
 READS = [
     ('Il nome della rosa', 'Papà', in_year(2)), ('Il Gattopardo', 'Papà', in_year(5)), ('Moby Dick', 'Papà', '2024-08-20'),
     ('Orgoglio e pregiudizio', 'Mamma', in_year(1)), ('Piccole donne', 'Mamma', '2023-07-02'), ('Anna Karenina', 'Mamma', in_year(9)),
-    ('1984', 'Tommi', in_year(1, 20)), ('La fattoria degli animali', 'Tommi', in_year(3)), ('Il visconte dimezzato', 'Tommi', in_year(4)),
-    ('Il barone rampante', 'Tommi', in_year(6)), ('Se questo è un uomo', 'Tommi', in_year(9, 3)), ('Delitto e castigo', 'Tommi', in_year(10)),
-    ('Lo Hobbit', 'Tommi', '2019-06-15'), ('Il Signore degli Anelli', 'Tommi', '2020-01-30'), ('Frankenstein', 'Tommi', '2024-11-02'),
-    ('Harry Potter e la pietra filosofale', 'Vitto', in_year(3)), ('Harry Potter e la camera dei segreti', 'Vitto', in_year(7)),
-    ('Il piccolo principe', 'Checco', in_year(4)), ('Le avventure di Pinocchio', 'Gio', in_year(2)), ('Cuore', 'Giachi', '2025-03-10'),
+    ('1984', 'Marco', in_year(1, 20)), ('La fattoria degli animali', 'Marco', in_year(3)), ('Il visconte dimezzato', 'Marco', in_year(4)),
+    ('Il barone rampante', 'Marco', in_year(6)), ('Se questo è un uomo', 'Marco', in_year(9, 3)), ('Delitto e castigo', 'Marco', in_year(10)),
+    ('Lo Hobbit', 'Marco', '2019-06-15'), ('Il Signore degli Anelli', 'Marco', '2020-01-30'), ('Frankenstein', 'Marco', '2024-11-02'),
+    ('Harry Potter e la pietra filosofale', 'Giulia', in_year(3)), ('Harry Potter e la camera dei segreti', 'Giulia', in_year(7)),
+    ('Il piccolo principe', 'Luca', in_year(4)), ('Le avventure di Pinocchio', 'Elena', in_year(2)), ('Cuore', 'Pietro', '2025-03-10'),
 ]
-READING = [('Il nome della rosa', 'Tommi', ago(12)), ('I fratelli Karamazov', 'Mamma', ago(30)), ('Harry Potter e il prigioniero di Azkaban', 'Vitto', ago(5))]
-TO_READ = [('Il cavaliere inesistente', 'Tommi', ago(90)), ('Cent\'anni di solitudine', 'Tommi', ago(40)), ('Dracula', 'Tommi', ago(10)),
+READING = [('Il nome della rosa', 'Marco', ago(12)), ('I fratelli Karamazov', 'Mamma', ago(30)), ('Harry Potter e il prigioniero di Azkaban', 'Giulia', ago(5))]
+TO_READ = [('Il cavaliere inesistente', 'Marco', ago(90)), ('Cent\'anni di solitudine', 'Marco', ago(40)), ('Dracula', 'Marco', ago(10)),
            ('Guerra e pace', 'Papà', ago(60))]
-HELD = {'Il nome della rosa': 'Tommi', 'Il sentiero dei nidi di ragno': 'Tommi', 'Harry Potter e il prigioniero di Azkaban': 'Vitto',
+HELD = {'Il nome della rosa': 'Marco', 'Il sentiero dei nidi di ragno': 'Marco', 'Harry Potter e il prigioniero di Azkaban': 'Giulia',
         'I fratelli Karamazov': 'Mamma'}
 # title, lent by, borrowed by (invented), lent days ago, due in days (negative: late)
-LOANS = [('La coscienza di Zeno', 'Tommi', 'Sara B.', 75, -15), ('Il vecchio e il mare', 'Mamma', 'Luca R.', 20, 40),
+LOANS = [('La coscienza di Zeno', 'Marco', 'Sara B.', 75, -15), ('Il vecchio e il mare', 'Mamma', 'Luca R.', 20, 40),
          ('Ventimila leghe sotto i mari', 'Papà', 'famiglia Rossi', 9, None)]
 
 
@@ -146,7 +146,7 @@ def main():
         by_title[title].setdefault('tr', {})[who] = day
     for title, who in HELD.items():
         by_title[title]['h'] = who
-    order = ['Papà', 'Mamma', 'Tommi', 'Vitto', 'Checco', 'Giachi', 'Gio', 'Ale']
+    order = ['Papà', 'Mamma', 'Marco', 'Giulia', 'Luca', 'Pietro', 'Elena', 'Davide']
     for b in books:
         if 'rb' in b:
             b['rb'].sort(key=order.index)

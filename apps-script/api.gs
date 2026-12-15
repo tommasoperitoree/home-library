@@ -640,7 +640,7 @@ function handleSetCover(ss, p) {
 // ReadLog: BookID | Reader | Finished. One row per person per book (marking
 // it read again moves the date). Names in FAMILY_MEMBERS order everywhere:
 // the Settings tab's Family column (settings.gs), or this list without one.
-const FAMILY_MEMBERS = ['Papà', 'Mamma', 'Tommi', 'Vitto', 'Checco', 'Giachi', 'Gio', 'Ale'];
+const FAMILY_MEMBERS = ['Papà', 'Mamma', 'Marco', 'Giulia', 'Luca', 'Pietro', 'Elena', 'Davide'];
 
 function parseReadBy_(value) {
   return String(value || '').split(/\s*[,;]\s*/).map((s) => s.trim()).filter(Boolean);

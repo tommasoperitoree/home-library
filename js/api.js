@@ -586,9 +586,9 @@ const demoServer = (() => {
     const [books, loans] = await Promise.all([get('data/demo/books.json'), get('data/demo/loans.json')]);
     db = {
       books: books.map((b, i) => ({ ...b, r: b.r || i + 2, id: b.id || bid(i + 1) })), loans,
-      review: [{ isbn: '9791255022077', library: 'Libreria - scala', status: 'Manca Titolo', added: todayISO() }],
+      review: [{ isbn: '9791255022077', library: 'Libreria - ingresso', status: 'Manca Titolo', added: todayISO() }],
       wish: [
-        { w: 'W0001', t: 'Il signore degli anelli', a: 'J. R. R. Tolkien', isbn: '9788845292613', link: 'https://www.amazon.it/dp/8845292614', by: 'Vitto', added: todayISO() },
+        { w: 'W0001', t: 'Il signore degli anelli', a: 'J. R. R. Tolkien', isbn: '9788845292613', link: 'https://www.amazon.it/dp/8845292614', by: 'Giulia', added: todayISO() },
         { w: 'W0002', t: 'Se questo è un uomo', a: 'Primo Levi', isbn: '9788806219352', link: 'https://www.amazon.it/dp/8806219359', by: 'Mamma', added: todayISO(), notes: 'Edizione tascabile' },
       ],
     };
