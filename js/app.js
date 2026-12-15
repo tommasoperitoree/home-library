@@ -710,36 +710,17 @@ function openReviewList() {
 }
 
 // A–Z index on the right edge: tap or slide a finger along it.
-// It sits between the tab bar and the filters while they're on screen, and
-// glides up under the top bar once they've scrolled away: two places, not one
-// per scroll frame, so nothing is laid out while scrolling. Its letters get one
-// size per drawing (the smaller space, under the filters), so they never jump.
-const IX = { fy: 0, low: true, obs: null };
+// It stays in one place, centred between the top bar and the tab bar, in the
+// page's right-hand gutter (nothing else reaches there); on a short screen its
+// letters shrink to fit instead of running under either bar.
 function placeIndex() {
   const ix = $('#index');
   if (ix.hidden || !ix.children.length) return;
-  const barB = $('#bar').getBoundingClientRect().bottom;
+  const barB = $('#bar').getBoundingClientRect().bottom + 6;
   const dockT = $('.dock .tabbar').getBoundingClientRect().top - 8;
-  const f = $('#libFilters').getBoundingClientRect();
-  IX.fy = f.bottom + scrollY; // where the filters end on the page
-  const lowT = Math.max(barB, IX.fy) + 6; // under the filters at the top of the page
-  const lh = Math.max(9, Math.min(15.6, (dockT - lowT - 12) / ix.children.length));
+  const lh = Math.max(9, Math.min(15.6, (dockT - barB - 12) / ix.children.length));
   ix.style.setProperty('--lh', lh + 'px');
-  const h = lh * ix.children.length + 12;
-  const at = (top) => Math.round(top + Math.max(0, (dockT - top - h) / 2)); // centred in what's free
-  ix.style.setProperty('--y-low', at(lowT) + 'px');
-  ix.style.setProperty('--y-high', at(barB + 6) + 'px');
-  if (!IX.obs) {
-    const top = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--top')) || 0;
-    IX.obs = new IntersectionObserver(([e]) => { IX.low = e.isIntersecting; moveIndex(); }, { rootMargin: `-${56 + top}px 0px 0px 0px` });
-    IX.obs.observe($('#libFilters'));
-  }
-  moveIndex();
-}
-function moveIndex() {
-  const ix = $('#index');
-  if (ix.onpointermove) return; // still while a finger slides on it
-  ix.classList.toggle('high', !IX.low);
+  ix.style.top = Math.round(barB + Math.max(0, (dockT - barB - lh * ix.children.length - 12) / 2)) + 'px';
 }
 let placing = 0;
 addEventListener('resize', () => { if (!placing) placing = requestAnimationFrame(() => { placing = 0; placeIndex(); }); });
@@ -754,7 +735,7 @@ function scrub(e) {
   if (id) $(`#libBody [data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' });
 }
 $('#index').addEventListener('pointerdown', (e) => { e.preventDefault(); $('#index').setPointerCapture(e.pointerId); lastL = ''; scrub(e); $('#index').onpointermove = scrub; });
-['pointerup', 'pointercancel'].forEach((t) => $('#index').addEventListener(t, () => { $('#index').onpointermove = null; moveIndex(); }));
+['pointerup', 'pointercancel'].forEach((t) => $('#index').addEventListener(t, () => { $('#index').onpointermove = null; }));
 
 /* =====================================================================
    Io

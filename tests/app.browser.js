@@ -403,37 +403,49 @@ test('demo: Libreria toolbar — covers or list, filters folded into one button 
   await ctx.close();
 });
 
-test('demo: the A–Z index stays clear of the filters and the tab bar, and moves without redrawing while scrolling', { timeout: 60000 }, async () => {
-  const ctx = await phoneCtx();
-  const { page, errors } = await phone(ctx);
-  await page.goto(base + '/?demo');
-  await page.locator('#v-libreria .cell').first().waitFor();
-  await page.locator('#index:not([hidden])').waitFor();
-  const look = () => page.evaluate(() => {
-    const r = (s) => document.querySelector(s).getBoundingClientRect();
-    const ix = r('#index'), spans = [...document.querySelectorAll('#index span')].map((x) => x.getBoundingClientRect().height);
-    return { top: ix.top, bottom: ix.bottom, filters: r('#libFilters').bottom, bar: r('#bar').bottom, dock: r('.dock .tabbar').top, sizes: [...new Set(spans.map((h) => h.toFixed(1)))] };
-  });
-  const still = async () => { await page.waitForTimeout(700); return look(); }; // after the glide
-  const atTop = await still();
-  assert.ok(atTop.top >= atTop.filters, `below the filters (${atTop.top} ≥ ${atTop.filters})`);
-  assert.ok(atTop.bottom <= atTop.dock, 'above the tab bar');
-  assert.equal(atTop.sizes.length, 1, 'every letter the same height');
-  // scroll the whole library in small steps, counting what is written to the index
-  await page.evaluate(() => { window.__ixWrites = 0; new MutationObserver((m) => { window.__ixWrites += m.length; }).observe(document.querySelector('#index'), { attributes: true }); });
-  for (let y = 0; y <= 2400; y += 60) { await page.evaluate((v) => scrollTo(0, v), y); await page.waitForTimeout(16); }
-  const down = await still();
-  assert.ok(down.top < atTop.top, 'it moves up once the filters have gone');
-  assert.ok(down.top >= down.bar, 'still under the top bar');
-  assert.ok(down.bottom <= down.dock, 'still above the tab bar');
-  assert.deepEqual(down.sizes, atTop.sizes, 'the letters keep their size');
-  const writes = await page.evaluate(() => window.__ixWrites);
-  assert.ok(writes <= 2, `one switch, not one write per frame (${writes} writes over 40 scroll steps)`);
-  await page.evaluate(() => scrollTo(0, 0));
-  const back = await still();
-  assert.equal(back.top, atTop.top, 'back under the filters at the top');
-  assert.deepEqual(errors, []);
-  await ctx.close();
+test('demo: the A–Z index stays still in its own gutter: the search, the filters (open too) and the tab bar keep clear of it', { timeout: 60000 }, async () => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 820, height: 1180 }]) {
+    const ctx = await phoneCtx({ viewport });
+    const { page, errors } = await phone(ctx);
+    await page.goto(base + '/?demo');
+    await page.locator('#v-libreria .cell').first().waitFor();
+    await page.locator('#index:not([hidden])').waitFor();
+    const look = () => page.evaluate(() => {
+      const r = (el) => el.getBoundingClientRect();
+      const ix = r(document.querySelector('#index'));
+      const things = [...document.querySelectorAll('.libbar, #libFilters .pd:not([hidden]), #libFilters .fgroup.open, #libNotice .group')].filter((el) => r(el).width);
+      return {
+        ix: { top: ix.top, bottom: ix.bottom, left: ix.left },
+        rightmost: Math.max(...things.map((el) => r(el).right)),
+        bar: r(document.querySelector('#bar')).bottom, dock: r(document.querySelector('.dock .tabbar')).top,
+        sizes: [...new Set([...document.querySelectorAll('#index span')].map((x) => x.getBoundingClientRect().height.toFixed(1)))],
+      };
+    });
+    const at = `${viewport.width}×${viewport.height}`;
+    const shut = await look();
+    assert.ok(shut.rightmost <= shut.ix.left, `${at}: nothing under the index (rightmost ${shut.rightmost} ≤ ${shut.ix.left})`);
+    assert.ok(shut.ix.top >= shut.bar && shut.ix.bottom <= shut.dock, `${at}: between the top bar and the tab bar`);
+    assert.equal(shut.sizes.length, 1, `${at}: every letter the same height`);
+    if (await page.locator('#fToggle').isVisible()) {
+      await page.locator('#fToggle').click();
+      // the biggest shelf, so its name goes on the pill and the index still shows
+      await page.locator('#shelfPd').click();
+      const labels = await page.locator('#menu button').allTextContents();
+      const n = (t) => +(t.match(/· (\d+)/) || [0, 0])[1];
+      await page.locator('#menu button').nth(labels.reduce((best, t, i) => (n(t) > n(labels[best]) ? i : best), 0)).click();
+      await page.locator('#index:not([hidden])').waitFor();
+      const open = await look();
+      assert.ok(open.rightmost <= open.ix.left, `${at}: the open filters keep clear too (rightmost ${open.rightmost} ≤ ${open.ix.left})`);
+      await page.locator('#clearF').click();
+    }
+    // it doesn't move with the page
+    const before = await look();
+    for (let y = 0; y <= 1800; y += 120) { await page.evaluate((v) => scrollTo(0, v), y); await page.waitForTimeout(16); }
+    const after = await look();
+    assert.deepEqual(after.ix, before.ix, `${at}: the index stays where it is while scrolling`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
 });
 
 test('demo: every tab draws, at phone and desktop sizes, without errors; a tab drawn again is left as it is', { timeout: 60000 }, async () => {

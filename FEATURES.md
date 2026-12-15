@@ -44,7 +44,7 @@ Size: [S] an evening, [M] a few, [L] bigger. New ideas go at the bottom of Later
 - Grid of covers or list (the two-icon switch beside the search). Search across title, author, series, ISBN, publisher, subjects, shelf, notes. [#9] [#41]
 - Sort by title (articles ignored), author (surname, then series order), date added, or shelf (with sections); the sort button shows the current order. [#9] [#41]
 - Filters: Dove (Ovunque / In casa / Fuori posto), Scaffale, Lingua, Argomento (with "Da classificare"), and Azzera when any is on. On a computer they sit in one row after the sort; on a phone they fold into one **Filtri** button (with a count when some are on) that opens them on a row below. [#9] [#10] [#41] [#42]
-- A–Z index for title and author sorts: tap or slide a finger along it. It stays between the filters (or the top bar, once they've scrolled away) and the tab bar, gliding between the two; its letters shrink to fit instead of covering anything. [#9] [#42]
+- A–Z index for title and author sorts: tap or slide a finger along it. It stays still, between the top bar and the tab bar, in a right-hand gutter nothing else reaches (the search, the filters, open or not); on a short screen its letters shrink to fit. [#9] [#42]
 - A grey frame around the cover instead of "Ce l'hai tu": dark for books you have, light for books you've read (grid and list). [#27]
 - "Libri da completare": the ToReview rows (scanned ISBNs no catalogue knows) open the manual form with ISBN and shelf filled in; adding the book removes the row, "togli dalla lista" drops a wrong scan (`dismissReview`). Our books without an author are listed too: tap one to write it, or "Nessun autore" (canzonieri, Bibbie, dizionari) writes AA.VV. and takes it off. [#5] [#7] [#10] [#40]
 - Hovering a cover (on a computer) makes it slightly bigger from its centre, frames included; scrolling strips leave 10px above and below for it. [#34]
@@ -153,7 +153,7 @@ Size: [S] an evening, [M] a few, [L] bigger. New ideas go at the bottom of Later
 ### Tests and deploys
 
 - `tests/` checks the script's and `sync.py`'s output against each other, and the script's rules. [#9]
-- A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read; the toolbar; the A–Z index while scrolling. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs. [#36] [#41] [#42]
+- A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read; the toolbar; the A–Z index's place at three screen sizes. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs. [#36] [#41] [#42]
 - Apps Script deployed by `.github/workflows/deploy.yml` (clasp) on merge. No nightly copy (the sheet's version history is the backup). [#24]
 
 ## Rules we settled on
