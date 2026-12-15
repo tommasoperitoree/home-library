@@ -68,11 +68,6 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 - **M4 Docs by audience** [S]. Family (Italian, how to use it), owner (setup) and developer docs apart; a short README.
 - **Remove `icons/proposals/`** [S]. The eight icon designs not chosen.
 
-### For the owner, by hand
-
-- Run `tidyAuthors` again from the editor: on Dec 14 it timed out at 6 minutes and may have stopped partway.
-- Check that the Settings tab got its **Face** column after #50, and that the faces are back in the app.
-
 ## Timeline
 
 - **27 Nov 2026, the first version** (#1–#8): the app writes to the sheet (add a book), lends, holds and returns, shows a book's details, scans with a shelf picked first, moves unknown ISBNs to ToReview, and has the Prestiti tab.
