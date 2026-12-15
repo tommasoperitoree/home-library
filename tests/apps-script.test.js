@@ -259,11 +259,36 @@ t('deleteBook removes the row and its reads', () => {
   assert.ok(!sheets.ReadLog._data().some((row) => row[0] === last.id));
 });
 
-t('a row typed into the sheet by hand gets a BookID within a minute', () => {
+t('a row typed into the sheet by hand gets a BookID as soon as the sheet changes', () => {
   sheets.Books.appendRow(['', 'Scritto a mano', 'Qualcuno']);
-  R.ctx.runEnrichmentBatch();
+  R.ctx.onSheetChange({ changeType: 'INSERT_ROW' });
   const b = get({ action: 'books' }).books.find((x) => x.t === 'Scritto a mano');
   assert.match(b.id, /^B\d{4}$/);
+});
+
+t('enrichment: every 15 minutes and on a change by hand; the old every-minute trigger is replaced once', () => {
+  const R2 = makeRuntime();
+  R2.prepare();
+  const shape = () => R2.triggers.map((x) => `${x.fn}:${x.every || x.on}`).sort();
+  // A sheet set up before: the every-minute trigger, and the backfill's, which stays.
+  R2.triggers.push({ fn: 'runEnrichmentBatch', every: 1 }, { fn: 'backfillBooks', every: 10 });
+  R2.ctx.runEnrichmentBatch();
+  assert.deepEqual(shape(), ['backfillBooks:10', 'onSheetChange:change', 'runEnrichmentBatch:15']);
+  assert.equal(R2.triggers.find((x) => x.on === 'change').id, fs.readFileSync(path.join(__dirname, '../apps-script/api.gs'), 'utf8').match(/SPREADSHEET_ID = '([^']+)'/)[1], 'on changes to the library sheet');
+  R2.ctx.runEnrichmentBatch();
+  R2.ctx.onSheetChange({});
+  assert.deepEqual(shape(), ['backfillBooks:10', 'onSheetChange:change', 'runEnrichmentBatch:15'], 'switched once, not again');
+  // Installing again doesn't double them; uninstalling removes both, and a later run doesn't bring them back.
+  R2.ctx.installEnrichmentTrigger();
+  assert.deepEqual(shape(), ['backfillBooks:10', 'onSheetChange:change', 'runEnrichmentBatch:15']);
+  R2.ctx.uninstallEnrichmentTrigger();
+  R2.ctx.runEnrichmentBatch();
+  assert.deepEqual(shape(), ['backfillBooks:10']);
+  // A sheet that never had the trigger doesn't get one.
+  const R3 = makeRuntime();
+  R3.prepare();
+  R3.ctx.runEnrichmentBatch();
+  assert.deepEqual(R3.triggers, []);
 });
 
 t('image sizes: JPEG, PNG, GIF', () => {

@@ -37,7 +37,7 @@
 //             Notes — books we'd like to buy; one leaves when it reaches Books
 // BookID ("B0001") never changes and is never reused: loans and reads point
 // at it. Every row added by the app or the scripts gets one; rows typed by
-// hand get one within a minute (the enrichment trigger).
+// hand get one as soon as the sheet changes (the enrichment triggers, enrich.gs).
 //
 // Script properties (Project Settings → Script Properties):
 //   WRITE_TOKEN          key the app needs to write; set it with rotateWriteToken()

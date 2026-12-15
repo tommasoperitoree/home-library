@@ -20,8 +20,16 @@
 //
 // One-time setup (run once from the Apps Script editor, function picker):
 //   installEnrichmentTrigger
-// This registers a trigger that calls runEnrichmentBatch() every minute.
-// To remove it later: run uninstallEnrichmentTrigger.
+// This registers two triggers for runEnrichmentBatch(): every 15 minutes, and
+// whenever someone changes the sheet by hand (onSheetChange), so a row typed
+// there is filled in at once. The app's own writes fill their book in as they
+// add it and need neither. Every 15 minutes rather than every minute: each
+// run opens the spreadsheet (about 5 s), and a free Google account has 90
+// minutes a day for all its triggers together. Fewer runs also means fewer
+// that hang on Google's side (a few a day were ending after 8 minutes with
+// "a server error occurred", holding the lock all that time). A sheet set up with the old every-minute trigger
+// is switched over by the first run after the deploy (upgradeEnrichmentTriggers_).
+// To remove them later: run uninstallEnrichmentTrigger.
 //
 // Covers come from findCoverForBook_ (covers.gs). Optional: Project Settings →
 // Script Properties → GOOGLE_BOOKS_API_KEY, since Google Books often turns
@@ -29,27 +37,52 @@
 
 const ENRICH_MAX_PER_RUN = 5; // keeps each run comfortably under the 6-minute trigger limit
 
+const ENRICH_EVERY_MINUTES = 15;
+const ENRICH_TRIGGERS_VERSION = '2'; // 1: every minute; 2: every 15 minutes + on change
+
 function installEnrichmentTrigger() {
   removeEnrichmentTriggers_();
-  ScriptApp.newTrigger('runEnrichmentBatch').timeBased().everyMinutes(1).create();
+  ScriptApp.newTrigger('runEnrichmentBatch').timeBased().everyMinutes(ENRICH_EVERY_MINUTES).create();
+  ScriptApp.newTrigger('onSheetChange').forSpreadsheet(SPREADSHEET_ID).onChange().create(); // api.gs
+  PropertiesService.getScriptProperties().setProperty('ENRICH_TRIGGERS', ENRICH_TRIGGERS_VERSION);
+}
+
+// A change made by hand in the sheet (a row typed, a value pasted): fill it in
+// now. Changes made by the script itself don't fire it. Runs that overlap are
+// skipped by runEnrichmentBatch's lock.
+function onSheetChange() {
+  runEnrichmentBatch();
+}
+
+// The triggers of an older setup, replaced once by the first run after a
+// deploy (the deploy itself can't touch triggers). Nothing is installed where
+// there was no enrichment trigger: that sheet chose to run without it.
+function upgradeEnrichmentTriggers_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('ENRICH_TRIGGERS') === ENRICH_TRIGGERS_VERSION) return;
+  const installed = ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'runEnrichmentBatch');
+  if (installed) installEnrichmentTrigger();
+  else props.setProperty('ENRICH_TRIGGERS', ENRICH_TRIGGERS_VERSION);
 }
 
 function uninstallEnrichmentTrigger() {
   removeEnrichmentTriggers_();
+  PropertiesService.getScriptProperties().setProperty('ENRICH_TRIGGERS', ENRICH_TRIGGERS_VERSION);
 }
 
 function removeEnrichmentTriggers_() {
   const triggers = ScriptApp.getProjectTriggers();
   for (const trigger of triggers) {
-    if (trigger.getHandlerFunction() === 'runEnrichmentBatch') {
+    if (trigger.getHandlerFunction() === 'runEnrichmentBatch' || trigger.getHandlerFunction() === 'onSheetChange') {
       ScriptApp.deleteTrigger(trigger);
     }
   }
 }
 
 // Each run: (1) fill in scan-only Books rows, (2) sweep ToReview — see
-// processToReviewBatch_. A run with several lookups can take longer than the
-// 1-minute interval, so overlapping runs are skipped via the document lock.
+// processToReviewBatch_. Runs can overlap (a change in the sheet while the
+// timed one works), so a run that finds another going is skipped via the
+// document lock.
 // The lookups run without the script lock (they're slow and the app's writes
 // must not wait for them); every write afterwards takes it and finds its row
 // again by ISBN, because the app may have deleted a row in the meantime.
@@ -57,6 +90,7 @@ function runEnrichmentBatch() {
   const guard = LockService.getDocumentLock();
   if (guard && !guard.tryLock(0)) return;
   try {
+    upgradeEnrichmentTriggers_();
     const ss = openLibrary_();
     withLock_(() => assignMissingBookIds_(ss)); // api.gs
     enrichBooksBatch_(ss);
