@@ -126,7 +126,7 @@ def dmy_date(value):
 
 # The family's order: the Settings tab's Family column when the sheet has one
 # (load_family below), otherwise this, like FAMILY_MEMBERS in apps-script/api.gs.
-FAMILY = ['Papà', 'Mamma', 'Tommi', 'Vitto', 'Checco', 'Giachi', 'Gio', 'Ale']
+FAMILY = ['Papà', 'Mamma', 'Marco', 'Giulia', 'Luca', 'Pietro', 'Elena', 'Davide']
 
 
 def load_family(workbook):

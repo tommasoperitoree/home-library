@@ -40,12 +40,12 @@ test.before(async () => {
 });
 test.after(async () => { await browser?.close(); server?.close(); });
 
-// A phone-sized page as Tommi, on the given tab. Fails the test on any page error.
+// A phone-sized page as Marco, on the given tab. Fails the test on any page error.
 async function phone(ctx, tab = 'libreria') {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.addInitScript((t) => { localStorage.setItem('hl.me', '"Tommi"'); localStorage.setItem('hl.tab', JSON.stringify(t)); }, tab);
+  await page.addInitScript((t) => { localStorage.setItem('hl.me', '"Marco"'); localStorage.setItem('hl.tab', JSON.stringify(t)); }, tab);
   return { page, errors };
 }
 const phoneCtx = (opts) => browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, ...opts });
@@ -66,8 +66,8 @@ async function closeBook(page) {
 test('demo: open a book, lend it, return it, mark it read', { timeout: 90000 }, async () => {
   const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
   const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/loans.json'), 'utf8'));
-  // A book at home on one shelf, not lent, not read by Tommi, with a title no other book contains.
-  const b = books.find((x) => x.l && !x.l.includes(',') && !x.h && !x.f && !(x.rb || []).includes('Tommi') && !loans.some((l) => l.book === x.t)
+  // A book at home on one shelf, not lent, not read by Marco, with a title no other book contains.
+  const b = books.find((x) => x.l && !x.l.includes(',') && !x.h && !x.f && !(x.rb || []).includes('Marco') && !loans.some((l) => l.book === x.t)
     && books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1);
   assert.ok(b, 'a demo book to work with');
 
@@ -167,7 +167,7 @@ test('offline: changes wait on the phone and reach the sheet when the connection
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.s });
   });
   const all = R.get({ action: 'books' });
-  const b = all.books.find((x) => x.l && !x.h && !x.f && !(x.rb || []).includes('Tommi') && !all.loans.some((l) => l.bookId === x.id)
+  const b = all.books.find((x) => x.l && !x.h && !x.f && !(x.rb || []).includes('Marco') && !all.loans.some((l) => l.bookId === x.id)
     && all.books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1);
   assert.ok(b, 'a book to work with');
 
@@ -193,11 +193,11 @@ test('offline: changes wait on the phone and reach the sheet when the connection
   await page.evaluate(async () => {
     const api = await import('/js/api.js');
     const state = { books: [], loans: [], review: [], wish: [] };
-    const r = await api.write('addBook', { title: 'Scritto senza rete', author: 'Qualcuno', shelf: 'Libreria - scala' }, state);
+    const r = await api.write('addBook', { title: 'Scritto senza rete', author: 'Qualcuno', shelf: 'Libreria - ingresso' }, state);
     if (!r.queued || !r.book.id.startsWith('tmp:')) throw new Error('not queued: ' + JSON.stringify(r));
-    await api.write('setRead', { id: r.book.bookId, title: r.book.title, member: 'Tommi', read: true }, { ...state, books: [r.book] });
+    await api.write('setRead', { id: r.book.bookId, title: r.book.title, member: 'Marco', read: true }, { ...state, books: [r.book] });
   });
-  const logRows = () => ss.getSheetByName('ReadLog').getDataRange().getValues().filter((r) => r[1] === 'Tommi');
+  const logRows = () => ss.getSheetByName('ReadLog').getDataRange().getValues().filter((r) => r[1] === 'Marco');
   const before = logRows().length;
   assert.equal(R.get({ action: 'books' }).loans.some((l) => l.borrowedBy === 'Sara'), false, 'nothing reached the sheet yet');
 
@@ -206,11 +206,11 @@ test('offline: changes wait on the phone and reach the sheet when the connection
   await page.waitForFunction(async () => (await import('/js/api.js')).pending() === 0);
 
   const now = R.get({ action: 'books' });
-  assert.ok(now.books.find((x) => x.id === b.id).rb.includes('Tommi'), 'read, in the sheet');
+  assert.ok(now.books.find((x) => x.id === b.id).rb.includes('Marco'), 'read, in the sheet');
   assert.ok(now.loans.some((l) => l.borrowedBy === 'Sara' && l.bookId === b.id), 'lent, in the sheet');
   const typed = now.books.find((x) => x.t === 'Scritto senza rete');
   assert.ok(typed && /^B\d+$/.test(typed.id), 'the offline book got a real BookID');
-  assert.ok(typed.rb && typed.rb.includes('Tommi'), 'and its read points at it');
+  assert.ok(typed.rb && typed.rb.includes('Marco'), 'and its read points at it');
   assert.equal(logRows().length, before + 2);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -231,7 +231,7 @@ test('a new link: changes waiting on the phone survive the old key and go with t
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.s });
   });
   const all = R.get({ action: 'books' });
-  const b = all.books.find((x) => x.l && !x.h && !x.f && !(x.rb || []).includes('Tommi') && !all.loans.some((l) => l.bookId === x.id)
+  const b = all.books.find((x) => x.l && !x.h && !x.f && !(x.rb || []).includes('Marco') && !all.loans.some((l) => l.bookId === x.id)
     && all.books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1);
   const link = (t) => Buffer.from(JSON.stringify({ t })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -251,19 +251,19 @@ test('a new link: changes waiting on the phone survive the old key and go with t
   await page.locator('.locked', { hasText: '1 modifica fatta su questo telefono aspetta' }).waitFor({ timeout: 30000 });
   assert.equal(await page.evaluate(async () => (await import('/js/api.js')).pending()), 1, 'the change is still on the phone');
   assert.equal(await page.evaluate(() => localStorage.getItem('hl.cache')), null, 'the library is not');
-  assert.ok(!R.get({ action: 'books', token: 'nuovo' }).books.find((x) => x.id === b.id).rb?.includes('Tommi'), 'nothing reached the sheet');
+  assert.ok(!R.get({ action: 'books', token: 'nuovo' }).books.find((x) => x.id === b.id).rb?.includes('Marco'), 'nothing reached the sheet');
 
   // The new link: the change goes.
   await page.goto(base + '/?di-nuovo#connect=' + link('nuovo'));
   await page.waitForFunction(async () => (await import('/js/api.js')).pending() === 0, null, { timeout: 30000 });
   await page.locator('#v-libreria .cell').first().waitFor();
-  assert.ok(R.get({ action: 'books', token: 'nuovo' }).books.find((x) => x.id === b.id).rb.includes('Tommi'), 'read, in the sheet');
+  assert.ok(R.get({ action: 'books', token: 'nuovo' }).books.find((x) => x.id === b.id).rb.includes('Marco'), 'read, in the sheet');
 
   // Disconnecting by choice still deletes everything, waiting changes included.
   await ctx.setOffline(true);
   await page.evaluate(async () => {
     const api = await import('/js/api.js');
-    await api.write('setToRead', { id: 'B0001', title: 'x', member: 'Tommi', on: true }, null, { simulate: false });
+    await api.write('setToRead', { id: 'B0001', title: 'x', member: 'Marco', on: true }, null, { simulate: false });
     if (api.pending() !== 1) throw new Error('not queued');
     api.disconnect();
   });
@@ -328,6 +328,40 @@ test('copies: + and − send a difference; a change the sheet is still writing w
   for (const who of read.rb) await page.locator('#dInfo [data-act="del"]', { hasText: who }).waitFor();
   assert.match(await del.textContent(), /^Tocca di nuovo: si perdono anche le letture/);
   assert.ok(R.get({ action: 'books' }).books.some((x) => x.id === read.id), 'not removed on the first tap');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('faces come from the sheet, with the library: none from the public site', { timeout: 120000 }, async () => {
+  const R = makeRuntime();
+  R.prepare();
+  const ss = R.ctx.SpreadsheetApp.openById();
+  R.ctx.createSettings_(ss);
+  const sh = R.sheets.Settings;
+  const row = (name) => sh._data().findIndex((r) => r[4] === name) + 1;
+  sh.getRange(row('Marco'), 6).setValue('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#c33"/></svg>');
+  const ctx = await phoneCtx();
+  const asked = [];
+  ctx.on('request', (req) => asked.push(req.url()));
+  await ctx.route(/^https:\/\/script\.google(usercontent)?\.com\//, async (route) => {
+    const req = route.request();
+    const out = req.method() === 'POST'
+      ? R.ctx.doPost({ parameter: {}, postData: { contents: req.postData() || '{}' } })
+      : R.ctx.doGet({ parameter: Object.fromEntries(new URL(req.url()).searchParams) });
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.s });
+  });
+  const { page, errors } = await phone(ctx);
+  const code = Buffer.from(JSON.stringify({ t: 'tok' })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  await page.goto(base + '/#connect=' + code);
+  await page.locator('#v-libreria .cell').first().waitFor();
+  await page.locator('[data-tab="famiglia"]').click();
+  const marco = page.locator('#v-famiglia .person[data-m="Marco"] img.av');
+  await marco.waitFor();
+  assert.match(await marco.getAttribute('src'), /^data:image\/svg\+xml/);
+  assert.ok(await marco.evaluate((im) => im.decode().then(() => im.naturalWidth > 0)), 'it draws');
+  assert.equal(await page.locator('#v-famiglia .person[data-m="Giulia"] img').count(), 0, 'no face: an initial');
+  await page.locator('#v-famiglia .person[data-m="Giulia"] .av').waitFor();
+  assert.ok(!asked.some((u) => u.includes('/icons/family/')), 'nothing asked from the public site');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -423,7 +457,7 @@ test('shelf check: scan a shelf, then move a book found there and see what is mi
   });
   const isbn13 = (x) => /^97[89]\d{10}$/.test(String(x.isbn || '')) && x.isbn;
   const all = R.get({ action: 'books' }).books.filter((x) => isbn13(x) && x.l && !x.l.includes(',') && !x.h);
-  const shelf = 'Libreria - scala';
+  const shelf = 'Libreria - ingresso';
   const mine = all.filter((x) => x.l === shelf && all.filter((y) => y.isbn === x.isbn).length === 1);
   const other = all.find((x) => x.l !== shelf && all.filter((y) => y.isbn === x.isbn).length === 1);
   assert.ok(mine.length >= 3 && other, 'books to scan');
@@ -484,7 +518,7 @@ test('a slow sheet does not hold the screen: changes show at once and reach it i
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.s });
   });
   const all = R.get({ action: 'books' });
-  const b = all.books.find((x) => x.l && !x.h && !x.f && !(x.rb || []).includes('Tommi') && !all.loans.some((l) => l.bookId === x.id)
+  const b = all.books.find((x) => x.l && !x.h && !x.f && !(x.rb || []).includes('Marco') && !all.loans.some((l) => l.bookId === x.id)
     && all.books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1);
   const { page, errors } = await phone(ctx);
   const code = Buffer.from(JSON.stringify({ t: 'tok' })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -517,18 +551,18 @@ test('a slow sheet does not hold the screen: changes show at once and reach it i
   await page.evaluate(async () => {
     const api = await import('/js/api.js');
     const state = { books: [], loans: [], review: [], wish: [] };
-    const r = await api.write('addBook', { title: 'Aggiunto di corsa', author: 'Qualcuno', shelf: 'Libreria - scala' }, state, { background: true });
+    const r = await api.write('addBook', { title: 'Aggiunto di corsa', author: 'Qualcuno', shelf: 'Libreria - ingresso' }, state, { background: true });
     if (!r.book.id.startsWith('tmp:')) throw new Error('not shown at once: ' + JSON.stringify(r.book));
-    await api.write('setRead', { id: r.book.bookId, title: r.book.title, member: 'Tommi', read: true }, { ...state, books: [r.book] }, { background: true });
+    await api.write('setRead', { id: r.book.bookId, title: r.book.title, member: 'Marco', read: true }, { ...state, books: [r.book] }, { background: true });
   });
   await page.waitForFunction(async () => { const api = await import('/js/api.js'); await api.flush(); return api.pending() === 0; }, null, { timeout: 60000 });
   const now = R.get({ action: 'books' });
   const done = now.books.find((x) => x.id === b.id);
   assert.equal(done.a, 'Autrice Veloce');
-  assert.ok(done.rb.includes('Tommi'), 'read, in the sheet');
+  assert.ok(done.rb.includes('Marco'), 'read, in the sheet');
   assert.ok(now.loans.some((l) => l.borrowedBy === 'Sara' && l.bookId === b.id), 'lent, in the sheet');
   const typed = now.books.find((x) => x.t === 'Aggiunto di corsa');
-  assert.ok(typed && /^B\d+$/.test(typed.id) && (typed.rb || []).includes('Tommi'), 'added with a real BookID, and read');
+  assert.ok(typed && /^B\d+$/.test(typed.id) && (typed.rb || []).includes('Marco'), 'added with a real BookID, and read');
   assert.deepEqual(seen.filter((a) => a !== 'setCover').slice(0, 3), ['updateBook', 'setRead', 'lendBook'], 'in the order they were made (covers found meanwhile go on their own)');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -542,7 +576,7 @@ test('demo: a change redraws only the book it touches; the other covers stay as 
   assert.equal(await page.locator('#libBody .sk').count(), 0, 'the loading placeholders are gone');
   await page.evaluate(() => { window.__cells = [...document.querySelectorAll('#libBody .cell')]; });
   const n = await page.evaluate(() => window.__cells.length);
-  // A book not read by Tommi: marking it read changes its frame in the grid.
+  // A book not read by Marco: marking it read changes its frame in the grid.
   const k = await page.evaluate(() => window.__cells.findIndex((c) => !c.className.includes('fr-')));
   await page.locator('#libBody .cell').nth(k).click();
   await page.locator('#dInfo [data-act="read"]').click();

@@ -52,7 +52,9 @@ This repository is public; the library isn't. What the family owns, who has whic
 - **Imports** of reading history go into the sheet as an **Import** tab (see **Reads from other apps** below), never into a file here.
 - `.gitignore` keeps `backup/`, `data/books.json`, `data/loans.json`, `imports/` and `Import*.csv` out of commits.
 
-What is public: the code, the shelf names and the family's first names and drawn faces (`js/family.js`), the web app's URL (useless without the key) and the sheet's ID (it opens nothing: the sheet isn't shared publicly).
+What is public: the code, the web app's URL (useless without the key) and the sheet's ID (it opens nothing: the sheet isn't shared publicly).
+
+The family's names, faces and shelves are not: they live in the sheet's Settings tab (the faces in its Face column) and reach only connected devices, with the library. The names and shelves in the code, the demo and the tests are invented. (Older commits of this repository still show the real ones, and the faces: they were public until December 2026.)
 
 ```
 index.html               the page
@@ -61,10 +63,10 @@ js/app.js                state and every screen
 js/api.js                talking to the sheet, offline copy, demo mode
 js/covers.js             drawn covers, and finding real ones on the web
 js/scanner.js            barcodes from the camera or a photo
-js/family.js             the faces, the languages, and the shelves, family and subjects for a sheet without a Settings tab
+js/family.js             the languages, and invented shelves, family and subjects for the demo and a sheet without a Settings tab
 js/ui.js                 helpers: menus, sheets, toasts, icons
 sw.js, manifest.json     offline start and installation
-icons/                   app icon, the family's faces, and the icon designs not chosen (icons/proposals/)
+icons/                   app icon, and the icon designs not chosen (icons/proposals/)
 apps-script/             the Apps Script project, one file per file
 scripts/sync.py          a copy of the sheet as JSON, by hand (into backup/, ignored by git)
 scripts/make_demo.py     the invented library the demo runs on (data/demo/)
@@ -133,7 +135,7 @@ The list follows the **Dewey Decimal Classification**, the scheme Italian librar
 
 - **Books** gets a **BookID** column (`B0001`…): every book's permanent code, which loans and reads point at. Status, Active Loans and ReadBy go; "Scanned time" becomes **Added**.
 - **ReadLog** (new): one row per reading, `BookID | Reader | Started | Finished`. A row with Started and no Finished is a book being read now (**Sto leggendo**); finishing it fills in Finished on the same row; a row with Finished only is a read whose start isn't known (the old ones, and imports). A re-read is a second row. Older ReadLogs get the Started column the first time someone starts a book. The names that were in ReadBy move here, without a date.
-- **Settings** (📚 Libreria → Impostazioni makes it, once, from the lists the app used until then): three lists side by side, `Shelf | Short name | Room`, `Family` and `Subject`. They are the lists the app and the scripts use: add a row for a new shelf (its short name is what the app shows; without one, "Armadio - ingresso" shows as "Armadio · Ingresso"), a new person (they get a coloured initial instead of a drawn face) or a subject; the order of the rows is the order in the app. The app picks them up at its next refresh. Renaming a shelf or a subject doesn't change the books that already have it: change those in Books too. Then Rifai i menu a tendina lists the values to add to the existing dropdowns. Without the tab, or with a column left empty, the lists in the code are used. The Share → Da comprare Shortcut has its own list of names: add a new person there too.
+- **Settings** (📚 Libreria → Impostazioni makes it, once, from the lists the app used until then): three lists side by side, `Shelf | Short name | Room`, `Family | Face` and `Subject`. They are the lists the app and the scripts use: add a row for a new shelf (its short name is what the app shows; without one, "Armadio - ingresso" shows as "Armadio · Ingresso"), a new person (with their drawn face in Face as SVG markup, or a coloured initial without one; the faces that used to be files of the app were copied there once by the script) instead of a drawn face) or a subject; the order of the rows is the order in the app. The app picks them up at its next refresh. Renaming a shelf or a subject doesn't change the books that already have it: change those in Books too. Then Rifai i menu a tendina lists the values to add to the existing dropdowns. Without the tab, or with a column left empty, the lists in the code are used. The Share → Da comprare Shortcut has its own list of names: add a new person there too.
 - **ToRead**: each person's Da leggere, `BookID | Reader | Added`. Created by the app the first time someone adds a book.
 - **Loans** gets a BookID column, filled in by title.
 - Colours, highlighting, hidden columns and banding go; the dropdowns are made again with the app's own lists (see below). The summary tabs (Authors, Libraries, Series Tracker, Stats, FamilyMembers, Books_BACKUP) are deleted, and Wishlist too if it's empty.
@@ -141,7 +143,7 @@ The list follows the **Dewey Decimal Classification**, the scheme Italian librar
 The sheet can still be edited by hand. Columns are found by their header, so they can be moved. Dropdowns help: Library (the shelves), Language, Held By and Reader (the family), Subjects (the 25 subjects), ReviewStatus, and date pickers on Added, Finished and the loan dates. A value off the list only gets a warning. 📚 Libreria → Rifai i menu a tendina adds them to columns that have none and leaves the existing ones alone, so chips and multiple selections stay; if an existing list lacks a value the app now uses (a new shelf, person or subject in the Settings tab, Da altri in Format), it tells you which, to add by hand in that rule. For more than one shelf or subject per book, open the Library rule and the Subjects rule once (Data → Data validation), set Display style to **Chip** and tick "Allow multiple selections": the option only works with chips, and Apps Script can't set either. Things worth knowing:
 
 - **BookID** is given by the app and the scripts; a row typed by hand gets one as soon as the change is saved (within 15 minutes at the latest). Never change or reuse one.
-- **One row per book** (per edition: a different ISBN is a different book). **Library** lists every shelf it's on, comma-separated (`Cubotti - mansarda, Libreria - scala`); **Copies** is the total, and is never fewer than the shelves: adding a shelf, in the app or by hand in the sheet, raises it. Extra copies are on one of the shelves, no matter which. Lending or taking a book never changes Library; moving a copy, putting it back on another shelf or taking a copy away does. Shelf names, their short labels and rooms live in the Settings tab.
+- **One row per book** (per edition: a different ISBN is a different book). **Library** lists every shelf it's on, comma-separated (`Cubotti - soggiorno, Libreria - ingresso`); **Copies** is the total, and is never fewer than the shelves: adding a shelf, in the app or by hand in the sheet, raises it. Extra copies are on one of the shelves, no matter which. Lending or taking a book never changes Library; moving a copy, putting it back on another shelf or taking a copy away does. Shelf names, their short labels and rooms live in the Settings tab.
 - **Duplicates** from before (a copy on another shelf used to be its own row, and some books were typed in twice): 📚 Libreria → **Unisci i doppioni** lists what it would do, then merges rows with the same ISBN (or no ISBN and the same title and author) into one, with their shelves and copies added up; loans and reads follow to the BookID that stays. Rows that only look alike (different titles under one ISBN, a row with no shelf, two people holding them) are listed for you to check by hand and left alone.
 - **Text stays text.** What the app and the scripts write (titles, authors, notes, names, series numbers) is stored as typed: a value starting with `=` doesn't become a formula, and "3/4" doesn't become a date (the script writes it with Sheets' leading apostrophe).
 - **Titles** are "Titolo. Sottotitolo". New books and edits are written that way; `tidyTitles` (run once from the editor) rewrote the old "Titolo : sottotitolo" ones, and loans follow.
@@ -160,7 +162,7 @@ A second Shortcut puts a book on the wishlist straight from Amazon's share sheet
 
 1. **Details (ⓘ):** turn on *Show in Share Sheet*, and accept only *URLs* and *Text*. Name it **Da comprare**.
 2. **Input:** at the top, *Receive URLs and Text from Share Sheet*; *If there's no input:* **Get Clipboard**, so it also works from the Shortcuts widget after copying a link.
-3. **Who:** a **List** with `Papà, Mamma, Tommi, Vitto, Checco, Giachi, Gio, Ale, Per tutti`, then **Choose from List** with the prompt "Chi lo vorrebbe?". On a phone used by one person only, put a **Text** action with their name instead and skip the question.
+3. **Who:** a **List** with the names in the Settings tab's Family column, then `Per tutti`, then **Choose from List** with the prompt "Chi lo vorrebbe?". On a phone used by one person only, put a **Text** action with their name instead and skip the question.
 4. **Get Contents of URL:** the web app's `/exec` address (the one the scanning Shortcut uses). Method **POST**, Request Body **JSON** with four Text fields:
    - `secret`: the same secret as the scanning Shortcut (WEBAPP_SECRET)
    - `action`: `wish`

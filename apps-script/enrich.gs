@@ -93,6 +93,7 @@ function runEnrichmentBatch() {
     upgradeEnrichmentTriggers_();
     const ss = openLibrary_();
     withLock_(() => assignMissingBookIds_(ss)); // api.gs
+    withLock_(() => seedFaces_(ss)); // settings.gs: once
     enrichBooksBatch_(ss);
     processToReviewBatch_(ss);
   } finally {

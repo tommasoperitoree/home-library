@@ -160,9 +160,10 @@ account that owns only the sheet and the script.
 
 - ~~`node_modules/` (188 files, 19 MB of Playwright) was committed in `6f0e44d`
   despite `.gitignore`~~ **Done in #44.**
-- The family's first names, drawn faces and room names
-  (`js/family.js`, `sw.js` `SHELL`) are public. Now that the Settings tab
-  exists, the defaults in the code can be generic.
+- ~~The family's first names, drawn faces and room names are public~~
+  **Done in #50:** faces in the Settings tab's Face column, sent only with
+  the library; invented names and shelves in the code, demo, tests and
+  screenshots. The git history keeps the old ones (no rewrite, owner's choice).
 - ~~The iOS Shortcut's `WEBAPP_SECRET` travels inside the Shortcut: say so in
   `docs/shortcut-da-comprare.md`~~: it already did ("The secret travels with
   it, so send it only to family").
@@ -321,8 +322,8 @@ Screenshots: `?demo` at 390×844 unless stated.
   iPhone's text-size setting does nothing: use `rem` and
   `font: -apple-system-body` as the root. 62 book cells have an `aria-label`
   that doesn't contain their visible text.
-- **U3 — P2 [S]** A book's status card says "Cubotti · Mansarda" while the
-  Scaffale row below says "Cubotti - mansarda" (`infoHTML` uses the raw key).
+- **U3 — P2 [S]** A book's status card says "Cubotti · Soggiorno" while the
+  Scaffale row below says "Cubotti - soggiorno" (`infoHTML` uses the raw key).
   Use `shelfShort` in both.
 - **U4 — P2 [S]** The lock screen shows the tab bar, + and ⋯ (every tab shows
   the same lock page), and a stray small "I miei libri" title above
@@ -395,4 +396,5 @@ Screenshots: `?demo` at 390×844 unless stated.
 | S6 deploy account, S3 step 2 `integrity` | Done in #48 (moving accounts: the owner's) |
 | S5 duplicate-write race, B5 copies and waiting mark | Done in #49 |
 | B3 removing erases reads | Warning in #49; F1 next |
+| S7 family names and faces public | Done in #50 (history not rewritten) |
 | Everything else | Open: see the roadmap in FEATURES.md |
