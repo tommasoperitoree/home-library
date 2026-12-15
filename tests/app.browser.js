@@ -367,7 +367,7 @@ test('demo: a change redraws only the book it touches; the other covers stay as 
   await ctx.close();
 });
 
-test('demo: Libreria toolbar — covers or list, filters in one row, Azzera, the purple dot on digital-only books', { timeout: 60000 }, async () => {
+test('demo: Libreria toolbar — covers or list, filters folded into one button on a phone, Azzera, the purple dot on digital-only books', { timeout: 60000 }, async () => {
   const ctx = await phoneCtx();
   const { page, errors } = await phone(ctx);
   await page.goto(base + '/?demo');
@@ -384,11 +384,15 @@ test('demo: Libreria toolbar — covers or list, filters in one row, Azzera, the
   await page.locator('#viewSeg [data-v="grid"]').click();
   await page.locator('#libBody .cell').first().waitFor();
   assert.equal(await page.locator('#clearF').isHidden(), true, 'no filter: nothing to clear');
+  assert.equal(await page.locator('#availPd').isHidden(), true, 'on a phone the filters fold into one button');
+  await page.locator('#fToggle').click();
+  assert.equal(await page.locator('#fToggle').getAttribute('aria-expanded'), 'true');
   await page.locator('#availPd').click();
   await page.locator('#menu button', { hasText: 'Fuori posto' }).click();
   const out = await page.locator('#libBody .cell').count();
   assert.ok(out > 0 && out < all);
   assert.match(await page.locator('#availPd').textContent(), /Fuori posto/);
+  assert.match(await page.locator('#fToggle').textContent(), /Filtri · 1/, 'the button counts the filters on');
   await page.locator('#clearF').click();
   assert.equal(await page.locator('#libBody .cell').count(), all, 'Azzera brings every book back');
   assert.equal(await page.locator('#clearF').isHidden(), true);
