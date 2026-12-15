@@ -7,18 +7,48 @@ Each feature links to the pull requests that built it.
 ## Roadmap
 
 Size: [S] an evening, [M] a few, [L] bigger. New ideas go at the bottom of Later.
+Items with a code (S5, F1…) come from the December 2026 review: the detail and what "done" means are in [docs/review.md](docs/review.md).
 
 ### Next up
 
+In this order.
+
 | Idea | Notes |
 |---|---|
-| Nothing for now | Pick one from Later. |
+| S5 The duplicate-write guard has a race [S] | A change sent again while the first is still running can be done twice. Check and store each write's id under the lock, in a hidden Writes tab (also F5's change log). |
+| B5 Smaller bugs [S] | Copies stepper sends an absolute number (two people pressing + lose one); returning a loan whose book is gone adds a title-only row; the instant preview doesn't tidy titles; `waitingFor` matches by title. |
+| U3 One spelling of a shelf on a book's page [S] | The status card says "Cubotti · Mansarda", the Scaffale row "Cubotti - mansarda". |
+| U4 Lock screen without the app's chrome [S] | It shows the tab bar, + and ⋯, and a stray "I miei libri" title. |
+| F1 "Non è più nostro" instead of deleting [S] | Given away, sold, lost: the row stays with its reads, out of Libreria and the counts; a "Non più in casa" filter. Deleting today erases everyone's reading history (B3). |
+| F2 Loan history and borrower pages [S] | Returned loans are in the sheet but never shown (B4): "Prestiti passati" on a book, a page per borrower, suggestions from every past borrower. |
+| F3 Reminders for overdue loans [S] | A weekly email or message with the overdue loans; **Sollecita** opens WhatsApp with a ready message. |
 
 ### Later
 
 | Idea | Notes |
 |---|---|
-| Shared-element transition between tabs | Currently a fade; View Transitions API where supported. |
+| U7 / F4 Undo [M] | An **Annulla** toast that sends the inverse change, instead of "tap again" for destructive actions. |
+| U1 Books higher up on Libreria [S] | On a small phone the first book starts 73% down the screen; "da completare" could become a badge on ⋯. |
+| U2 Accessibility [S] | Secondary text below 4.5:1 contrast; sizes in px ignore the iPhone's text size; cell labels that don't contain their visible text. |
+| B1 Each request reads each tab once [M] | Every write re-reads ReadLog and ToRead twice and writes cell by cell: the reason the script takes seconds. |
+| M1 `app.js` split by screen, Prettier and ESLint [M] | One formatting PR, then one PR per screen. |
+| M2 One source for each rule [M] | A parity test between `localScript` and the script; family, shelves and subjects defined once. |
+| S3 steps 2–3, F6 Per-device keys [M] | ZXing with `integrity` and a CSP; then one key per device, cut off one at a time. |
+| S6 A separate Google account for deploys [S] | The deploy token is the owner's personal account. |
+| S7 Public defaults, Shortcut secret [S] | Generic family and room names in the code; say that sharing the iOS Shortcut shares its secret. |
+| F5 Change log [S] | "Modifiche recenti" from the Writes tab (after S5). |
+| F7 A rating or a note with Letto; Consiglia a… [S] | |
+| F8 Missing volumes of a series; other editions [S] | "Hai 1, 2 e 4: manca il 3"; "ce l'abbiamo in un'altra edizione". |
+| F9 A real backup [S] | A weekly JSON copy into Drive by a trigger. |
+| U5 Famiglia's empty text [S] | "Nessun libro fuori posto" for a person with no activity. |
+| U6 A computer layout [M] | A sidebar for the tabs, the A–Z index next to the grid. |
+| U8 / drop the browser's cover search [S] | Every phone searches for missing covers over mobile data, repeating the script's backfill. |
+| M3 Version stamped by a script [S] | The cache name and file list kept by hand; the app and the script can disagree. |
+| M4 Docs by audience [S] | Family, owner and developer docs apart. |
+| M5 Tests for the app's own logic [S] | Sorting, search, author matching, the shelf check (after M1). |
+| Drop the Amazon page fetch [S] | Keep the ASIN and the shared text's title. |
+| Remove `icons/proposals/` [S] | Designs not chosen. |
+| Shared-element transition between tabs | Currently a fade; View Transitions API where supported. Polish: after everything above. |
 
 ## Features
 
