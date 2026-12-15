@@ -1,51 +1,107 @@
 # Features and decisions
 
-What comes next, what the app does today, and the rules it follows.
+What's left to do, what the app does today and how it got there, and the rules it follows.
 The README explains how to set things up; this file is the roadmap and the record.
 Each feature links to the pull requests that built it.
 
-## Roadmap
+- [What's left, by topic](#whats-left-by-topic)
+- [Timeline](#timeline)
+- [At a glance](#at-a-glance)
+- [Features](#features)
+- [Rules we settled on](#rules-we-settled-on)
+- [Decisions](#decisions)
+- [How changes are made](#how-changes-are-made)
 
-Size: [S] an evening, [M] a few, [L] bigger. New ideas go at the bottom of Later.
-Items with a code (S5, F1…) come from the December 2026 review: the detail and what "done" means are in [docs/review.md](docs/review.md).
+## What's left, by topic
 
-### Next up
+Nothing here is in order: each item gets picked and decided one at a time.
+Size: [S] an evening, [M] a few, [L] bigger. Codes (F1, U3, M2…) come from the December 2026 review (`docs/review.md`, removed in #51 and still in the git history). They're kept so older pull requests still make sense.
+A new idea goes under its topic. A finished one leaves this list and becomes a line under [Features](#features).
 
-In this order.
+### Books and reading
 
-| Idea | Notes |
-|---|---|
-| U3 One spelling of a shelf on a book's page [S] | The status card says "Cubotti · Soggiorno", the Scaffale row "Cubotti - soggiorno". |
-| U4 Lock screen without the app's chrome [S] | It shows the tab bar, + and ⋯, and a stray "I miei libri" title. |
-| F1 "Non è più nostro" instead of deleting [S] | Given away, sold, lost: the row stays with its reads, out of Libreria and the counts; a "Non più in casa" filter. Deleting today erases everyone's reading history (B3). |
-| F2 Loan history and borrower pages [S] | Returned loans are in the sheet but never shown (B4): "Prestiti passati" on a book, a page per borrower, suggestions from every past borrower. |
-| F3 Reminders for overdue loans [S] | A weekly email or message with the overdue loans; **Sollecita** opens WhatsApp with a ready message. |
+- **F1 "Non è più nostro" instead of deleting** [S]. Given away, sold, lost: today Rimuovi erases the book's reads and Da leggere for everyone, with no undo (#49 only warns). *Done when:* the row stays with its reads, out of Libreria and the counts, with a "Non più in casa" filter to see them; Rimuovi stays for real mistakes (a wrong scan).
+- **F7 A rating or a note with Letto; Consiglia a…** [S]. A one-line note or stars when finishing a book; **Consiglia a…** puts it on another person's Da leggere, saying who suggested it.
+- **F8 Missing volumes; other editions** [S]. "Hai 1, 2 e 4: manca il 3" on a series; "ce l'abbiamo in un'altra edizione" when scanning or adding a wish (same work, another ISBN).
 
-### Later
+### Loans
 
-| Idea | Notes |
-|---|---|
-| U7 / F4 Undo [M] | An **Annulla** toast that sends the inverse change, instead of "tap again" for destructive actions. |
-| U1 Books higher up on Libreria [S] | On a small phone the first book starts 73% down the screen; "da completare" could become a badge on ⋯. |
-| U2 Accessibility [S] | Secondary text below 4.5:1 contrast; sizes in px ignore the iPhone's text size; cell labels that don't contain their visible text. |
-| B1 Each request reads each tab once [M] | Every write re-reads ReadLog and ToRead twice and writes cell by cell: the reason the script takes seconds. |
-| M1 `app.js` split by screen, Prettier and ESLint [M] | One formatting PR, then one PR per screen. |
-| M2 One source for each rule [M] | A parity test between `localScript` and the script; family, shelves and subjects defined once. |
-| S3 step 2, a Content Security Policy [S] | After the inline `onload`/`onerror` in `js/covers.js` become listeners. |
-| S3 step 3, F6 Per-device keys [M] | One key per device, cut off one at a time. Not needed while only the family's phones have the link. |
-| F5 Change log [S] | "Modifiche recenti" from the Writes tab (after S5). |
-| F7 A rating or a note with Letto; Consiglia a… [S] | |
-| F8 Missing volumes of a series; other editions [S] | "Hai 1, 2 e 4: manca il 3"; "ce l'abbiamo in un'altra edizione". |
-| F9 A real backup [S] | A weekly JSON copy into Drive by a trigger. |
-| U5 Famiglia's empty text [S] | "Nessun libro fuori posto" for a person with no activity. |
-| U6 A computer layout [M] | A sidebar for the tabs, the A–Z index next to the grid. |
-| U8 / drop the browser's cover search [S] | Every phone searches for missing covers over mobile data, repeating the script's backfill. |
-| M3 Version stamped by a script [S] | The cache name and file list kept by hand; the app and the script can disagree. |
-| M4 Docs by audience [S] | Family, owner and developer docs apart. |
-| M5 Tests for the app's own logic [S] | Sorting, search, author matching, the shelf check (after M1). |
-| Drop the Amazon page fetch [S] | Keep the ASIN and the shared text's title. |
-| Remove `icons/proposals/` [S] | Designs not chosen. |
-| Shared-element transition between tabs | Currently a fade; View Transitions API where supported. Polish: after everything above. |
+- **F2 Loan history and borrower pages** [S]. Returned loans are in the sheet but the script drops them (`parseLoans`), so the lend form only suggests people with an open loan. *Done when:* returned loans reach the app; a book shows "Prestiti passati"; each borrower has a page ("Cosa ha avuto Sara B."); suggestions come from every past borrower.
+- **F3 Reminders for overdue loans** [S]. A weekly email (MailApp) or message listing the overdue loans, and a **Sollecita** button on an overdue loan that opens WhatsApp with a ready message.
+
+### Undo and history
+
+- **U7 / F4 Undo** [M]. Destructive actions use "tap again". Every write already shows at once, so an **Annulla** toast can send the inverse change.
+- **F5 Change log** [S]. Who changed what: a "Modifiche recenti" list in ⋯. Needs its own log tab; the duplicate-write guard (#49) uses the cache, not a tab.
+
+### Screens and looks
+
+- **U3 One spelling of a shelf on a book's page** [S]. The status card says "Cubotti · Soggiorno", the Scaffale row below "Cubotti - soggiorno" (`infoHTML` uses the raw key): `shelfShort` in both.
+- **U4 Lock screen without the app's chrome** [S]. It shows the tab bar, + and ⋯, and a stray "I miei libri" title above "Libreria di casa" (`renderLocked` returns before the title is set).
+- **U5 Famiglia's empty text** [S]. A person with no activity reads "Nessun libro fuori posto": say "Ancora niente" or similar.
+- **U1 Books higher up on Libreria** [S]. On a 320×640 phone the first book starts 73% down the screen. "Libri da completare" could become a badge on ⋯, and the toolbar tighter.
+- **U2 Accessibility** [S]. Secondary text below the 4.5:1 contrast minimum (about 70 elements on Libreria); sizes in px, so the iPhone's text-size setting does nothing (use rem); 62 cell labels that don't contain their visible text.
+- **U6 A computer layout** [M]. On a computer it's a stretched phone: a sidebar for the tabs above ~1000 px, the A–Z index next to the grid, a fuller book sheet.
+- **Shared-element transitions between tabs**. A fade today; View Transitions where supported. Polish: after the rest.
+
+### Covers and the wishlist
+
+- **U8 Drop the browser's cover search** [S]. Eight seconds after opening, every phone looks for up to 60 missing covers over mobile data, repeating the script's backfill. Skip it on cellular or Save-Data, or drop it now that the backfill is reliable.
+- **Drop the Amazon page fetch** [S]. Reading product pages with a browser User-Agent (`wishlist.gs`) is fragile and against Amazon's terms. Keep the ASIN and the shared text's title.
+
+### Security and data safety
+
+- **A Content Security Policy** [S]. The rest of S3 step 2: turn the inline `onload`/`onerror` in `js/covers.js` into listeners, then add a CSP `<meta>`.
+- **F9 A real backup** [S]. A weekly JSON copy of every tab into a Drive folder, by a trigger. The sheet's version history doesn't help if the sheet or the account is lost.
+- **S3 step 3 / F6 Per-device keys** [M]. Parked: only the family's phones have the link. If that changes: a Devices tab, a one-time pairing link per device, one row deleted = one device cut off.
+
+### Speed of the script
+
+- **B1 Each request reads each tab once** [M]. Every write re-reads ReadLog and ToRead twice in full to build its answer, writes cell by cell and deletes log rows one by one: the reason the script takes seconds. *Done when:* each request reads each tab at most once, a patch is one `setValues`, log deletions are batched; measured before and after.
+
+### Code health
+
+- **M2 One source for each rule** [M]. Every write rule in `apps-script/api.gs` has a copy in `localScript` (`js/api.js`), and the cover search is in both `js/covers.js` and `covers.gs`. The default family is in `js/family.js`, `FAMILY_MEMBERS` (`api.gs`) and `scripts/sync.py`; subjects and formats are in two places each. `localScript` also skips `tidyTitle_` / `tidyAuthor_`, so a new title looks untidy until the sheet answers. *Done when:* a parity test runs every action through both on the same library and compares the books, and the defaults have one source.
+- **M1 `app.js` split by screen, Prettier and ESLint** [M]. 2,500 lines, many over 300 characters, no linter. One formatting PR, then one PR per screen (`libreria.js`, `io.js`, `prestiti.js`, `famiglia.js`, `detail.js`, `add.js`, `check.js`).
+- **M3 Version stamped by a script** [S]. The cache name (`libreria-v37`) and file list in `sw.js` are kept by hand, and the app and the script deploy separately. *Done when:* CI stamps the version, the app sends it, and the script answers `upgrade` to one too old.
+- **M5 Tests for the app's own logic** [S]. Sorting, search, author matching, `statusOf`, the shelf check (after M1 moves them out of `app.js`).
+- **M4 Docs by audience** [S]. Family (Italian, how to use it), owner (setup) and developer docs apart; a short README.
+- **Remove `icons/proposals/`** [S]. The eight icon designs not chosen.
+
+### For the owner, by hand
+
+- Run `tidyAuthors` again from the editor: on Dec 14 it timed out at 6 minutes and may have stopped partway.
+- Check that the Settings tab got its **Face** column after #50, and that the faces are back in the app.
+
+## Timeline
+
+- **27 Nov 2026, the first version** (#1–#8): the app writes to the sheet (add a book), lends, holds and returns, shows a book's details, scans with a shelf picked first, moves unknown ISBNs to ToReview, and has the Prestiti tab.
+- **9 Dec, the redesign** (#9–#26): an Apple Books look with covers everywhere and glass controls; covers from IBS and the other catalogues; Dewey subjects, permanent BookIDs and the reading log; the sheet as a plain database with its dropdowns kept; several shelves per book; the app icon; Da leggere and Sto leggendo in a new Io tab; digital books and the Kindle / Apple Books imports; the private library behind the connection link, and automatic Apps Script deploys.
+- **10 Dec** (#27–#31): Fraunces for titles and numbers, frames for books you have and have read; Letti by year; Da leggere in your own order; books lent to us.
+- **11 Dec** (#32–#37): Da comprare, the family's wishlist, with the iOS Shortcut; the Settings tab for shelves, family and subjects; changes made offline wait on the phone; the first browser test.
+- **14 Dec** (#38–#41): authors spelled one way, author pages, subjects by title, Controlla uno scaffale, AA.VV. for authorless books; changes shown at once while the sheet catches up, a faster Libreria, the new toolbar.
+- **15 Dec** (#42–#50): the Filtri button and the A–Z gutter; cover photos from the phone, cropped by four corners and straightened; the review and its fixes: Drive trash, text kept as text in the sheet, the key out of URLs, waiting changes kept on a new key, enrichment every 15 minutes, ZXing checked by hash, writes done exactly once, copies that add up, and the family's names and faces out of the public code.
+
+## At a glance
+
+| Topic | What it does | Built in |
+|---|---|---|
+| [Libreria](#libreria-browsing-and-search) | Grid or list, search, sorts, filters, A–Z index, books to complete | #9 #27 #41 #42 |
+| [A book's page](#a-books-page) | Where it is, take / put back / lend / return / read, copies, series and author strips | #2 #3 #6 #9 #49 |
+| [Adding books](#adding-books) | Shelf first, then scan, type, or a form; duplicates; checking a whole shelf | #1 #7 #15 #39 |
+| [Reading](#reading-io-sto-leggendo-da-leggere-letti) | Io, Sto leggendo, Da leggere in your order, Letti by year, imports | #19 #23 #26 #28 |
+| [Loans](#loans-prestiti) | Every open loan, overdue first; new loan | #2 #8 |
+| [Famiglia](#famiglia) | Each person's counts and books; faces from the sheet | #4 #35 #50 |
+| [Authors](#authors) | One spelling per person, author pages, suggestions while typing | #38 #39 #40 |
+| [Digital and lent to us](#digital-books-and-books-lent-to-us) | Kindle, Apple Books, eBooks, audiobooks; books borrowed to read | #20 #21 #29 |
+| [Da comprare](#da-comprare-the-wishlist) | The family's wishlist, from Amazon links, a search or the Share sheet | #32 #33 #37 |
+| [Covers](#covers) | Real covers from five sources, drawn ones otherwise, photos from the phone | #9 #18 #43 #45 |
+| [Subjects](#subjects) | 25 Dewey-based subjects, guessed from catalogues and titles | #10 #39 |
+| [Speed, offline and sync](#speed-offline-and-sync) | Changes shown at once, sent in the background, kept offline | #36 #41 |
+| [Privacy and connection](#privacy-and-connection) | Private library behind a connection link; demo on invented data | #24 #44 #48 #50 |
+| [Look and feel](#look-and-feel) | Liquid Glass tab bar, light and dark, Fraunces, the icon | #9 #16 #27 |
+| [The sheet and the script](#the-sheet-and-the-script) | Writes by BookID, done once; enrichment and backfill; Settings tab | #10 #35 #46 #49 |
+| [Tests and deploys](#tests-and-deploys) | Script and browser tests; deploys on merge | #9 #24 #36 |
 
 ## Features
 
@@ -160,7 +216,7 @@ In this order.
 - Connection link (`#connect=`) instead of a token in the source. The library is private: reading needs the token too (POST `books`; GET `books`/`stats` refuse without it); a device without it sees only "Collega questo dispositivo" and the demo, keeps no copy, and disconnecting deletes its copy. [#9] [#24]
 - `showConnectLink` (sheet menu) and `rotateWriteToken`. [#9] The key never goes in a URL: every request is a POST. A replaced key drops the device's copy of the library but not the changes waiting to be sent: the lock screen says how many, and the new link sends them; Scollega deletes them too.
 - Demo on an invented library (`data/demo/`, `scripts/make_demo.py`), with no library data in the repo; `?demo` mode on the bundled data. [#24]
-- ZXing, the only code loaded from another site, is checked against the published file's hash (`integrity`); the workflows' actions are pinned to commits; the README explains why deploys should use a Google account made only for the library. [#48]
+- ZXing, the only code loaded from another site, is checked against the published file's hash (`integrity`); the workflows' actions are pinned to commits; the README explains what the deploy account can reach and how to move to one made only for the library. [#48]
 
 ### Look and feel
 
@@ -186,7 +242,8 @@ In this order.
 
 - `tests/` checks the script's and `sync.py`'s output against each other, and the script's rules. [#9]
 - A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read; the toolbar; the A–Z index's place at three screen sizes. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs. [#36] [#41] [#42]
-- Apps Script deployed by `.github/workflows/deploy.yml` (clasp) on merge. No nightly copy (the sheet's version history is the backup). [#24]
+- Apps Script deployed by `.github/workflows/deploy.yml` (clasp) on merge, one at a time: a deploy still waiting is replaced by the next merge's, which carries the same code and more. No backup yet beyond the sheet's version history (F9). [#24]
+- The December 2026 review (code, security, UX), its fixes and this roadmap. [#44] [#47] [#48] [#49] [#50] [#51]
 
 ## Rules we settled on
 
@@ -199,6 +256,26 @@ In this order.
 - **BookID** is permanent and never reused; a copy on another shelf is the same BookID. [#10]
 - **Subjects**: at most three, only from the list; old free-text headings stay until the backfill or someone replaces them. [#10]
 - **The write key is not a secret from the family**, only from the public: it travels in the connection link and lives on each device. [#24]
+
+## Decisions
+
+Things weighed and settled, so they aren't reopened by accident.
+
+- **Deploys run as the owner's main Google account**, with two-step verification on it and on GitHub (Dec 2026). The README's "Which account" explains the alternative. [#48]
+- **The git history was not rewritten** when the family's names and faces left the code: older commits still show them. [#50]
+- **One shared key** for the family's phones; per-device keys only if the link ever goes beyond them. [#24] [#48]
+- **Returning a loan whose book isn't in Books adds a row** with its title: a lent title never catalogued gets catalogued on return. [#49]
+- **Cover photos are straightened**, not just cropped: covers photographed at an angle are the usual case. [#45]
+- **Kept from the review as done well:** the Amazon fetch allows only Amazon's hosts and checks every redirect; every value put into HTML is escaped; cover links must be `https:`; uploads are checked for type and size.
+
+## How changes are made
+
+- One pull request per topic, on a branch (`fix/…`, `feat/…`, `docs/…`). **Never push to `main`:** a merge to `main` deploys `apps-script/` to the family's live sheet. Stacked pull requests: move the next one onto `main` before deleting the branch below it, or GitHub closes it.
+- Every fix comes with a test: the script's behaviour in `tests/apps-script.test.js` (through `tests/harness.js`), the app's in `tests/app.browser.js`. Run `node --test` and `npm run test:app` first.
+- A write rule changed in `apps-script/*.gs` is changed in `localScript` (`js/api.js`) too, until M2.
+- A change to the app's files bumps the cache name in `sw.js`, until M3.
+- No real family names, faces or rooms in the code, tests, docs or screenshots: use the invented ones in `js/family.js`.
+- When something is done: its line leaves [What's left](#whats-left-by-topic), a line goes under its topic in [Features](#features), and the timeline gets the date.
 
 [#1]: https://github.com/tommasoperitoree/home-library/pull/1
 [#2]: https://github.com/tommasoperitoree/home-library/pull/2
@@ -246,6 +323,8 @@ In this order.
 [#44]: https://github.com/tommasoperitoree/home-library/pull/44
 [#45]: https://github.com/tommasoperitoree/home-library/pull/45
 [#46]: https://github.com/tommasoperitoree/home-library/pull/46
+[#47]: https://github.com/tommasoperitoree/home-library/pull/47
 [#48]: https://github.com/tommasoperitoree/home-library/pull/48
 [#49]: https://github.com/tommasoperitoree/home-library/pull/49
 [#50]: https://github.com/tommasoperitoree/home-library/pull/50
+[#51]: https://github.com/tommasoperitoree/home-library/pull/51
