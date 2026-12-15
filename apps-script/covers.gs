@@ -394,11 +394,29 @@ function photoFolder_() {
   return f;
 }
 
-function trashPhoto_(url) {
-  if (!isPhotoCover_(url)) return;
+// The photo a cover link pointed at, once no book shows it any more. Only a
+// file in our own photo folder is ever trashed: a cover link can be typed or
+// pasted by anyone who can write to the sheet, and the script runs as the
+// sheet's owner, so a link to any other file of theirs must leave it alone.
+// A photo another book still uses stays too.
+function trashPhoto_(ss, url) {
+  if (!isPhotoCover_(url)) return false;
+  const id = url.slice(PHOTO_URL.length).split(/[?=#/]/)[0];
+  const folderId = PropertiesService.getScriptProperties().getProperty('COVER_FOLDER_ID');
+  if (!id || !folderId) return false;
+  const t = _booksTable_(ss); // api.gs
+  const c = t.col('coverurl');
+  if (c >= 0 && t.values.some((row, k) => k > 0 && String(row[c] || '').trim() === url)) return false;
   try {
-    DriveApp.getFileById(url.slice(PHOTO_URL.length).split(/[?=#]/)[0]).setTrashed(true);
-  } catch (e) { /* already gone, or not ours */ }
+    const file = DriveApp.getFileById(id);
+    let ours = false;
+    for (const parents = file.getParents(); parents.hasNext();) if (parents.next().getId() === folderId) { ours = true; break; }
+    if (!ours) return false;
+    file.setTrashed(true);
+    return true;
+  } catch (e) {
+    return false; // already gone, or not ours
+  }
 }
 
 // { id | row+title, image: 'data:image/jpeg;base64,…' } → the book, with the photo as its cover.
@@ -428,6 +446,6 @@ function handleUploadCover(ss, p) {
     return _bookResponse_(ss, k + 1);
   });
   if (!out) { file.setTrashed(true); return jsonResponse({ error: 'book not found: ' + (p.title || '') }); }
-  if (old !== url) trashPhoto_(old);
+  if (old !== url) trashPhoto_(ss, old);
   return out;
 }

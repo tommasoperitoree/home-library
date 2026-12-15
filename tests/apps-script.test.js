@@ -130,6 +130,29 @@ t('uploadCover: the photo goes to a Drive folder, shared by link, and its link i
   R8.post({ action: 'setCover', token: T, id: 'B0001', cover: 'https://x/y.jpg' });
   assert.ok(b.trashed);
 
+  // A photo two books show stays until neither does.
+  const r3 = R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: jpg });
+  const shared = r3.book.cover, sf = R8.drive.files[shared.split('/d/')[1]];
+  R8.post({ action: 'setCover', token: T, id: 'B0002', cover: shared });
+  R8.post({ action: 'setCover', token: T, id: 'B0001', cover: 'https://x/z.jpg' });
+  assert.ok(!sf.trashed, 'still the cover of B0002');
+  R8.post({ action: 'setCover', token: T, id: 'B0002', cover: '' });
+  assert.ok(sf.trashed);
+
+  // A link to any other file of the owner's is never trashed: the script runs
+  // as the owner, and anyone who can write to the sheet can type a cover link.
+  R8.drive.folders.Dmine = { id: 'Dmine', name: 'Tesi', trashed: false };
+  R8.drive.files.Vthesis = { id: 'Vthesis', name: 'tesi.pdf', folder: 'Dmine', trashed: false };
+  R8.drive.files.Vloose = { id: 'Vloose', name: 'foto.jpg', folder: '', trashed: false };
+  for (const v of ['Vthesis', 'Vloose']) {
+    R8.post({ action: 'setCover', token: T, id: 'B0003', cover: 'https://lh3.googleusercontent.com/d/' + v });
+    R8.post({ action: 'setCover', token: T, id: 'B0003', cover: 'https://x/w.jpg' });
+    R8.post({ action: 'uploadCover', token: T, id: 'B0003', image: jpg }); // replacing it with a photo, too
+    R8.post({ action: 'setCover', token: T, id: 'B0003', cover: 'https://lh3.googleusercontent.com/d/' + v });
+    R8.post({ action: 'uploadCover', token: T, id: 'B0003', image: jpg });
+    assert.ok(!R8.drive.files[v].trashed, v + ' left alone');
+  }
+
   // The folder deleted by hand: the next photo makes another.
   R8.drive.folders[a.folder].trashed = true;
   R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: jpg });

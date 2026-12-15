@@ -608,7 +608,7 @@ function handleSetCover(ss, p) {
     if (t.col('coverurl') < 0) return jsonResponse({ error: 'Books sheet missing Cover URL (or Cover) column' });
     const old = String(t.values[i][t.col('coverurl')] || '').trim();
     t.sheet.getRange(i + 1, t.col('coverurl') + 1).setValue(cover);
-    if (old !== cover) trashPhoto_(old); // covers.gs: a photo nobody shows any more
+    if (old !== cover) trashPhoto_(ss, old); // covers.gs: a photo nobody shows any more, if it is one of ours
     return _bookResponse_(ss, i + 1);
   });
 }

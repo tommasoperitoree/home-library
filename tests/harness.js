@@ -115,7 +115,12 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
     getFileById: (id) => {
       const f = drive.files[id];
       if (!f) throw new Error('no file ' + id);
-      return { getId: () => id, setTrashed: (v) => { f.trashed = v; } };
+      const parents = f.folder ? [f.folder] : [];
+      return {
+        getId: () => id,
+        setTrashed: (v) => { f.trashed = v; },
+        getParents: () => { let k = 0; return { hasNext: () => k < parents.length, next: () => ({ getId: () => parents[k++] }) }; },
+      };
     },
   };
   const ctx = {
