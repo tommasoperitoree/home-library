@@ -406,15 +406,19 @@ button.badge { cursor: pointer; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .rvcov { display: grid; justify-items: center; gap: 4px; margin: 4px 0 18px; }
 .rvcov .cbox { width: 128px; height: 192px; cursor: pointer; }
-.crop { position: relative; width: fit-content; margin: 4px auto 12px; overflow: hidden; border-radius: 6px; touch-action: none; user-select: none; -webkit-user-select: none; }
-.crop img { display: block; max-width: 100%; max-height: min(62vh, 560px); pointer-events: none; }
-.cframe { position: absolute; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .55); outline: 1.5px solid #fff; cursor: move; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .5)); }
-.cframe i { position: absolute; width: 34px; height: 34px; margin: -17px; }
-.cframe i::after { content: ""; position: absolute; width: 18px; height: 18px; border: 0 solid #fff; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, .7)); }
-.cframe [data-h="nw"] { left: 0; top: 0; cursor: nwse-resize; } .cframe [data-h="nw"]::after { left: 17px; top: 17px; border-width: 3.5px 0 0 3.5px; }
-.cframe [data-h="ne"] { right: 0; top: 0; cursor: nesw-resize; } .cframe [data-h="ne"]::after { right: 17px; top: 17px; border-width: 3.5px 3.5px 0 0; }
-.cframe [data-h="sw"] { left: 0; bottom: 0; cursor: nesw-resize; } .cframe [data-h="sw"]::after { left: 17px; bottom: 17px; border-width: 0 0 3.5px 3.5px; }
-.cframe [data-h="se"] { right: 0; bottom: 0; cursor: nwse-resize; } .cframe [data-h="se"]::after { right: 17px; bottom: 17px; border-width: 0 3.5px 3.5px 0; }
+/* Ritaglia: the photo, its four corners, a magnifier while one is dragged. */
+.cropw { padding: 14px 14px 4px; margin: 0 -14px 8px; overflow-x: clip; }
+.crop { position: relative; width: fit-content; margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+.crop img { display: block; max-width: 100%; max-height: min(62vh, 560px); border-radius: 6px; pointer-events: none; }
+.crop svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.crop .shade { fill: rgba(0, 0, 0, .55); fill-rule: evenodd; pointer-events: none; }
+.crop .quad { fill: transparent; stroke: #fff; stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; pointer-events: all; cursor: move; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .6)); }
+.knob { position: absolute; width: 44px; height: 44px; margin: -22px; cursor: grab; }
+.knob::after { content: ""; position: absolute; inset: 12px; border-radius: 50%; border: 2.5px solid #fff; background: rgba(255, 255, 255, .25); box-shadow: 0 0 2px rgba(0, 0, 0, .7); }
+.loupe { position: absolute; z-index: 1; width: 96px; height: 96px; margin: -48px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 3px 12px rgba(0, 0, 0, .45); background-color: #000; background-repeat: no-repeat; pointer-events: none; }
+.loupe::before, .loupe::after { content: ""; position: absolute; left: 50%; top: 50%; background: #fff; box-shadow: 0 0 1.5px rgba(0, 0, 0, .8); }
+.loupe::before { width: 16px; height: 1.5px; margin: -.75px -8px; }
+.loupe::after { width: 1.5px; height: 16px; margin: -8px -.75px; }
 .rvcov .cap { margin: 8px 0 0; font-size: 13px; color: var(--label2); text-align: center; }
 input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 12px; margin: 0 0 18px; }

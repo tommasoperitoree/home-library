@@ -38,15 +38,67 @@ export async function loadPhoto(file) {
   return im; // its object URL is freed by cropPhoto
 }
 
-/** The part `r` ({x, y, w, h}, 0–1 of the photo) of a loaded photo, at most `max` px on its long side: a JPEG data URL. */
-export function cropPhoto(im, r = { x: 0, y: 0, w: 1, h: 1 }, max = 1200) {
+/**
+ * The map from the unit square to the quadrilateral `q` ([top-left, top-right,
+ * bottom-right, bottom-left], each [x, y]): (u, v) → [x, y]. A projective map
+ * (Heckbert's square-to-quad), so a cover photographed at an angle comes out flat.
+ */
+export function quadMap(q) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+  const dx3 = x0 - x1 + x2 - x3, dy3 = y0 - y1 + y2 - y3;
+  let g = 0, h = 0;
+  if (Math.abs(dx3) > 1e-9 || Math.abs(dy3) > 1e-9) {
+    const dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, den = dx1 * dy2 - dx2 * dy1;
+    g = (dx3 * dy2 - dx2 * dy3) / den;
+    h = (dx1 * dy3 - dx3 * dy1) / den;
+  }
+  const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+  return (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + x0) / w, (d * u + e * v + y0) / w]; };
+}
+
+/**
+ * The part of a loaded photo inside the corners `q` ([top-left, top-right,
+ * bottom-right, bottom-left], 0–1 of the photo), straightened into a
+ * rectangle at most `max` px on its long side: a JPEG data URL. Its sides are
+ * the average of the opposite edges, so a straight crop keeps its size.
+ */
+export function cropPhoto(im, q = [[0, 0], [1, 0], [1, 1], [0, 1]], max = 1200) {
   const W = im.naturalWidth, H = im.naturalHeight;
-  const sx = r.x * W, sy = r.y * H, sw = Math.max(1, r.w * W), sh = Math.max(1, r.h * H);
-  const k = Math.min(1, max / Math.max(sw, sh));
+  const P = q.map(([x, y]) => [x * W, y * H]);
+  const len = (a, b) => Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1]);
+  const ow0 = Math.max(1, (len(0, 1) + len(3, 2)) / 2), oh0 = Math.max(1, (len(0, 3) + len(1, 2)) / 2);
+  const k = Math.min(1, max / Math.max(ow0, oh0));
+  const ow = Math.max(1, Math.round(ow0 * k)), oh = Math.max(1, Math.round(oh0 * k));
+  // Only the corners' bounding box is read, at about the output's scale.
+  const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
+  const bx = Math.max(0, Math.floor(Math.min(...xs))), by = Math.max(0, Math.floor(Math.min(...ys)));
+  const bw = Math.max(1, Math.min(W, Math.ceil(Math.max(...xs))) - bx), bh = Math.max(1, Math.min(H, Math.ceil(Math.max(...ys))) - by);
+  const sw = Math.max(1, Math.round(bw * k)), sh = Math.max(1, Math.round(bh * k));
+  const src = document.createElement('canvas');
+  src.width = sw; src.height = sh;
+  const sctx = src.getContext('2d', { willReadFrequently: true });
+  sctx.drawImage(im, bx, by, bw, bh, 0, 0, sw, sh);
+  const S = sctx.getImageData(0, 0, sw, sh).data;
   const c = document.createElement('canvas');
-  c.width = Math.round(sw * k);
-  c.height = Math.round(sh * k);
-  c.getContext('2d').drawImage(im, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  c.width = ow; c.height = oh;
+  const ctx = c.getContext('2d'), out = ctx.createImageData(ow, oh), O = out.data;
+  const map = quadMap(P.map(([x, y]) => [(x - bx) * (sw / bw), (y - by) * (sh / bh)]));
+  for (let j = 0, o = 0; j < oh; j++) {
+    const v = (j + 0.5) / oh;
+    for (let i = 0; i < ow; i++, o += 4) {
+      // Bilinear: the four source pixels around the point, weighted.
+      let [x, y] = map((i + 0.5) / ow, v);
+      x = Math.min(sw - 1, Math.max(0, x - 0.5)); y = Math.min(sh - 1, Math.max(0, y - 0.5));
+      const x0 = x | 0, y0 = y | 0, x1 = Math.min(sw - 1, x0 + 1), y1 = Math.min(sh - 1, y0 + 1), fx = x - x0, fy = y - y0;
+      const p00 = (y0 * sw + x0) * 4, p10 = (y0 * sw + x1) * 4, p01 = (y1 * sw + x0) * 4, p11 = (y1 * sw + x1) * 4;
+      for (let ch = 0; ch < 3; ch++) {
+        const top = S[p00 + ch] + (S[p10 + ch] - S[p00 + ch]) * fx, bot = S[p01 + ch] + (S[p11 + ch] - S[p01 + ch]) * fx;
+        O[o + ch] = top + (bot - top) * fy;
+      }
+      O[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(out, 0, 0);
   return c.toDataURL('image/jpeg', 0.85);
 }
 export const freePhoto = (im) => { if (im?.src.startsWith('blob:')) URL.revokeObjectURL(im.src); };

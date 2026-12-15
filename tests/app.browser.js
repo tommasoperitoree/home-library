@@ -272,7 +272,7 @@ test('a new link: changes waiting on the phone survive the old key and go with t
   await ctx.close();
 });
 
-test('Cambia copertina: a photo from the phone, cropped, goes to Drive, its link to the sheet, and shows on the book', { timeout: 120000 }, async () => {
+test('Cambia copertina: a photo from the phone, cut along the cover’s corners and straightened, goes to Drive, its link to the sheet, and shows on the book', { timeout: 120000 }, async () => {
   const R = makeRuntime();
   R.prepare();
   const ctx = await phoneCtx();
@@ -297,20 +297,45 @@ test('Cambia copertina: a photo from the phone, cropped, goes to Drive, its link
   await openBook(page, b.t);
   await page.locator('#dInfo [data-act="cover"]').click();
   await page.waitForFunction(() => !document.querySelector('#modal .card').getAnimations().length); // the sheet has finished coming up
-  await page.locator('#cpPhoto input').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: pic });
-  // Ritaglia: drag the bottom-right corner up and left, then Fatto.
-  const corner = page.locator('.cframe [data-h="se"]');
-  await corner.waitFor();
-  const at = await corner.boundingBox(), stage = await page.locator('.crop').boundingBox();
-  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(at.x + at.width / 2 - stage.width * 0.3, at.y + at.height / 2 - stage.height * 0.2, { steps: 5 });
-  await page.mouse.up();
+  // A photo taken at an angle: a red cover, skewed, on a blue table, a green mark in its top-left corner.
+  const Q = [[0.22, 0.14], [0.86, 0.08], [0.8, 0.9], [0.14, 0.84]], PW = 600, PH = 900;
+  const photo = Buffer.from(await page.evaluate(([Q, W, H]) => {
+    const c = Object.assign(document.createElement('canvas'), { width: W, height: H }), g = c.getContext('2d');
+    g.fillStyle = '#0000ff'; g.fillRect(0, 0, W, H);
+    const poly = (pts, col) => { g.beginPath(); pts.forEach(([x, y]) => g.lineTo(x * W, y * H)); g.closePath(); g.fillStyle = col; g.fill(); };
+    poly(Q, '#ff0000');
+    const along = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    poly([Q[0], along(Q[0], Q[1], 0.25), along(Q[0], Q[3], 0.25)], '#00ff00');
+    return c.toDataURL('image/png').split(',')[1];
+  }, [Q, PW, PH]), 'base64');
+  await page.locator('#cpPhoto input').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: photo });
+  // Ritaglia: drag each corner onto the cover's, then Fatto.
+  await page.locator('.crop .knob').first().waitFor();
+  const stage = await page.locator('.crop').boundingBox();
+  for (let i = 0; i < 4; i++) {
+    const at = await page.locator(`.crop .knob[data-k="${i}"]`).boundingBox();
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(stage.x + Q[i][0] * stage.width, stage.y + Q[i][1] * stage.height, { steps: 5 });
+    if (i === 0) assert.ok(await page.locator('.crop .loupe').isVisible(), 'a magnifier while a corner is dragged');
+    await page.mouse.up();
+  }
+  assert.ok(await page.locator('.crop .loupe').isHidden(), 'and gone after');
   await page.locator('#mRight', { hasText: 'Fatto' }).click();
   const shot = page.locator('#cpPrev img[src^="data:image/jpeg"]');
   await shot.waitFor();
-  const size = await shot.evaluate((im) => im.decode().then(() => [im.naturalWidth, im.naturalHeight]));
-  assert.ok(Math.abs(size[0] - 180 * 0.54) <= 3 && Math.abs(size[1] - 180 * 0.68) <= 3, 'cropped to the frame: ' + size);
+  // Straightened: red to its edges, the green mark top-left, as wide and tall as the cover's edges on average.
+  const out = await shot.evaluate(async (im) => {
+    await im.decode();
+    const W = im.naturalWidth, H = im.naturalHeight, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), g = c.getContext('2d');
+    g.drawImage(im, 0, 0);
+    const at = (x, y) => { const d = g.getImageData(Math.round(x * (W - 1)), Math.round(y * (H - 1)), 1, 1).data; return d[0] > 150 && d[1] < 100 && d[2] < 100 ? 'red' : d[1] > 150 && d[0] < 100 ? 'green' : d[2] > 150 && d[0] < 100 ? 'blue' : `rgb(${d[0]},${d[1]},${d[2]})`; };
+    return { W, H, tl: at(0.03, 0.03), tr: at(0.97, 0.03), br: at(0.97, 0.97), bl: at(0.03, 0.97), top: at(0.5, 0.02), right: at(0.98, 0.5), bottom: at(0.5, 0.98), left: at(0.02, 0.5), mid: at(0.5, 0.5) };
+  });
+  assert.deepEqual({ ...out, W: 0, H: 0 }, { W: 0, H: 0, tl: 'green', tr: 'red', br: 'red', bl: 'red', top: 'red', right: 'red', bottom: 'red', left: 'red', mid: 'red' }, 'straightened to the cover');
+  const len = (a, b) => Math.hypot((Q[a][0] - Q[b][0]) * PW, (Q[a][1] - Q[b][1]) * PH);
+  const ew = (len(0, 1) + len(3, 2)) / 2, eh = (len(0, 3) + len(1, 2)) / 2;
+  assert.ok(Math.abs(out.W - ew) <= 6 && Math.abs(out.H - eh) <= 6, `its size from the edges: ${out.W}×${out.H}, expected ${Math.round(ew)}×${Math.round(eh)}`);
   await page.locator('#mRight:not([disabled])', { hasText: 'Usa' }).click();
   await toast(page, 'Copertina aggiornata');
 

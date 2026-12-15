@@ -2039,13 +2039,13 @@ async function coverPickerInto(box, getBook, onPick) {
   $('#covUrl', box).onchange = (e) => { const u = safeCover(e.target.value); if (u) onPick(u); };
 }
 // Cambia copertina: one found on the web, a link, or a photo taken with the
-// phone (for the books no catalogue has), cropped to the cover. A photo is
+// phone (for the books no catalogue has), cut along the cover's corners and straightened. A photo is
 // sent at once, not queued: it's too big to wait on the phone, and the
 // sheet gives its link.
 function openCoverPicker(b) {
   openModal({ title: 'Copertina', left: { label: 'Annulla', fn: close }, right: { label: 'Usa', strong: true, disabled: true, fn: save }, onClose: () => freePhoto(shot), body: `<div id="cpMain"><div class="rvcov"><span class="cbox" id="cpPrev">${coverHTML(b)}</span><p class="cap">${esc(b.title)}</p></div>
     <div class="group"><label class="row" id="cpPhoto">Fotografa la copertina<input type="file" accept="image/*" hidden></label></div>
-    <p class="foot">Inquadra la copertina dritta e senza riflessi: poi la ritagli.</p><div id="cpBox"></div></div><div id="cpCrop" hidden></div>` });
+    <p class="foot">Inquadra la copertina senza riflessi: poi ne segni gli angoli e viene raddrizzata.</p><div id="cpBox"></div></div><div id="cpCrop" hidden></div>` });
   let chosen = null, photo = null, shot = null, cut = null;
   const ready = () => setModal({ title: 'Copertina', left: { label: 'Annulla', fn: close }, right: { label: 'Usa', strong: true, disabled: chosen === null && !photo, fn: save } });
   function close() { freePhoto(shot); shot = null; closeModal(); }
@@ -2058,43 +2058,80 @@ function openCoverPicker(b) {
     cut = null;
     crop();
   };
-  // The photo with a frame to drag: corners resize it, inside moves it.
+  // The photo with its four corners to drag onto the cover's own corners
+  // (the inside moves them all); Fatto straightens what's inside.
   function crop() {
     const main = $('#cpMain'), box = $('#cpCrop');
     main.hidden = true; box.hidden = false;
     modalBody().scrollTop = 0;
     setModal({ title: 'Ritaglia', left: { label: 'Indietro', fn: back }, right: { label: 'Fatto', strong: true, fn: done } });
-    box.innerHTML = '<div class="crop"><div class="cframe"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div><p class="foot">Trascina gli angoli sui bordi della copertina.</p>';
-    const stage = $('.crop', box), frame = $('.cframe', box);
+    box.innerHTML = `<div class="cropw"><div class="crop"><svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"><path class="shade"/><polygon class="quad"/></svg>${[0, 1, 2, 3].map((i) => `<i class="knob" data-k="${i}"></i>`).join('')}<div class="loupe" hidden></div></div></div><p class="foot">Trascina i quattro angoli sugli angoli della copertina: la foto viene raddrizzata.</p>`;
+    const stage = $('.crop', box), shade = $('.shade', box), quad = $('.quad', box), knobs = $$('.knob', box), loupe = $('.loupe', box);
     stage.prepend(shot);
     shot.alt = '';
-    // The frame in 0–1 of the photo; a little inside its edges to start.
-    let r = cut ? { ...cut } : { x: 0.08, y: 0.06, w: 0.84, h: 0.88 };
-    const draw = () => Object.assign(frame.style, { left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' });
+    // Corners in 0–1 of the photo: top-left, top-right, bottom-right, bottom-left; a little inside its edges to start.
+    let q = cut ? cut.map((p) => [...p]) : [[0.08, 0.06], [0.92, 0.06], [0.92, 0.94], [0.08, 0.94]];
+    const draw = () => {
+      const pts = q.map(([x, y]) => `${x} ${y}`);
+      quad.setAttribute('points', pts.join(' '));
+      shade.setAttribute('d', `M0 0H1V1H0Z M${pts.join(' L')}Z`);
+      knobs.forEach((k, i) => Object.assign(k.style, { left: q[i][0] * 100 + '%', top: q[i][1] * 100 + '%' }));
+    };
     draw();
-    const MIN = 0.08, clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    // A corner can't cross over: the outline stays convex, and not too small.
+    const convex = (p) => {
+      let sign = 0, area = 0;
+      for (let i = 0; i < 4; i++) {
+        const [ax, ay] = p[i], [bx, by] = p[(i + 1) % 4], [cx, cy] = p[(i + 2) % 4];
+        const cr = (bx - ax) * (cy - by) - (by - ay) * (cx - bx);
+        if (Math.abs(cr) < 1e-4 || (sign && Math.sign(cr) !== sign)) return false;
+        sign = Math.sign(cr);
+        area += ax * by - bx * ay;
+      }
+      return Math.abs(area) / 2 > 0.01;
+    };
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    // The magnifier, above the finger (below it near the top), shows what's under the corner.
+    const Z = 3, LR = 48;
+    const lens = (i, size) => {
+      const [x, y] = q[i], px = x * size.width, py = y * size.height;
+      Object.assign(loupe.style, {
+        left: clamp(px, LR - 10, size.width - LR + 10) + 'px',
+        top: (py > LR * 2 + 30 ? py - LR - 40 : py + LR + 40) + 'px',
+        backgroundImage: `url("${shot.src}")`,
+        backgroundSize: `${size.width * Z}px ${size.height * Z}px`,
+        backgroundPosition: `${LR - px * Z}px ${LR - py * Z}px`,
+      });
+      loupe.hidden = false;
+    };
     let drag = null;
     stage.onpointerdown = (e) => {
-      if (!e.target.closest('.cframe')) return;
+      const k = e.target.closest('.knob');
+      if (!k && !e.target.closest('.quad')) return;
       e.preventDefault();
       stage.setPointerCapture(e.pointerId);
-      drag = { h: e.target.dataset.h || 'move', x: e.clientX, y: e.clientY, r: { ...r }, size: stage.getBoundingClientRect() };
+      drag = { k: k ? +k.dataset.k : -1, x: e.clientX, y: e.clientY, q: q.map((p) => [...p]), size: stage.getBoundingClientRect() };
+      if (k) lens(drag.k, drag.size);
     };
     stage.onpointermove = (e) => {
       if (!drag) return;
-      const dx = (e.clientX - drag.x) / drag.size.width, dy = (e.clientY - drag.y) / drag.size.height, o = drag.r;
-      if (drag.h === 'move') { r = { ...o, x: clamp(o.x + dx, 0, 1 - o.w), y: clamp(o.y + dy, 0, 1 - o.h) }; return draw(); }
-      let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
-      if (drag.h.includes('w')) x1 = clamp(x1 + dx, 0, x2 - MIN); else x2 = clamp(x2 + dx, x1 + MIN, 1);
-      if (drag.h.includes('n')) y1 = clamp(y1 + dy, 0, y2 - MIN); else y2 = clamp(y2 + dy, y1 + MIN, 1);
-      r = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
-      draw();
+      const dx = (e.clientX - drag.x) / drag.size.width, dy = (e.clientY - drag.y) / drag.size.height, o = drag.q;
+      if (drag.k < 0) {
+        const xs = o.map((p) => p[0]), ys = o.map((p) => p[1]);
+        const mx = clamp(dx, -Math.min(...xs), 1 - Math.max(...xs)), my = clamp(dy, -Math.min(...ys), 1 - Math.max(...ys));
+        q = o.map(([x, y]) => [x + mx, y + my]);
+        return draw();
+      }
+      const next = q.map((p) => [...p]);
+      next[drag.k] = [clamp(o[drag.k][0] + dx, 0, 1), clamp(o[drag.k][1] + dy, 0, 1)];
+      if (convex(next)) { q = next; draw(); }
+      lens(drag.k, drag.size);
     };
-    stage.onpointerup = stage.onpointercancel = () => { drag = null; };
+    stage.onpointerup = stage.onpointercancel = () => { drag = null; loupe.hidden = true; };
     function back() { box.hidden = true; main.hidden = false; ready(); }
     function done() {
-      cut = r;
-      photo = cropPhoto(shot, r);
+      cut = q;
+      photo = cropPhoto(shot, q);
       chosen = null;
       $$('#cpBox .pick').forEach((x) => x.classList.remove('on'));
       $('#cpPrev').innerHTML = coverHTML({ ...b, cover: '' });
