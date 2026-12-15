@@ -134,6 +134,7 @@ const ACTIONS = {
   setCover: handleSetCover,
   uploadCover: handleUploadCover, // covers.gs: a photo of the cover
   setCopies: handleSetCopies,
+  addCopies: handleAddCopies,
   addCopyToShelf: handleAddCopyToShelf,
   lendBook: handleLendBook,
   returnBook: handleReturnBook,
@@ -153,24 +154,37 @@ function doPost(e) {
   // The app names each write (rid). A write sent again, because the answer
   // never reached the phone and it was kept to send later, gets the answer
   // it had the first time instead of being done twice (an extra copy, a
-  // second loan). Answers are kept for 6 hours.
+  // second loan). Answers are kept for 6 hours. The rid is claimed under the
+  // lock before the write starts, so a copy that arrives while the first is
+  // still running is told 'busy' (the app keeps it and asks again later, when
+  // the answer is there) instead of being done a second time.
   const rid = String(params.rid || '').slice(0, 64);
   const cache = rid && params.action !== 'books' ? CacheService.getScriptCache() : null;
-  const seen = cache && cache.get('rid:' + rid);
-  if (seen) return ContentService.createTextOutput(seen).setMimeType(ContentService.MimeType.JSON);
+  const key = 'rid:' + rid;
+  if (cache) {
+    const seen = withLock_(() => {
+      const v = cache.get(key);
+      if (!v) cache.put(key, RID_PENDING_, 600); // the longest a write can run, with room
+      return v;
+    });
+    if (seen === RID_PENDING_) return jsonResponse({ error: 'busy' });
+    if (seen) return ContentService.createTextOutput(seen).setMimeType(ContentService.MimeType.JSON);
+  }
   let out;
   try {
     out = handler(openLibrary_(), params);
   } catch (err) {
-    return jsonResponse({ error: String(err && err.message ? err.message : err) });
+    out = jsonResponse({ error: String(err && err.message ? err.message : err) });
   }
   if (cache) {
     const text = out.getContent();
     // Only what worked: a refused write can be tried again. A value is at most 100 KB.
-    if (text.length < 90000 && !/^\{"error"/.test(text)) cache.put('rid:' + rid, text, 21600);
+    if (text.length < 90000 && !/^\{"error"/.test(text)) cache.put(key, text, 21600);
+    else cache.remove(key);
   }
   return out;
 }
+const RID_PENDING_ = '…';
 
 // Query-string params merged with a JSON body, whichever are present: the
 // iOS Shortcut and the app send different shapes.
@@ -1008,7 +1022,21 @@ function _bumpCopies_(ss, isbn, library, delta) {
   return i < 0 ? null : _addCopiesAt_(_booksTable_(ss), i, library, delta);
 }
 
-// Kept for older clients: Copies by ISBN + shelf. The app now uses updateBook.
+// { id | row+title, delta }: that many copies more (or fewer, never below one
+// per shelf). A difference, not a number, so two people pressing + at once,
+// or a + queued offline, add up instead of one overwriting the other.
+function handleAddCopies(ss, p) {
+  const delta = Math.trunc(Number(p.delta));
+  if (!delta) return jsonResponse({ error: 'delta is required' });
+  return withLock_(() => {
+    const t = _booksTable_(ss);
+    const i = _needBookIndex_(t, p);
+    const r = _addCopiesAt_(t, i, '', delta);
+    return _bookResponse_(ss, r.row, { copies: r.copies });
+  });
+}
+
+// Kept for older clients: Copies by ISBN + shelf. The app now uses addCopies.
 function handleSetCopies(ss, p) {
   const copies = Math.floor(Number(p.copies));
   if (!(copies >= 1)) return jsonResponse({ error: 'copies must be at least 1' });

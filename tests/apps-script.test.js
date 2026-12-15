@@ -1237,6 +1237,32 @@ t('A write sent twice with the same rid is done once (a change queued offline, s
   assert.ok(R.post({ action: 'saveWish', token: T, title: 'Ora sì', rid: 'r-3' }).ok);
 });
 
+t('A copy of a write that arrives while the first is still running is told busy, not done twice', () => {
+  const R = makeRuntime();
+  R.prepare();
+  const b = R.get({ action: 'books' }).books.find((x) => x.l && !x.copies);
+  // The first try has claimed its rid and is still writing.
+  R.cache['rid:r-9'] = '…'; // RID_PENDING_ in api.gs
+  assert.deepEqual(R.post({ action: 'addCopyToShelf', token: T, id: b.id, library: b.l, rid: 'r-9' }), { error: 'busy' });
+  assert.ok(!R.get({ action: 'books' }).books.find((x) => x.id === b.id).copies, 'nothing written by the copy');
+  // A write that fails gives its rid back: the same change can be tried again.
+  assert.ok(R.post({ action: 'addCopies', token: T, id: 'B9999', title: 'Nessuno', delta: 1, rid: 'r-10' }).error);
+  assert.equal(R.cache['rid:r-10'], undefined);
+});
+
+t('addCopies: a difference, so two + add up; never fewer than one copy per shelf', () => {
+  const R = makeRuntime();
+  R.prepare();
+  const b = R.get({ action: 'books' }).books.find((x) => x.l && !x.l.includes(',') && !x.copies);
+  // Two phones each press + on the same book (one of them queued offline): both count.
+  assert.equal(R.post({ action: 'addCopies', token: T, id: b.id, delta: 1, rid: 'a' }).copies, 2);
+  assert.equal(R.post({ action: 'addCopies', token: T, id: b.id, delta: 1, rid: 'b' }).copies, 3);
+  assert.equal(R.post({ action: 'addCopies', token: T, id: b.id, delta: -1, rid: 'c' }).copies, 2);
+  assert.equal(R.post({ action: 'addCopies', token: T, id: b.id, delta: -5, rid: 'd' }).copies, 1, 'one shelf: at least one copy');
+  assert.ok(R.post({ action: 'addCopies', token: T, id: b.id, delta: 0 }).error, 'no difference: refused');
+  assert.equal(R.get({ action: 'books' }).books.find((x) => x.id === b.id).l, b.l, 'shelves untouched');
+});
+
 t('Text written to the sheet stays text: never a formula, never a date', () => {
   const R9 = makeRuntime();
   R9.prepare();

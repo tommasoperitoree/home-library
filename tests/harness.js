@@ -151,7 +151,7 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
     LockService: { getScriptLock: () => lock, getDocumentLock: () => lock },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
     ContentService: { createTextOutput: (s) => ({ s, getContent() { return this.s; }, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
-    CacheService: { getScriptCache: () => ({ get: (k) => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; } }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; }, remove: (k) => { delete cache[k]; } }) },
     Session: { getScriptTimeZone: () => 'Europe/Rome' },
     Utilities: {
       formatDate: (d, tz, f) => f.replace('yyyy', d.getFullYear()).replace('MM', String(d.getMonth() + 1).padStart(2, '0')).replace('dd', String(d.getDate()).padStart(2, '0')),
@@ -189,7 +189,7 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   // Reads need the token like writes; `anon: true` leaves it out.
   const get = (parameter, anon) => JSON.parse(ctx.doGet({ parameter: anon ? parameter : { token: props.WRITE_TOKEN, ...parameter } }).s);
   const prepare = () => ctx.prepareSheet_(spreadsheet);
-  return { ctx, sheets, props, post, get, fetched, prepare, drive, triggers };
+  return { ctx, sheets, props, post, get, fetched, prepare, drive, triggers, cache };
 }
 
 module.exports = { makeRuntime, assert };
