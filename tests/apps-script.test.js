@@ -442,6 +442,11 @@ t('scanIsbn: duplicate, then a found book with cover and subjects', () => {
   assert.equal(lk.info.title, 'Il nome della rosa');
   assert.equal(lk.info.subjects, 'Narrativa');
   assert.equal(R2.get({ action: 'lookup', isbn: '9788845292613' }, true).error, 'unauthorized');
+  // The app asks with a POST, so the key stays out of URLs; it isn't remembered as a write.
+  const pk = R2.post({ action: 'lookup', token: T, isbn: '9788845292613', nocover: '1', rid: 'look-1' });
+  assert.equal(pk.info.title, 'Il nome della rosa');
+  assert.equal(R2.post({ action: 'lookup', isbn: '9788845292613' }).error, 'unauthorized');
+  assert.equal(R2.post({ action: 'lookup', token: T, isbn: '12' }).error, 'ISBN non valido');
 });
 
 t('scanIsbn: not found goes to ToReview, the app lists it, typing it in clears it', () => {
@@ -1087,6 +1092,9 @@ t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
   assert.ok(!R.fetched.slice(before).some((u) => u.includes('example.com')), 'never fetched off Amazon');
   assert.match(R.get({ action: 'amazon', url: 'https://example.com/dp/8845292614' }).error, /Amazon/);
   assert.equal(R.get({ action: 'amazon', url: 'https://amzn.eu/d/abc1234' }, true).error, 'unauthorized');
+  // The same with a POST, as the app asks now.
+  assert.equal(R.post({ action: 'amazon', token: T, url: 'https://www.amazon.it/dp/8845292614' }).isbn, '9788845292613');
+  assert.equal(R.post({ action: 'amazon', url: 'https://www.amazon.it/dp/8845292614' }).error, 'unauthorized');
 });
 
 t('iOS Shortcut: Share → Da comprare adds the shared Amazon link', () => {

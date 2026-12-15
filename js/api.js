@@ -57,9 +57,13 @@ function setConfig(c) {
   cfg = c;
   LS.set(CFG_KEY, c);
 }
-export function disconnect() {
+/** Forgets the key and the saved copy of the library. The changes still
+ *  waiting are deleted too when the person disconnects the device; when the
+ *  sheet refuses the key (it was replaced: `keepOutbox`), they stay, and go
+ *  as soon as the new link is opened. */
+export function disconnect({ keepOutbox = false } = {}) {
   cfg = {};
-  outbox = []; saveOutbox(); // changes for a sheet this device no longer reaches
+  if (!keepOutbox) { outbox = []; saveOutbox(); }
   LS.del(CFG_KEY);
   LS.del(CACHE_KEY); // the library stays private on a device that's no longer connected
 }
@@ -181,22 +185,26 @@ export async function load() {
   if (demo) return normalize(await demoServer.books());
   if (!cfg.t) throw new Error('NOT_CONNECTED');
   // A POST, so the token isn't in the URL (and in the script's logs).
-  const raw = await fetchJSON(apiUrl(), {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: 'books', token: cfg.t }),
-    cache: 'no-store',
-  }, 45000);
+  const raw = await ask({ action: 'books' }, 45000);
   LS.set(CACHE_KEY, raw);
   return normalize(raw);
 }
+
+// A question to the script that changes nothing: a POST like the writes, so
+// the key never goes in a URL (URLs end up in logs and histories).
+const ask = (fields, ms) => fetchJSON(apiUrl(), {
+  method: 'POST',
+  headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+  body: JSON.stringify({ ...fields, token: cfg.t }),
+  cache: 'no-store',
+}, ms);
 
 /** Catalogue lookup (SBN → Open Library → Google Books) done by the script. */
 export async function lookup(isbn) {
   if (demo) return demoServer.lookup(isbn);
   if (!cfg.t) return null;
   // nocover: findIsbn looks for the cover from the browser at the same time.
-  const j = await fetchJSON(`${apiUrl()}?action=lookup&isbn=${encodeURIComponent(isbn)}&nocover=1&token=${encodeURIComponent(cfg.t)}`, { cache: 'no-store' }, 30000);
+  const j = await ask({ action: 'lookup', isbn: String(isbn), nocover: '1' }, 30000);
   return j.info || null;
 }
 
@@ -204,7 +212,7 @@ export async function lookup(isbn) {
 export async function amazon(url) {
   if (demo) return demoServer.amazon(url);
   if (!cfg.t) throw new Error('NO_TOKEN');
-  return fetchJSON(`${apiUrl()}?action=amazon&url=${encodeURIComponent(url)}&token=${encodeURIComponent(cfg.t)}`, { cache: 'no-store' }, 45000);
+  return ask({ action: 'amazon', url: String(url) }, 45000);
 }
 
 /** A write. Resolves to the script's answer, with `book`/`loan` already converted.
@@ -298,7 +306,8 @@ export function flush() {
           r = await call(item.action, item.payload, item.rid);
         } catch (e) {
           if (e.offline) break;
-          if (e.message === 'UNAUTHORIZED') throw e;
+          // No key, or one the sheet no longer takes: everything waits for the new link.
+          if (e.message === 'UNAUTHORIZED' || e.message === 'NO_TOKEN') throw e;
           failed.push({ action: item.action, title: item.payload.title || '', error: e.message });
           outbox.shift(); saveOutbox();
           continue;

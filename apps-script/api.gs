@@ -91,25 +91,31 @@ function doGet(e) {
     });
   }
 
-  // Catalogue lookup for the app's "type the ISBN" flow. Token-gated: it
-  // spends this script's URL-fetch quota.
-  if (action === 'lookup') {
+  // lookup and amazon: the app asks with a POST (READS, below), so the key
+  // stays out of URLs and logs. Still answered here for copies of the app
+  // that phones haven't updated yet.
+  if (READS[action]) {
     if (!checkToken(params.token)) return jsonResponse({ error: 'unauthorized' });
-    const isbn = String(params.isbn || '').replace(/[^0-9Xx]/g, '');
-    if (isbn.length !== 10 && isbn.length !== 13) return jsonResponse({ error: 'ISBN non valido' });
-    // nocover=1: the app searches covers itself, in parallel; skipping it here saves seconds.
-    const info = lookupIsbn_(isbn, { cover: params.nocover !== '1' }); // enrich.gs
-    return jsonResponse({ ok: true, info: info || null, failed: info === undefined });
-  }
-
-  // What a pasted Amazon link points at, for the wishlist. Token-gated like lookup.
-  if (action === 'amazon') {
-    if (!checkToken(params.token)) return jsonResponse({ error: 'unauthorized' });
-    return jsonResponse(amazonLookup_(params.url)); // wishlist.gs
+    return READS[action](params);
   }
 
   return jsonResponse({ error: 'unknown action' });
 }
+
+// Questions that change nothing, token-gated because they spend this
+// script's URL-fetch quota. Asked with a POST like the writes.
+const READS = {
+  // Catalogue lookup for the app's "type the ISBN" flow.
+  lookup: (params) => {
+    const isbn = String(params.isbn || '').replace(/[^0-9Xx]/g, '');
+    if (isbn.length !== 10 && isbn.length !== 13) return jsonResponse({ error: 'ISBN non valido' });
+    // nocover=1: the app searches covers itself, in parallel; skipping it here saves seconds.
+    const info = lookupIsbn_(isbn, { cover: String(params.nocover) !== '1' }); // enrich.gs
+    return jsonResponse({ ok: true, info: info || null, failed: info === undefined });
+  },
+  // What a pasted Amazon link points at, for the wishlist.
+  amazon: (params) => jsonResponse(amazonLookup_(params.url)), // wishlist.gs
+};
 
 // Writes. The body is JSON (sent as text/plain so the browser skips the CORS
 // preflight Apps Script can't answer): { action, token, ...fields }.
@@ -141,6 +147,7 @@ function doPost(e) {
   const params = _mergeParams(e);
   if (params.secret) return _routeShortcut(params);
   if (!checkToken(params.token)) return jsonResponse({ error: 'unauthorized' });
+  if (READS[params.action]) return READS[params.action](params);
   const handler = ACTIONS[params.action];
   if (!handler) return jsonResponse({ error: 'unknown action' });
   // The app names each write (rid). A write sent again, because the answer

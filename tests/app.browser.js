@@ -216,6 +216,62 @@ test('offline: changes wait on the phone and reach the sheet when the connection
   await ctx.close();
 });
 
+test('a new link: changes waiting on the phone survive the old key and go with the new one', { timeout: 120000 }, async () => {
+  const R = makeRuntime();
+  R.prepare();
+  const ctx = await phoneCtx();
+  await ctx.route(/^https:\/\/script\.google(usercontent)?\.com\//, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    // The key never travels in a URL.
+    assert.ok(!url.searchParams.has('token'), 'no key in ' + req.url());
+    const out = req.method() === 'POST'
+      ? R.ctx.doPost({ parameter: {}, postData: { contents: req.postData() || '{}' } })
+      : R.ctx.doGet({ parameter: Object.fromEntries(url.searchParams) });
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.s });
+  });
+  const all = R.get({ action: 'books' });
+  const b = all.books.find((x) => x.l && !x.h && !x.f && !(x.rb || []).includes('Tommi') && !all.loans.some((l) => l.bookId === x.id)
+    && all.books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1);
+  const link = (t) => Buffer.from(JSON.stringify({ t })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/#connect=' + link('tok'));
+  await page.locator('#v-libreria .cell').first().waitFor();
+  await ctx.setOffline(true);
+  await openBook(page, b.t);
+  await page.locator('#dInfo [data-act="read"]').click();
+  await page.locator('#readF .fill').click();
+  await toast(page, 'salvato sul telefono');
+  await closeBook(page);
+
+  // Meanwhile the key is replaced (rotateWriteToken): this phone's no longer works.
+  R.props.WRITE_TOKEN = 'nuovo';
+  await ctx.setOffline(false);
+  await page.locator('.locked', { hasText: '1 modifica fatta su questo telefono aspetta' }).waitFor({ timeout: 30000 });
+  assert.equal(await page.evaluate(async () => (await import('/js/api.js')).pending()), 1, 'the change is still on the phone');
+  assert.equal(await page.evaluate(() => localStorage.getItem('hl.cache')), null, 'the library is not');
+  assert.ok(!R.get({ action: 'books', token: 'nuovo' }).books.find((x) => x.id === b.id).rb?.includes('Tommi'), 'nothing reached the sheet');
+
+  // The new link: the change goes.
+  await page.goto(base + '/?di-nuovo#connect=' + link('nuovo'));
+  await page.waitForFunction(async () => (await import('/js/api.js')).pending() === 0, null, { timeout: 30000 });
+  await page.locator('#v-libreria .cell').first().waitFor();
+  assert.ok(R.get({ action: 'books', token: 'nuovo' }).books.find((x) => x.id === b.id).rb.includes('Tommi'), 'read, in the sheet');
+
+  // Disconnecting by choice still deletes everything, waiting changes included.
+  await ctx.setOffline(true);
+  await page.evaluate(async () => {
+    const api = await import('/js/api.js');
+    await api.write('setToRead', { id: 'B0001', title: 'x', member: 'Tommi', on: true }, null, { simulate: false });
+    if (api.pending() !== 1) throw new Error('not queued');
+    api.disconnect();
+  });
+  assert.equal(await page.evaluate(async () => (await import('/js/api.js')).pending()), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('Cambia copertina: a photo from the phone, cropped, goes to Drive, its link to the sheet, and shows on the book', { timeout: 120000 }, async () => {
   const R = makeRuntime();
   R.prepare();
