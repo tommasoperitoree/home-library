@@ -105,6 +105,7 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   });
   const fetched = [];
   const cache = {}; // CacheService
+  const triggers = []; // ScriptApp
   // DriveApp: folders and files by id, enough for the cover photos (covers.gs).
   const drive = { folders: {}, files: {}, n: 0 };
   const driveFile = (blob, folder) => {
@@ -164,7 +165,18 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
       fetch: (url) => { fetched.push(url); return resp(fetch(url)); },
       fetchAll: (reqs) => reqs.map((r) => { fetched.push(r.url); return resp(fetch(r.url)); }),
     },
-    ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyHours: () => ({ create() {} }), everyMinutes: () => ({ create() {} }) }) }), deleteTrigger() {} },
+    // Triggers, kept in `triggers` ({ fn, every } for timers, { fn, on: 'change' }).
+    ScriptApp: {
+      getProjectTriggers: () => triggers.map((t) => ({ t, getHandlerFunction: () => t.fn })),
+      newTrigger: (fn) => {
+        const add = (t) => ({ create() { triggers.push({ fn, ...t }); } });
+        return {
+          timeBased: () => ({ everyHours: (h) => add({ every: h * 60 }), everyMinutes: (m) => add({ every: m }) }),
+          forSpreadsheet: (id) => ({ onChange: () => add({ on: 'change', id }), onEdit: () => add({ on: 'edit', id }) }),
+        };
+      },
+      deleteTrigger: (x) => { const k = triggers.indexOf(x.t); if (k >= 0) triggers.splice(k, 1); },
+    },
     HtmlService: { createHtmlOutput: () => ({ setWidth() { return this; }, setHeight() { return this; } }) },
     Logger: { log() {} },
   };
@@ -177,7 +189,7 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   // Reads need the token like writes; `anon: true` leaves it out.
   const get = (parameter, anon) => JSON.parse(ctx.doGet({ parameter: anon ? parameter : { token: props.WRITE_TOKEN, ...parameter } }).s);
   const prepare = () => ctx.prepareSheet_(spreadsheet);
-  return { ctx, sheets, props, post, get, fetched, prepare, drive };
+  return { ctx, sheets, props, post, get, fetched, prepare, drive, triggers };
 }
 
 module.exports = { makeRuntime, assert };

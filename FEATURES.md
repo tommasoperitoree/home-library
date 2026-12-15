@@ -144,6 +144,7 @@ Size: [S] an evening, [M] a few, [L] bigger. New ideas go at the bottom of Later
 - Every write is addressed by BookID first, then by row **and** title: the row the app saw is used if its title still matches, otherwise the first row with that title. Writes answer with the updated book, so the app never guesses. [#9] [#10]
 - Actions: `updateBook` (a new title is carried over to Loans), `deleteBook`, `setCover`; `addBook` takes series and notes; `addCopyToShelf` works without an ISBN; `lookup` and `amazon` (POST, token-gated; GET still answered for older copies of the app) for the typed-ISBN and wishlist flows. [#1] [#6] [#9]
 - BookID column, permanent and never reused (`BOOKID_MAX`); a gone BookID never matches by title. [#10]
+- Enrichment every 15 minutes and on any change made by hand in the sheet (`onSheetChange`), instead of every minute, which came to about two hours a day of trigger time against a free account's 90 minutes; the old trigger is replaced by the first run after the deploy. [#46]
 - One backfill every 10 minutes for covers, subjects and BookIDs; enrichment re-finds rows by ISBN under the script lock before writing; `fetchAll` falls back per URL. The ToReview sweep is kept as is. [#5] [#10]
 - `prepareSheet`: the sheet becomes a database only (no formulas, colours, summary tabs). HomeLibrary_v2.gs, EnrichISBNBooks_v2.gs, Code_v2.gs replaced by `sheet.gs`; the iOS Shortcut runs the app's scan path. [#10]
 - Sheet dropdowns kept for manual entry (`setupDropdowns`, menu Rifai i menu a tendina): shelves, languages, family, subjects, review status, date pickers; off-list values only warn. It only adds dropdowns where a column has none: an existing one (Chip, multiple selections) is left as it is, and values it lacks are listed to add by hand (Apps Script can't set the Chip style). [#11] [#25] [#29] [#30]
@@ -214,3 +215,4 @@ Size: [S] an evening, [M] a few, [L] bigger. New ideas go at the bottom of Later
 [#43]: https://github.com/tommasoperitoree/home-library/pull/43
 [#44]: https://github.com/tommasoperitoree/home-library/pull/44
 [#45]: https://github.com/tommasoperitoree/home-library/pull/45
+[#46]: https://github.com/tommasoperitoree/home-library/pull/46
