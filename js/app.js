@@ -1734,12 +1734,24 @@ dInfo.addEventListener('click', async (e) => {
     if (picked.join(', ') === subjectsOf(b).join(', ')) return refreshDetail();
     return act('updateBook', withId(b, { patch: { subjects: picked.join(', ') } }), 'Argomenti salvati').catch(() => refreshDetail());
   }
-  if (a === 'minus' || a === 'plus') return act('updateBook', withId(b, { patch: { copies: Math.max(minCopies(b), b.copies + (a === 'plus' ? 1 : -1)) } })).catch(() => {});
+  // A difference, not a number: two people pressing + at once add up.
+  if (a === 'minus' || a === 'plus') {
+    if (a === 'minus' && b.copies <= minCopies(b)) return;
+    return act('addCopies', withId(b, { delta: a === 'plus' ? 1 : -1 })).catch(() => {});
+  }
   if (a === 'edit') { await closeDetail(true); return openEdit(b); }
   if (a === 'cover') return openCoverPicker(b);
   if (a === 'del') {
     if (l) return toast('Il libro è in prestito: segna prima la restituzione', 3600);
-    if (!t.dataset.armed) { t.dataset.armed = '1'; t.textContent = 'Tocca di nuovo per rimuoverlo'; t.classList.add('strong'); return; }
+    if (!t.dataset.armed) {
+      // Removing also erases its reads, Sto leggendo and Da leggere (they point at its BookID): say whose.
+      const who = [...new Set([...b.readBy, ...Object.keys(b.reading), ...Object.keys(b.toRead)])];
+      const list = who.length > 1 ? who.slice(0, -1).join(', ') + ' e ' + who[who.length - 1] : who[0];
+      t.dataset.armed = '1';
+      t.textContent = who.length ? `Tocca di nuovo: si perdono anche le letture e i Da leggere di ${list}` : 'Tocca di nuovo per rimuoverlo';
+      t.classList.add('strong');
+      return;
+    }
     await closeDetail(true);
     act('deleteBook', withId(b), `«${b.title}» rimosso`).then(() => {
       S.books = S.books.filter((x) => x.id !== b.id);

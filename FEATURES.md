@@ -15,8 +15,6 @@ In this order.
 
 | Idea | Notes |
 |---|---|
-| S5 The duplicate-write guard has a race [S] | A change sent again while the first is still running can be done twice. Check and store each write's id under the lock, in a hidden Writes tab (also F5's change log). |
-| B5 Smaller bugs [S] | Copies stepper sends an absolute number (two people pressing + lose one); returning a loan whose book is gone adds a title-only row; the instant preview doesn't tidy titles; `waitingFor` matches by title. |
 | U3 One spelling of a shelf on a book's page [S] | The status card says "Cubotti · Mansarda", the Scaffale row "Cubotti - mansarda". |
 | U4 Lock screen without the app's chrome [S] | It shows the tab bar, + and ⋯, and a stray "I miei libri" title. |
 | F1 "Non è più nostro" instead of deleting [S] | Given away, sold, lost: the row stays with its reads, out of Libreria and the counts; a "Non più in casa" filter. Deleting today erases everyone's reading history (B3). |
@@ -84,7 +82,7 @@ In this order.
 
 - Shared-element cover animation, blurred-cover backdrop, drag down to close on phones. [#9]
 - Status card (loan > held > on the shelf); take / put back (asks the shelf) / lend (borrower, return date, notes) / return (asks the shelf) / read. [#2] [#3] [#6] [#9]
-- Copies stepper; move shelf; copy on another shelf; change cover; edit; remove (refused while on loan). [#6] [#9] [#15]
+- Copies stepper (it sends +1/−1, so two people pressing at once add up [#49]); move shelf; copy on another shelf; change cover; edit; remove (refused while on loan; the second tap says whose reads and Da leggere go with it [#49]). [#6] [#9] [#15]
 - Da leggere / Sto leggendo / Letto toggles with a line saying since when. [#19] [#23]
 - Strips with the rest of the series and other books by the author ("Altri di …" per person, with Vedi tutti). [#9] [#39]
 
@@ -172,6 +170,7 @@ In this order.
 
 ### The sheet and the script
 
+- A write is done once: its id (rid) is claimed under the lock before it starts, so a copy sent while the first is still running gets `busy` and waits on the phone for the first answer. A change the script doesn't know yet (the app deployed a minute earlier) waits too instead of being dropped. [#49]
 - Every write is addressed by BookID first, then by row **and** title: the row the app saw is used if its title still matches, otherwise the first row with that title. Writes answer with the updated book, so the app never guesses. [#9] [#10]
 - Actions: `updateBook` (a new title is carried over to Loans), `deleteBook`, `setCover`; `addBook` takes series and notes; `addCopyToShelf` works without an ISBN; `lookup` and `amazon` (POST, token-gated; GET still answered for older copies of the app) for the typed-ISBN and wishlist flows. [#1] [#6] [#9]
 - BookID column, permanent and never reused (`BOOKID_MAX`); a gone BookID never matches by title. [#10]
@@ -248,3 +247,4 @@ In this order.
 [#45]: https://github.com/tommasoperitoree/home-library/pull/45
 [#46]: https://github.com/tommasoperitoree/home-library/pull/46
 [#48]: https://github.com/tommasoperitoree/home-library/pull/48
+[#49]: https://github.com/tommasoperitoree/home-library/pull/49

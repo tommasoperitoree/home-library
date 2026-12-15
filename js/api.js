@@ -159,6 +159,12 @@ async function fetchJSON(url, opt, ms) {
     const r = await fetch(url, { ...opt, signal: ctl.signal });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = await r.json();
+    // busy: this very change is still being written by an earlier try; it
+    // stays queued and the next try gets that try's answer.
+    if (j.error === 'busy') throw offline('Il foglio sta ancora salvando questa modifica');
+    // unknown action: the app is newer than the script (the two deploy
+    // separately, a minute or two apart). The change waits for the script.
+    if (j.error === 'unknown action') throw offline('Il foglio si sta aggiornando: riprovo tra poco');
     if (j.error) throw new Error(j.error === 'unauthorized' ? 'UNAUTHORIZED' : j.error);
     return j;
   } catch (e) {
@@ -288,7 +294,9 @@ export async function write(action, fields, state, { simulate = true, background
 let answered = null;
 export const onAnswer = (fn) => { answered = fn; };
 /** True while a change to this book (by BookID or title) is still waiting. */
-export const waitingFor = (b) => !!b && outbox.some((x) => (b.bookId && x.payload.id === b.bookId) || (b.title && x.payload.title === b.title));
+// By BookID; by title only for a change that has none (a book added offline
+// and not yet on the sheet), so another edition with the same title isn't marked.
+export const waitingFor = (b) => !!b && outbox.some((x) => (b.bookId && x.payload.id === b.bookId) || (!x.payload.id && b.title && x.payload.title === b.title));
 
 /** Sends the queued changes, oldest first. Stops at the first one that gets no
  *  answer (still offline); one the script refuses is dropped and reported.
@@ -554,6 +562,7 @@ function localScript(look = {}) {
         return ok(b, { status: 'added', ...dropWishes('', p.isbn) });
       }
       if (a === 'setCopies') { const b = db.books.find((x) => key(x.isbn) === key(p.isbn) && shelvesOf(x).includes(p.library)); b.copies = p.copies; setShelves(b, shelvesOf(b)); return ok(b, { copies: b.copies || 1 }); }
+      if (a === 'addCopies') { const b = need(p); return ok(b, { copies: addCopies(b, '', Math.trunc(Number(p.delta)) || 0).copies }); }
       if (a === 'addCopyToShelf') {
         const same = p.isbn ? db.books.filter((x) => key(x.isbn) === key(p.isbn)) : [];
         const b = same.find((x) => shelvesOf(x).includes(p.library)) || same[0] || need(p);

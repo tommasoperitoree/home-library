@@ -134,6 +134,8 @@ person's own choice) still deletes everything.
 
 ### S5 — P1 [S] The duplicate-write guard has a race
 
+**Done in #49**, more simply than a Writes tab: the rid is claimed in the cache under the lock before the write starts, and a copy arriving meanwhile is told `busy` (the app keeps it and gets the first answer later). A failed write gives its rid back. The cache's early eviction stays a theoretical gap: a resend comes within minutes, not hours. F5's change log will need its own tab.
+
 `doPost` (`api.gs:147-151`) checks the `rid` cache before any lock, and
 `CacheService` may evict entries before the 6 hours are up. A resend that
 arrives while the first attempt is still running is done twice (a second book
@@ -215,6 +217,8 @@ be cut short; running less often makes them rarer.
 
 ### B3 — P1 [S] Removing a book erases everyone's reading history
 
+**Partly done in #49:** the second tap of Rimuovi says whose reads and Da leggere would go. Archiving instead (F1) is next on the roadmap.
+
 `handleDeleteBook` (`api.gs:528-546`) also deletes every ReadLog and ToRead
 row of that BookID. Giving a book away deletes the record that people read
 it. There is no undo.
@@ -230,17 +234,20 @@ know people with an open loan. See F2.
 
 ### B5 — P2 [S] Smaller bugs
 
-- The copies stepper sends an absolute value (`js/app.js` `a === 'plus'`
-  branch, around line 1732): two people pressing + at once lose one. Send a
-  delta (`addCopies`-style) instead.
-- `handleReturnBook` (`api.gs:1096-1099`) appends a new Books row with only a
-  title when the loan's book can't be found. Answer with an error instead,
-  or ask.
-- `localScript` (`js/api.js:424`) doesn't apply `tidyTitle_` / `tidyAuthor_`,
-  so a title shows untidy until the sheet answers (and stays untidy while
-  offline), then changes.
-- `waitingFor` (`js/api.js:283`) matches by title: two editions with the same
-  title collide. Match by BookID when there is one.
+- ~~The copies stepper sends an absolute value: two people pressing + at once
+  lose one~~ **Done in #49** (`addCopies` with a delta).
+- ~~`handleReturnBook` appends a new Books row with only a title when the
+  loan's book can't be found~~: intended and documented (a lent title never
+  catalogued gets a row on return), and the app refuses to remove a book on
+  loan. Left as is.
+- `localScript` doesn't apply `tidyTitle_` / `tidyAuthor_`, so a title shows
+  untidy until the sheet answers, then changes. Cosmetic; it belongs with M2
+  (one source for the rules) rather than a third copy of them.
+- ~~`waitingFor` matches by title~~ **Done in #49:** by BookID, by title only
+  for a book added offline.
+- Found on the way, **done in #49:** a change the script doesn't know yet
+  (the app deployed a minute before the script) was dropped as refused; it
+  now waits on the phone. Part of M3's mismatch problem.
 
 ---
 
@@ -385,4 +392,7 @@ Screenshots: `?demo` at 390×844 unless stated.
 | S7 `node_modules` | Done in #44 |
 | B2 trigger quota | Done in #46 (checked on the Executions page; see B2) |
 | Perspective correction for cover photos | Done in #45 (kept, not dropped) |
+| S6 deploy account, S3 step 2 `integrity` | Done in #48 (moving accounts: the owner's) |
+| S5 duplicate-write race, B5 copies and waiting mark | Done in #49 |
+| B3 removing erases reads | Warning in #49; F1 next |
 | Everything else | Open: see the roadmap in FEATURES.md |

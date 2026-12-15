@@ -272,6 +272,65 @@ test('a new link: changes waiting on the phone survive the old key and go with t
   await ctx.close();
 });
 
+test('copies: + and − send a difference; a change the sheet is still writing waits and goes later; Rimuovi says whose reads go', { timeout: 120000 }, async () => {
+  const R = makeRuntime();
+  R.prepare();
+  const ctx = await phoneCtx();
+  const sent = [];
+  let busyOnce = true, oldScriptOnce = true;
+  await ctx.route(/^https:\/\/script\.google(usercontent)?\.com\//, async (route) => {
+    const req = route.request();
+    const body = req.method() === 'POST' ? JSON.parse(req.postData() || '{}') : {};
+    if (body.action && body.action !== 'books') sent.push(body.action + (body.delta ? ':' + body.delta : ''));
+    // The first + reaches the sheet while an earlier try of it is still writing.
+    if (body.action === 'addCopies' && busyOnce) { busyOnce = false; return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"error":"busy"}' }); }
+    // The −: the app is already new, the script not yet (they deploy a minute apart).
+    if (body.delta === -1 && oldScriptOnce) { oldScriptOnce = false; return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"error":"unknown action"}' }); }
+    const out = req.method() === 'POST'
+      ? R.ctx.doPost({ parameter: {}, postData: { contents: req.postData() || '{}' } })
+      : R.ctx.doGet({ parameter: Object.fromEntries(new URL(req.url()).searchParams) });
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.s });
+  });
+  const all = R.get({ action: 'books' });
+  const unique = (x) => all.books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1;
+  const b = all.books.find((x) => x.l && !x.l.includes(',') && !x.copies && !x.f && unique(x));
+  const read = all.books.find((x) => (x.rb || []).length && !all.loans.some((l) => l.bookId === x.id) && unique(x));
+  assert.ok(b && read);
+  const copies = () => R.get({ action: 'books' }).books.find((x) => x.id === b.id).copies || 1;
+
+  const { page, errors } = await phone(ctx);
+  const code = Buffer.from(JSON.stringify({ t: 'tok' })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  await page.goto(base + '/#connect=' + code);
+  await page.locator('#v-libreria .cell').first().waitFor();
+  await openBook(page, b.t);
+  await page.locator('#dInfo [data-act="plus"]').click();
+  await page.locator('#dInfo .stepper output', { hasText: '2' }).waitFor();
+  // Told busy: still on the phone, not dropped and not reported as refused.
+  await page.waitForFunction(async () => (await import('/js/api.js')).pending() === 1, null, { timeout: 15000 });
+  assert.equal(copies(), 1, 'not written yet');
+  await page.evaluate(async () => (await import('/js/api.js')).flush());
+  assert.equal(copies(), 2, 'sent once, later');
+  await page.locator('#dInfo [data-act="plus"]').click();
+  await page.waitForFunction(async () => (await import('/js/api.js')).pending() === 0);
+  await page.locator('#dInfo [data-act="minus"]').click();
+  await page.waitForFunction(async () => (await import('/js/api.js')).pending() === 1, null, { timeout: 15000 });
+  assert.equal(copies(), 3, 'an older script: kept, not dropped');
+  await page.evaluate(async () => (await import('/js/api.js')).flush());
+  assert.equal(copies(), 2);
+  assert.deepEqual(sent, ['addCopies:1', 'addCopies:1', 'addCopies:1', 'addCopies:-1', 'addCopies:-1'], 'differences, never a number');
+  await closeBook(page);
+
+  // Rimuovi, first tap: it says whose reads would go with the book.
+  await openBook(page, read.t);
+  const del = page.locator('#dInfo [data-act="del"]');
+  await del.click();
+  for (const who of read.rb) await page.locator('#dInfo [data-act="del"]', { hasText: who }).waitFor();
+  assert.match(await del.textContent(), /^Tocca di nuovo: si perdono anche le letture/);
+  assert.ok(R.get({ action: 'books' }).books.some((x) => x.id === read.id), 'not removed on the first tap');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('Cambia copertina: a photo from the phone, cut along the cover’s corners and straightened, goes to Drive, its link to the sheet, and shows on the book', { timeout: 120000 }, async () => {
   const R = makeRuntime();
   R.prepare();
