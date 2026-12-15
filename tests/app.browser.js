@@ -281,7 +281,8 @@ test('copies: + and − send a difference; a change the sheet is still writing w
   await ctx.route(/^https:\/\/script\.google(usercontent)?\.com\//, async (route) => {
     const req = route.request();
     const body = req.method() === 'POST' ? JSON.parse(req.postData() || '{}') : {};
-    if (body.action && body.action !== 'books') sent.push(body.action + (body.delta ? ':' + body.delta : ''));
+    // Copy changes only: the background cover search may save a cover meanwhile.
+    if (/^(addCopies|updateBook|setCopies)$/.test(body.action || '')) sent.push(body.action + (body.delta ? ':' + body.delta : ''));
     // The first + reaches the sheet while an earlier try of it is still writing.
     if (body.action === 'addCopies' && busyOnce) { busyOnce = false; return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"error":"busy"}' }); }
     // The −: the app is already new, the script not yet (they deploy a minute apart).
