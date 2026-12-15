@@ -6,7 +6,7 @@
 
 import * as api from './api.js';
 import { MEMBERS, SHELVES, LANGUAGES, SUBJECTS, subjectsOf, shelfShort, langLabel, applySettings } from './family.js';
-import { coverHTML, coverInner, clothOf, safeCover, findCover, coverChoices, fillMissing, applyFound, missingCount, onDeadCover, searchBooks, amazonLink } from './covers.js';
+import { coverHTML, coverInner, clothOf, safeCover, isPhoto, loadPhoto, cropPhoto, freePhoto, findCover, coverChoices, fillMissing, applyFound, missingCount, onDeadCover, searchBooks, amazonLink } from './covers.js';
 import * as scanner from './scanner.js';
 import {
   $, $$, esc, fold, plural, isPhone, RM, LS, ICON, face, SPRING, EXIT, lock, unlock,
@@ -375,7 +375,8 @@ const healing = new Set();
 let healQueue = Promise.resolve();
 onDeadCover((url) => { healQueue = healQueue.then(() => heal(url)).catch(() => {}); });
 async function heal(url) {
-  if (S.offline || !S.loaded) return;
+  // A photo that doesn't load (Drive slow, the file just shared) is still the cover.
+  if (S.offline || !S.loaded || isPhoto(url)) return;
   for (const b of S.books.filter((x) => safeCover(x.cover) === url && !healing.has(x.id))) {
     healing.add(b.id);
     const found = await findCover({ ...b, cover: '' }).catch(() => '');
@@ -2032,13 +2033,97 @@ async function coverPickerInto(box, getBook, onPick) {
   $$('.pick', box).forEach((p) => (p.onclick = () => { $$('.pick', box).forEach((x) => x.classList.toggle('on', x === p)); onPick(p.dataset.u); }));
   $('#covUrl', box).onchange = (e) => { const u = safeCover(e.target.value); if (u) onPick(u); };
 }
+// Cambia copertina: one found on the web, a link, or a photo taken with the
+// phone (for the books no catalogue has), cropped to the cover. A photo is
+// sent at once, not queued: it's too big to wait on the phone, and the
+// sheet gives its link.
 function openCoverPicker(b) {
-  openModal({ title: 'Copertina', left: { label: 'Annulla', fn: closeModal }, right: { label: 'Usa', strong: true, disabled: true, fn: save }, body: `<div class="rvcov"><span class="cbox" id="cpPrev">${coverHTML(b)}</span><p class="cap">${esc(b.title)}</p></div><div id="cpBox"></div>` });
-  let chosen = null;
-  coverPickerInto($('#cpBox'), () => b, (url) => { chosen = url; $('#cpPrev').innerHTML = coverHTML({ ...b, cover: url }); setModal({ right: { label: 'Usa', strong: true, fn: save } }); });
+  openModal({ title: 'Copertina', left: { label: 'Annulla', fn: close }, right: { label: 'Usa', strong: true, disabled: true, fn: save }, onClose: () => freePhoto(shot), body: `<div id="cpMain"><div class="rvcov"><span class="cbox" id="cpPrev">${coverHTML(b)}</span><p class="cap">${esc(b.title)}</p></div>
+    <div class="group"><label class="row" id="cpPhoto">Fotografa la copertina<input type="file" accept="image/*" hidden></label></div>
+    <p class="foot">Inquadra la copertina dritta e senza riflessi: poi la ritagli.</p><div id="cpBox"></div></div><div id="cpCrop" hidden></div>` });
+  let chosen = null, photo = null, shot = null, cut = null;
+  const ready = () => setModal({ title: 'Copertina', left: { label: 'Annulla', fn: close }, right: { label: 'Usa', strong: true, disabled: chosen === null && !photo, fn: save } });
+  function close() { freePhoto(shot); shot = null; closeModal(); }
+  coverPickerInto($('#cpBox'), () => b, (url) => { chosen = url; photo = null; $('#cpPrev').innerHTML = coverHTML({ ...b, cover: url }); ready(); });
+  $('#cpPhoto input').onchange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try { const im = await loadPhoto(file); freePhoto(shot); shot = im; } catch { toast('Non riesco a leggere la foto', 3600); return; }
+    cut = null;
+    crop();
+  };
+  // The photo with a frame to drag: corners resize it, inside moves it.
+  function crop() {
+    const main = $('#cpMain'), box = $('#cpCrop');
+    main.hidden = true; box.hidden = false;
+    modalBody().scrollTop = 0;
+    setModal({ title: 'Ritaglia', left: { label: 'Indietro', fn: back }, right: { label: 'Fatto', strong: true, fn: done } });
+    box.innerHTML = '<div class="crop"><div class="cframe"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div><p class="foot">Trascina gli angoli sui bordi della copertina.</p>';
+    const stage = $('.crop', box), frame = $('.cframe', box);
+    stage.prepend(shot);
+    shot.alt = '';
+    // The frame in 0–1 of the photo; a little inside its edges to start.
+    let r = cut ? { ...cut } : { x: 0.08, y: 0.06, w: 0.84, h: 0.88 };
+    const draw = () => Object.assign(frame.style, { left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' });
+    draw();
+    const MIN = 0.08, clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    let drag = null;
+    stage.onpointerdown = (e) => {
+      if (!e.target.closest('.cframe')) return;
+      e.preventDefault();
+      stage.setPointerCapture(e.pointerId);
+      drag = { h: e.target.dataset.h || 'move', x: e.clientX, y: e.clientY, r: { ...r }, size: stage.getBoundingClientRect() };
+    };
+    stage.onpointermove = (e) => {
+      if (!drag) return;
+      const dx = (e.clientX - drag.x) / drag.size.width, dy = (e.clientY - drag.y) / drag.size.height, o = drag.r;
+      if (drag.h === 'move') { r = { ...o, x: clamp(o.x + dx, 0, 1 - o.w), y: clamp(o.y + dy, 0, 1 - o.h) }; return draw(); }
+      let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
+      if (drag.h.includes('w')) x1 = clamp(x1 + dx, 0, x2 - MIN); else x2 = clamp(x2 + dx, x1 + MIN, 1);
+      if (drag.h.includes('n')) y1 = clamp(y1 + dy, 0, y2 - MIN); else y2 = clamp(y2 + dy, y1 + MIN, 1);
+      r = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+      draw();
+    };
+    stage.onpointerup = stage.onpointercancel = () => { drag = null; };
+    function back() { box.hidden = true; main.hidden = false; ready(); }
+    function done() {
+      cut = r;
+      photo = cropPhoto(shot, r);
+      chosen = null;
+      $$('#cpBox .pick').forEach((x) => x.classList.remove('on'));
+      $('#cpPrev').innerHTML = coverHTML({ ...b, cover: '' });
+      const cv = $('#cpPrev .cv'), im = new Image();
+      im.alt = '';
+      im.onload = () => cv.style.setProperty('--r', (im.naturalWidth / im.naturalHeight).toFixed(3));
+      im.src = photo;
+      cv.append(im);
+      // Tap the preview to crop again.
+      $('#cpPrev').onclick = () => photo && crop();
+      back();
+    }
+  }
   async function save() {
+    if (photo) return savePhoto();
     if (chosen === null) return;
-    try { await act('setCover', withId(b, { cover: chosen }), 'Copertina aggiornata'); closeModal(); } catch { /* reported */ }
+    try { await act('setCover', withId(b, { cover: chosen }), 'Copertina aggiornata'); close(); } catch { /* reported */ }
+  }
+  async function savePhoto() {
+    if (!api.canWrite()) return openConnect(true);
+    if (!b.row || String(b.id).startsWith('tmp:')) return toast('Il libro non è ancora sul foglio: riprova tra poco', 3600);
+    setModal({ right: { label: 'Invio…', strong: true, disabled: true } });
+    try {
+      const r = await api.call('uploadCover', { ...ref(b), image: photo });
+      if (r.book) mergeBook(r.book, b.id);
+      api.saveCache(S);
+      renderAll(); refreshDetail();
+      toast('Copertina aggiornata');
+      close();
+    } catch (e) {
+      console.error(e);
+      toast(e.offline ? 'Serve la connessione per inviare la foto' : humanError(e.message), 4200);
+      ready();
+    }
   }
 }
 

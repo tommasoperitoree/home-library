@@ -85,6 +85,7 @@ Then, from the function picker in the toolbar, run once:
 - `rotateWriteToken`: creates the write key (`WRITE_TOKEN`). Google asks for authorisation the first time: "Advanced" → "Go to … (unsafe)" → "Allow"; the warning only means the script is ours and hasn't been reviewed by Google. (Skip it if the phones are already connected: it would disconnect them.)
 - `prepareSheet`: turns the sheet into the app's database (see [The sheet](#the-sheet)). Safe to run again; undo with File → Version history.
 - `installEnrichmentTrigger`: every minute, books added with just an ISBN get their title, author and the rest, and rows typed by hand get a BookID.
+- `authorizeCoverPhotos`: lets the script save cover photos taken with the app in a Drive folder of its own, "Libreria — copertine" (see [Covers](#covers)). Google asks for access to Drive. Run it again whenever Google asks for authorisation again.
 - `installBackfill`: every 10 minutes, about 30 books without a cover or subjects get them (see [Covers](#covers)). It replaces the hourly `backfillCovers` trigger of the previous version, which it removes.
 
 Optional, in Project Settings → Script Properties: `GOOGLE_BOOKS_API_KEY` (a free Books API key from the Google Cloud Console: Google Books refuses anonymous requests from Apps Script, and it's one of the sources for covers and subjects), and `WEBAPP_SECRET`, the value the iOS Shortcut sends.
@@ -118,7 +119,7 @@ For the books already in the sheet two things fill the gaps:
 
 If a wrong cover slips through, open the book → Cambia copertina, pick another or choose "Disegnata". You can also paste any image link into the cover column. It may be called **Cover URL** or **Cover** (also "Cover image" or "Copertina"): the script and `scripts/sync.py` accept all of them.
 
-About 170 books have no cover anywhere online: songbooks, parish and association booklets, magazines, self-published books. They keep their drawn cover until someone adds one by hand (Cambia copertina → Link, or a photo uploaded somewhere public).
+About 190 books have no cover anywhere online: songbooks, parish and association booklets, magazines, self-published books. For those, open the book → Cambia copertina → **Fotografa la copertina**: take a photo (or pick one from the library), drag the frame's corners onto the cover's edges, Fatto, then Usa. The app crops it and shrinks it to about 1200 px on its long side and sends it to the script, which saves it in the Drive folder "Libreria — copertine", shares it as "anyone with the link can view" and writes its link (`https://lh3.googleusercontent.com/d/…`) into the cover column. A new photo, or another cover chosen for the book, moves the old photo to Drive's trash. A photo is the cover for good: neither the app nor `upgradeCovers` ever searches over it. The photo needs a connection: it isn't kept on the phone to send later.
 
 ## Subjects
 

@@ -101,6 +101,47 @@ t('setCover only takes https', () => {
   assert.equal(post({ action: 'setCover', token: T, id: 'B0001', cover: 'https://covers.openlibrary.org/b/id/1-L.jpg' }).book.cover, 'https://covers.openlibrary.org/b/id/1-L.jpg');
 });
 
+t('uploadCover: the photo goes to a Drive folder, shared by link, and its link into Cover URL', () => {
+  const R8 = makeRuntime();
+  R8.prepare();
+  const jpg = 'data:image/jpeg;base64,' + Buffer.from(jpeg(800, 1200).map((x) => x & 255)).toString('base64');
+  assert.match(R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: 'data:text/html;base64,PGI+' }).error, /immagine/);
+  assert.match(R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: 'data:image/jpeg;base64,' + 'A'.repeat(5e6) }).error, /grande/);
+  assert.match(R8.post({ action: 'uploadCover', token: T, id: 'B9999', image: jpg }).error, /not found/);
+  assert.equal(Object.keys(R8.drive.files).length, 0, 'nothing saved for a refused photo');
+
+  const r = R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: jpg });
+  const files = Object.values(R8.drive.files);
+  assert.equal(files.length, 1);
+  assert.equal(r.book.cover, 'https://lh3.googleusercontent.com/d/' + files[0].id);
+  assert.equal(files[0].sharing, 'ANYONE_WITH_LINK:VIEW');
+  assert.equal(files[0].type, 'image/jpeg');
+  assert.match(files[0].name, /^B0001 .+\.jpg$/);
+  assert.equal(R8.drive.folders[files[0].folder].name, 'Libreria — copertine');
+  assert.equal(R8.props.COVER_FOLDER_ID, files[0].folder);
+
+  // A second photo: same folder, the first one goes to the trash.
+  const r2 = R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: jpg });
+  const [a, b] = Object.values(R8.drive.files);
+  assert.equal(b.folder, a.folder);
+  assert.ok(a.trashed && !b.trashed);
+  assert.equal(r2.book.cover, 'https://lh3.googleusercontent.com/d/' + b.id);
+  // A cover from the web instead: the photo goes too.
+  R8.post({ action: 'setCover', token: T, id: 'B0001', cover: 'https://x/y.jpg' });
+  assert.ok(b.trashed);
+
+  // The folder deleted by hand: the next photo makes another.
+  R8.drive.folders[a.folder].trashed = true;
+  R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: jpg });
+  assert.notEqual(R8.props.COVER_FOLDER_ID, a.folder);
+
+  // Migliora le copertine never replaces a photo, even one it can't load.
+  R8.ctx.upgradeCovers();
+  let guard = 0;
+  while (R8.props.BACKFILL_CURSOR !== '2' && guard++ < 100) R8.ctx.backfillBooks();
+  assert.match(R8.get({ action: 'books' }).books[0].cover, /^https:\/\/lh3\.googleusercontent\.com\/d\//);
+});
+
 t('updateBook keeps only subjects from the list', () => {
   const r = post({ action: 'updateBook', token: T, id: 'B0001', patch: { subjects: ['Storia', 'Inventato', 'Narrativa'] } });
   assert.equal(r.book.subjects, 'Narrativa, Storia');

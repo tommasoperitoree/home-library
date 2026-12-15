@@ -44,6 +44,7 @@
 //   WEBAPP_SECRET        what the iOS Shortcut sends
 //   GOOGLE_BOOKS_API_KEY optional, makes Google Books lookups reliable
 //   APP_URL              optional, where the app is published (default below)
+//   COVER_FOLDER_ID      set by the script: the Drive folder of cover photos (covers.gs)
 
 const SPREADSHEET_ID = '1HoeEFx_-alYJg6KtL9UUmmDZQZsMwSTY_biIoeSZoUw';
 const DEFAULT_APP_URL = 'https://tommasoperitoree.github.io/home-library/';
@@ -125,6 +126,7 @@ const ACTIONS = {
   setToReadOrder: handleSetToReadOrder,
   setReading: handleSetReading,
   setCover: handleSetCover,
+  uploadCover: handleUploadCover, // covers.gs: a photo of the cover
   setCopies: handleSetCopies,
   addCopyToShelf: handleAddCopyToShelf,
   lendBook: handleLendBook,
@@ -604,7 +606,9 @@ function handleSetCover(ss, p) {
     const t = _booksTable_(ss);
     const i = _needBookIndex_(t, p);
     if (t.col('coverurl') < 0) return jsonResponse({ error: 'Books sheet missing Cover URL (or Cover) column' });
+    const old = String(t.values[i][t.col('coverurl')] || '').trim();
     t.sheet.getRange(i + 1, t.col('coverurl') + 1).setValue(cover);
+    if (old !== cover) trashPhoto_(old); // covers.gs: a photo nobody shows any more
     return _bookResponse_(ss, i + 1);
   });
 }
