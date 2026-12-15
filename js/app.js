@@ -239,9 +239,11 @@ async function refresh(quiet) {
   } catch (e) {
     console.warn(e);
     // Not connected, or the link was replaced: the library isn't shown at all.
-    if (e.message === 'NOT_CONNECTED' || e.message === 'UNAUTHORIZED') {
-      if (e.message === 'UNAUTHORIZED') toast('Il collegamento di questo dispositivo non è più valido', 4200);
-      api.disconnect(); // also drops a copy saved before the library became private
+    if (e.message === 'NOT_CONNECTED' || e.message === 'UNAUTHORIZED' || e.message === 'NO_TOKEN') {
+      if (e.message === 'UNAUTHORIZED') toast(unauthorizedMsg(), 5200);
+      // Drops the key and the saved copy (also one saved before the library
+      // became private), not the changes waiting: the new link sends them.
+      api.disconnect({ keepOutbox: true });
       S.locked = true; S.loaded = false; setData({ books: [], loans: [], review: [] });
       return renderAll();
     }
@@ -275,7 +277,7 @@ async function act(action, payload, okMsg) {
   } catch (e) {
     console.error(e);
     tick(false);
-    if (e.message === 'UNAUTHORIZED') { toast('Il collegamento di questo dispositivo non è più valido', 4200); openConnect(true); }
+    if (e.message === 'UNAUTHORIZED') { toast(unauthorizedMsg(), 5200); openConnect(true); }
     else toast(humanError(e.message), 4200);
     throw e;
   }
@@ -309,7 +311,7 @@ function syncInBackground() {
         syncTimer = setTimeout(() => refresh(true), 30000);
       } else if (S.offline) refresh(true); // back: what the others changed meanwhile too
     } catch (e) {
-      if (e.message === 'UNAUTHORIZED') { toast('Il collegamento di questo dispositivo non è più valido', 4200); openConnect(true); }
+      if (e.message === 'UNAUTHORIZED') { toast(unauthorizedMsg(), 5200); openConnect(true); }
     } finally {
       syncing = null;
       if (api.pending() && !S.offline) syncInBackground(); // queued while this one was sending
@@ -347,7 +349,7 @@ api.onAnswer((item, r) => {
 // Before reading the sheet, send what's waiting: otherwise the fresh copy
 // would hide changes it doesn't have yet. false while some are still waiting.
 async function sendQueued(quiet) {
-  if (!api.pending()) return true;
+  if (!api.pending() || !api.canWrite()) return true; // no key: they wait for the link
   const r = await api.flush();
   if (r.failed.length) {
     const f = r.failed[0];
@@ -357,6 +359,8 @@ async function sendQueued(quiet) {
   if (r.left) { clearTimeout(syncTimer); syncTimer = setTimeout(() => refresh(true), 30000); }
   return !r.left;
 }
+const unauthorizedMsg = () => 'Il collegamento di questo dispositivo non è più valido' +
+  (api.pending() ? `: ${plural(api.pending(), 'modifica resta', 'modifiche restano')} sul telefono finché non apri il nuovo link` : '');
 function humanError(m) {
   if (/book not found/.test(m || '')) return 'Nel foglio non trovo più questo libro: aggiorna e riprova';
   if (/loan not found/.test(m || '')) return 'Questo prestito non è più nel foglio: aggiorna e riprova';
@@ -474,6 +478,7 @@ function renderLocked() {
   const v = $('#v-' + S.tab);
   v.innerHTML = `<h1 class="large">Libreria di casa</h1>
     <div class="empty locked"><b>Collega questo dispositivo</b>La libreria è privata: per vederla serve il link di collegamento. Lo trovi nel foglio (📚 Libreria → Link per collegare l'app), oppure su un telefono di casa già collegato (⋯ → Collegamento).
+      ${api.pending() ? `<p class="warn">${plural(api.pending(), 'modifica fatta su questo telefono aspetta', 'modifiche fatte su questo telefono aspettano')}: le invio al foglio appena apri il nuovo link.</p>` : ''}
       <div class="btns"><button type="button" class="bt fill" id="lkGo">Ho il link</button><a class="bt gray" href="?demo">Guarda la demo</a></div></div>`;
   $('#lkGo').onclick = () => openConnect(true);
   v.__h = ''; delete v.dataset.built; // drawn again in full once connected

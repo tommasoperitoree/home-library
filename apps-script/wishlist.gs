@@ -162,14 +162,14 @@ function saveWish_(ss, p) {
     }
     if (i >= 0) {
       fields.wishid = String(t.values[i][t.col('wishid')] || '').trim() || _nextWishId_(t);
-      for (const k in fields) t.sheet.getRange(i + 1, t.col(k) + 1).setValue(fields[k]);
+      for (const k in fields) t.sheet.getRange(i + 1, t.col(k) + 1).setValue(cellText_(fields[k]));
       return p.filled ? { ok: true, filled: true, wish: _wishById_(ss, fields.wishid) } : { ok: true, wish: _wishById_(ss, fields.wishid) };
     }
     fields.wishid = _nextWishId_(t);
     fields.added = new Date();
     const row = new Array(t.header.length).fill('');
     for (const k in fields) if (fields[k] !== '') row[t.col(k)] = fields[k];
-    t.sheet.appendRow(row);
+    t.sheet.appendRow(cellRow_(row));
     return { ok: true, wish: _wishById_(ss, fields.wishid) };
   });
 }

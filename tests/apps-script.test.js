@@ -130,6 +130,29 @@ t('uploadCover: the photo goes to a Drive folder, shared by link, and its link i
   R8.post({ action: 'setCover', token: T, id: 'B0001', cover: 'https://x/y.jpg' });
   assert.ok(b.trashed);
 
+  // A photo two books show stays until neither does.
+  const r3 = R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: jpg });
+  const shared = r3.book.cover, sf = R8.drive.files[shared.split('/d/')[1]];
+  R8.post({ action: 'setCover', token: T, id: 'B0002', cover: shared });
+  R8.post({ action: 'setCover', token: T, id: 'B0001', cover: 'https://x/z.jpg' });
+  assert.ok(!sf.trashed, 'still the cover of B0002');
+  R8.post({ action: 'setCover', token: T, id: 'B0002', cover: '' });
+  assert.ok(sf.trashed);
+
+  // A link to any other file of the owner's is never trashed: the script runs
+  // as the owner, and anyone who can write to the sheet can type a cover link.
+  R8.drive.folders.Dmine = { id: 'Dmine', name: 'Tesi', trashed: false };
+  R8.drive.files.Vthesis = { id: 'Vthesis', name: 'tesi.pdf', folder: 'Dmine', trashed: false };
+  R8.drive.files.Vloose = { id: 'Vloose', name: 'foto.jpg', folder: '', trashed: false };
+  for (const v of ['Vthesis', 'Vloose']) {
+    R8.post({ action: 'setCover', token: T, id: 'B0003', cover: 'https://lh3.googleusercontent.com/d/' + v });
+    R8.post({ action: 'setCover', token: T, id: 'B0003', cover: 'https://x/w.jpg' });
+    R8.post({ action: 'uploadCover', token: T, id: 'B0003', image: jpg }); // replacing it with a photo, too
+    R8.post({ action: 'setCover', token: T, id: 'B0003', cover: 'https://lh3.googleusercontent.com/d/' + v });
+    R8.post({ action: 'uploadCover', token: T, id: 'B0003', image: jpg });
+    assert.ok(!R8.drive.files[v].trashed, v + ' left alone');
+  }
+
   // The folder deleted by hand: the next photo makes another.
   R8.drive.folders[a.folder].trashed = true;
   R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: jpg });
@@ -419,6 +442,11 @@ t('scanIsbn: duplicate, then a found book with cover and subjects', () => {
   assert.equal(lk.info.title, 'Il nome della rosa');
   assert.equal(lk.info.subjects, 'Narrativa');
   assert.equal(R2.get({ action: 'lookup', isbn: '9788845292613' }, true).error, 'unauthorized');
+  // The app asks with a POST, so the key stays out of URLs; it isn't remembered as a write.
+  const pk = R2.post({ action: 'lookup', token: T, isbn: '9788845292613', nocover: '1', rid: 'look-1' });
+  assert.equal(pk.info.title, 'Il nome della rosa');
+  assert.equal(R2.post({ action: 'lookup', isbn: '9788845292613' }).error, 'unauthorized');
+  assert.equal(R2.post({ action: 'lookup', token: T, isbn: '12' }).error, 'ISBN non valido');
 });
 
 t('scanIsbn: not found goes to ToReview, the app lists it, typing it in clears it', () => {
@@ -1064,6 +1092,9 @@ t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
   assert.ok(!R.fetched.slice(before).some((u) => u.includes('example.com')), 'never fetched off Amazon');
   assert.match(R.get({ action: 'amazon', url: 'https://example.com/dp/8845292614' }).error, /Amazon/);
   assert.equal(R.get({ action: 'amazon', url: 'https://amzn.eu/d/abc1234' }, true).error, 'unauthorized');
+  // The same with a POST, as the app asks now.
+  assert.equal(R.post({ action: 'amazon', token: T, url: 'https://www.amazon.it/dp/8845292614' }).isbn, '9788845292613');
+  assert.equal(R.post({ action: 'amazon', url: 'https://www.amazon.it/dp/8845292614' }).error, 'unauthorized');
 });
 
 t('iOS Shortcut: Share → Da comprare adds the shared Amazon link', () => {
@@ -1179,4 +1210,33 @@ t('A write sent twice with the same rid is done once (a change queued offline, s
   // A refused write isn't remembered: it can be tried again once it would work.
   assert.ok(R.post({ action: 'saveWish', token: T, title: '', rid: 'r-3' }).error);
   assert.ok(R.post({ action: 'saveWish', token: T, title: 'Ora sì', rid: 'r-3' }).ok);
+});
+
+t('Text written to the sheet stays text: never a formula, never a date', () => {
+  const R9 = makeRuntime();
+  R9.prepare();
+  const formulas = () => Object.values(R9.sheets).flatMap((s) => s._formulas);
+  const b = R9.post({ action: 'addBook', token: T, title: '=SOMMA(1;2)', author: '+39 Rossi', shelf: 'Libreria - scala', seriesName: 'Serie', seriesOrder: '1/2', notes: '3/4 della pagina' }).book;
+  assert.equal(b.t, '=SOMMA(1;2)');
+  assert.equal(b.a, '+39 Rossi');
+  assert.equal(String(b.so), '1/2');
+  assert.equal(b.notes, '3/4 della pagina'); // not a date-like whole value: untouched either way
+  const e = R9.post({ action: 'updateBook', token: T, id: b.id, title: b.t, patch: { notes: '12/5', title: '-Rumore bianco', author: '@autore' } }).book;
+  assert.equal(e.notes, '12/5');
+  assert.equal(e.t, '-Rumore bianco');
+  assert.equal(e.a, '@autore');
+  const l = R9.post({ action: 'lendBook', token: T, id: b.id, title: e.t, lentBy: 'Tommi', borrowedBy: '=HYPERLINK("https://x.example/";"Sara")', notes: '=1+1' }).loan;
+  assert.equal(l.borrowedBy, '=HYPERLINK("https://x.example/";"Sara")');
+  assert.equal(l.notes, '=1+1');
+  assert.equal(R9.post({ action: 'setHeldBy', token: T, id: b.id, title: e.t, heldBy: '=A1' }).book.h, '=A1');
+  const w = R9.post({ action: 'saveWish', token: T, title: '=2+2', author: '1/3', notes: '-' }).wish;
+  assert.equal(w.t, '=2+2');
+  assert.equal(w.a, '1/3');
+  // Read back from the sheet itself, not from the answers.
+  const d = R9.get({ action: 'books' });
+  assert.ok(d.books.some((x) => x.t === '-Rumore bianco' && x.notes === '12/5' && x.h === '=A1'));
+  assert.ok(d.loans.some((x) => x.borrowedBy.startsWith('=HYPERLINK')));
+  assert.deepEqual(formulas(), [], 'nothing became a formula');
+  // Numbers and dates are written as they are.
+  assert.equal(typeof R9.sheets.Books._data().at(-1)[head('Books', R9).indexOf('Copies')], 'number');
 });
