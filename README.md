@@ -193,8 +193,15 @@ The app updates itself as soon as GitHub Pages publishes the repository. The scr
 Setup, once:
 
 1. Turn on "Google Apps Script API" at <https://script.google.com/home/usersettings>.
-2. On a computer: `npx @google/clasp@3.4.1 login`, signing in as the sheet's owner (or as a Google account that only has edit access to this sheet, so the key it leaves can do nothing else). It writes `~/.clasprc.json`.
+2. On a computer: `npx @google/clasp@3.4.1 login`, signing in with a Google account (see **Which account** below). It writes `~/.clasprc.json`.
 3. In this repository, Settings → Secrets and variables → Actions: the secret `CLASPRC_JSON` with the contents of that file; the variables `SCRIPT_ID` (Apps Script → Project Settings → Script ID) and `DEPLOYMENT_ID` (Deploy → Manage deployments → the web app's Deployment ID).
+
+**Which account.** `CLASPRC_JSON` is a sign-in that can change the script, and the script runs as the sheet's owner with access to all of that account's Drive. So whoever gets hold of it (a leak of this GitHub account, or of the secret) can read and delete what is in that Drive. With your main Google account that means your mail attachments, photos and documents too. Safer, in order:
+
+- **Best:** a Google account made only for the library, which owns the sheet, the script and the cover photo folder and nothing else. Moving there: share the sheet with the new account as editor, make it the owner (Share → the account → Transfer ownership), then sign in as it, run `installEnrichmentTrigger` and `installBackfill` (triggers belong to whoever installs them: remove the old ones from your main account with `uninstallEnrichmentTrigger` and `uninstallBackfill` first), deploy a new version of the web app as it (its URL stays the same), `clasp login` as it and replace the secret. The cover photos already taken stay in your Drive, where their links keep working.
+- **At least:** keep two-step verification on both the GitHub and the Google account, and replace the secret (log in again) if this repository's settings or the secret could have been seen by anyone else.
+
+The workflows use GitHub's actions pinned to a fixed commit (a tag can be moved to other code) and clasp at a fixed version. clasp's own dependencies still come from npm at deploy time, which is why the account behind the secret matters more than anything the workflow can do.
 
 To go back to an earlier version: Deploy → Manage deployments → pencil → pick it; or revert the merge. Without the setup, paste the files into the editor and deploy a new version of the existing deployment (step 2), as before. If clasp's sign-in expires (a changed Google password, months without deploys), the job fails saying so: log in again and update the secret.
 
@@ -211,6 +218,6 @@ npm run test:app                 # the app in a headless browser
 
 `npm run test:app` (`tests/app.browser.js`) opens the app on a phone-sized page and uses it like a person would: on `?demo`, open a book, lend it, return it and mark it read; then against the real script code (run by `tests/harness.js`) it goes offline, reads and lends a book and adds one, and checks that everything reaches the sheet once the connection is back. Without the downloaded Chromium it uses the Chrome installed on the computer. CI runs both on every pull request.
 
-`?demo` runs the app on the invented library in `data/demo/` (`python3 scripts/make_demo.py` rewrites it, with dates relative to today) with an in-memory stand-in for the script: every action works and nothing is saved. Barcode reading uses the browser's `BarcodeDetector` where there is one and [ZXing](https://github.com/zxing-js/library) otherwise, loaded from jsDelivr only when needed; dictation uses the Web Speech API in Italian.
+`?demo` runs the app on the invented library in `data/demo/` (`python3 scripts/make_demo.py` rewrites it, with dates relative to today) with an in-memory stand-in for the script: every action works and nothing is saved. Barcode reading uses the browser's `BarcodeDetector` where there is one and [ZXing](https://github.com/zxing-js/library) otherwise, loaded from jsDelivr only when needed and checked against the hash of the published 0.21.3 (`integrity`), so a changed file is refused; dictation uses the Web Speech API in Italian.
 
 The look follows Apple's Human Interface Guidelines for iOS 26: system font and colours, inset grouped lists, large titles, sheets, a floating tab bar, and Liquid Glass only on controls that float over content. The design and the cover approach are adapted from [filmauri/libreria](https://github.com/filmauri/libreria). Book data comes from [SBN](https://opac.sbn.it), [Open Library](https://openlibrary.org) and [Google Books](https://books.google.com).

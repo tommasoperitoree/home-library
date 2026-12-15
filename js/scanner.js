@@ -33,7 +33,11 @@ function loadZX() {
   return (zx ||= new Promise((res, rej) => {
     if (window.ZXing) return res(window.ZXing);
     const s = document.createElement('script');
+    // Pinned and checked: the browser refuses a file that isn't exactly the
+    // one published as @zxing/library 0.21.3 (its hash, from the npm package).
     s.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+    s.integrity = 'sha384-BzBxP10ZE72aitqj5UMmUsbKFliP/DZqA8Wq+BNNhlIJDGoEd1tpkMYXOg9+n6sB';
+    s.crossOrigin = 'anonymous';
     s.onload = () => (window.ZXing ? res(window.ZXing) : rej(new Error('lettore')));
     s.onerror = () => { zx = null; rej(new Error('lettore')); };
     document.head.append(s);

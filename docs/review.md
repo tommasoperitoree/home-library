@@ -112,7 +112,9 @@ The whole security model is one `WRITE_TOKEN`:
    cached on phones.)
 2. [S] ZXing is loaded with an `integrity` attribute (or vendored), and a
    CSP `<meta>` is added once the inline handlers become listeners.
-3. [M] Per-device keys: a **Devices** tab (name, key hash, created, last
+   **`integrity` done in #48**; the CSP is still open (it needs the inline
+   `onload`/`onerror` in `js/covers.js` turned into listeners first).
+3. [M] *Not needed for now: only the family's own phones have the link (owner, Dec 2026).* Per-device keys: a **Devices** tab (name, key hash, created, last
    seen); the sheet menu makes a one-time pairing link; each device gets its
    own key; one row deleted = one device cut off. `WRITE_TOKEN` keeps working
    during the switch.
@@ -143,6 +145,8 @@ trimmed to the last few weeks. That tab is also the change log (F5).
 
 ### S6 — P1 [S] Deploy credentials
 
+**Done in #48** for what the repository can do: actions pinned to commits, and the README says plainly why a separate Google account matters and how to move to one. The owner deploys with their main account (Dec 2026): moving is theirs to do.
+
 `CLASPRC_JSON` (`deploy.yml`) is the OAuth token of the account that ran
 `clasp login`, most likely the owner's personal Google account. Anyone who can
 push to `main` runs code as that account, with its Drive scope.
@@ -157,9 +161,9 @@ account that owns only the sheet and the script.
 - The family's first names, drawn faces and room names
   (`js/family.js`, `sw.js` `SHELL`) are public. Now that the Settings tab
   exists, the defaults in the code can be generic.
-- The iOS Shortcut's `WEBAPP_SECRET` travels inside the Shortcut: sharing the
-  Shortcut by iCloud link shares the secret. Say so in
-  `docs/shortcut-da-comprare.md`.
+- ~~The iOS Shortcut's `WEBAPP_SECRET` travels inside the Shortcut: say so in
+  `docs/shortcut-da-comprare.md`~~: it already did ("The secret travels with
+  it, so send it only to family").
 
 **Done well already (keep it):** the Amazon fetch allows only Amazon's hosts
 and checks every redirect hop (`wishlist.gs:214-262`); every value put into
