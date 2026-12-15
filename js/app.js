@@ -586,7 +586,8 @@ function renderLib() {
         <div class="vseg" id="viewSeg" role="radiogroup" aria-label="Mostra"><button type="button" role="radio" data-v="grid" aria-label="Copertine">${ICON.grid}</button><button type="button" role="radio" data-v="list" aria-label="Elenco">${ICON.list}</button></div></div>
       <div class="filters" id="libFilters">
         <button type="button" class="pd sortpd" id="sortPd" data-menu></button><span class="fsep" aria-hidden="true"></span>
-        <button type="button" class="pd" id="availPd" data-menu></button><button type="button" class="pd" id="shelfPd" data-menu></button><button type="button" class="pd" id="langPd" data-menu></button><button type="button" class="pd" id="subjPd" data-menu></button>
+        <button type="button" class="pd ftoggle" id="fToggle" aria-expanded="false" aria-controls="fGroup"></button>
+        <div class="fgroup" id="fGroup"><button type="button" class="pd" id="availPd" data-menu></button><button type="button" class="pd" id="shelfPd" data-menu></button><button type="button" class="pd" id="langPd" data-menu></button><button type="button" class="pd" id="subjPd" data-menu></button></div>
         <button type="button" class="pd clr" id="clearF" hidden>Azzera</button></div>
       <div id="libNotice"></div><div id="libBody"></div>`;
     let qt;
@@ -595,6 +596,8 @@ function renderLib() {
     $('#qClear').onclick = () => { S.q = ''; $('#q').value = ''; $('#qClear').hidden = true; renderLib(); $('#q').focus(); };
     $('#viewSeg').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b && S.view !== b.dataset.v) { S.view = b.dataset.v; LS.set('hl.view', S.view); renderLib(); } };
     $('#availPd').onclick = (e) => popMenu(e.currentTarget, AVAIL.map(([k, l]) => ({ label: l, on: S.avail === k, fn: () => { S.avail = k; renderLib(); } })));
+    // on a phone the four filters fold into one "Filtri" button (wider screens show them all)
+    $('#fToggle').onclick = () => { S.fOpen = !S.fOpen; renderLib(); };
     $('#clearF').onclick = () => { S.avail = 'all'; S.shelfF = ''; S.langF = ''; S.subjF = ''; renderLib(); };
     $('#shelfPd').onclick = (e) => popMenu(e.currentTarget, [
       { label: 'Tutti gli scaffali', on: !S.shelfF, fn: () => { S.shelfF = ''; renderLib(); } },
@@ -633,6 +636,11 @@ function renderLib() {
   const oneLang = new Set(S.books.map((b) => b.lang)).size < 2 && !S.langF;
   if ($('#langPd').hidden !== oneLang) $('#langPd').hidden = oneLang;
   const filtered = S.avail !== 'all' || S.shelfF || S.langF || S.subjF;
+  const nf = [S.avail !== 'all', S.shelfF, S.langF, S.subjF].filter(Boolean).length;
+  $('#fToggle').classList.toggle('on', !!nf);
+  $('#fToggle').setAttribute('aria-expanded', String(!!S.fOpen));
+  setHTML($('#fToggle'), `${ICON.filter}<span>Filtri${nf ? ` · ${nf}` : ''}</span>${ICON.down}`);
+  $('#fGroup').classList.toggle('open', !!S.fOpen);
   if ($('#clearF').hidden === !!filtered) $('#clearF').hidden = !filtered;
   setHTML($('#libNotice'), notice() + reviewTip());
   if ($('#revTip')) $('#revTip').onclick = openReviewList;
@@ -658,6 +666,7 @@ function renderLib() {
   const noIdx = S.firsts.size < 5 || S.tab !== 'libreria';
   if (idx.hidden !== noIdx) idx.hidden = noIdx;
   document.body.classList.toggle('has-index', !idx.hidden);
+  placeIndex();
 }
 
 /* ---------- scanned ISBNs no catalogue knew (the ToReview sheet) ---------- */
@@ -701,6 +710,20 @@ function openReviewList() {
 }
 
 // A–Z index on the right edge: tap or slide a finger along it.
+// It stays in one place, centred between the top bar and the tab bar, in the
+// page's right-hand gutter (nothing else reaches there); on a short screen its
+// letters shrink to fit instead of running under either bar.
+function placeIndex() {
+  const ix = $('#index');
+  if (ix.hidden || !ix.children.length) return;
+  const barB = $('#bar').getBoundingClientRect().bottom + 6;
+  const dockT = $('.dock .tabbar').getBoundingClientRect().top - 8;
+  const lh = Math.max(9, Math.min(15.6, (dockT - barB - 12) / ix.children.length));
+  ix.style.setProperty('--lh', lh + 'px');
+  ix.style.top = Math.round(barB + Math.max(0, (dockT - barB - lh * ix.children.length - 12) / 2)) + 'px';
+}
+let placing = 0;
+addEventListener('resize', () => { if (!placing) placing = requestAnimationFrame(() => { placing = 0; placeIndex(); }); });
 let lastL = '';
 function scrub(e) {
   const ix = $('#index'), r = ix.getBoundingClientRect();

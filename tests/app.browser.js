@@ -367,7 +367,7 @@ test('demo: a change redraws only the book it touches; the other covers stay as 
   await ctx.close();
 });
 
-test('demo: Libreria toolbar — covers or list, filters in one row, Azzera, the purple dot on digital-only books', { timeout: 60000 }, async () => {
+test('demo: Libreria toolbar — covers or list, filters folded into one button on a phone, Azzera, the purple dot on digital-only books', { timeout: 60000 }, async () => {
   const ctx = await phoneCtx();
   const { page, errors } = await phone(ctx);
   await page.goto(base + '/?demo');
@@ -384,11 +384,15 @@ test('demo: Libreria toolbar — covers or list, filters in one row, Azzera, the
   await page.locator('#viewSeg [data-v="grid"]').click();
   await page.locator('#libBody .cell').first().waitFor();
   assert.equal(await page.locator('#clearF').isHidden(), true, 'no filter: nothing to clear');
+  assert.equal(await page.locator('#availPd').isHidden(), true, 'on a phone the filters fold into one button');
+  await page.locator('#fToggle').click();
+  assert.equal(await page.locator('#fToggle').getAttribute('aria-expanded'), 'true');
   await page.locator('#availPd').click();
   await page.locator('#menu button', { hasText: 'Fuori posto' }).click();
   const out = await page.locator('#libBody .cell').count();
   assert.ok(out > 0 && out < all);
   assert.match(await page.locator('#availPd').textContent(), /Fuori posto/);
+  assert.match(await page.locator('#fToggle').textContent(), /Filtri · 1/, 'the button counts the filters on');
   await page.locator('#clearF').click();
   assert.equal(await page.locator('#libBody .cell').count(), all, 'Azzera brings every book back');
   assert.equal(await page.locator('#clearF').isHidden(), true);
@@ -397,6 +401,58 @@ test('demo: Libreria toolbar — covers or list, filters in one row, Azzera, the
   assert.match(await page.locator('#sortPd').textContent(), /Autore/);
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('demo: the A–Z index stays still in its own gutter: the search, the filters (open too) and the tab bar keep clear of it', { timeout: 60000 }, async () => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 820, height: 1180 }]) {
+    const ctx = await phoneCtx({ viewport });
+    const { page, errors } = await phone(ctx);
+    await page.goto(base + '/?demo');
+    await page.locator('#v-libreria .cell').first().waitFor();
+    await page.locator('#index:not([hidden])').waitFor();
+    const look = () => page.evaluate(() => {
+      const r = (el) => el.getBoundingClientRect();
+      const ix = r(document.querySelector('#index'));
+      const things = [...document.querySelectorAll('.libbar, #libFilters .pd:not([hidden]), #libFilters .fgroup.open, #libNotice .group')].filter((el) => r(el).width);
+      // a pill scrolled out of the filter row is clipped by it, not under the index
+      const row = r(document.querySelector('#libFilters')).right;
+      const right = (el) => (el.closest('#libFilters') ? Math.min(r(el).right, row) : r(el).right);
+      const far = things.reduce((a, el) => (right(el) > right(a) ? el : a));
+      return {
+        ix: { top: ix.top, bottom: ix.bottom, left: ix.left },
+        rightmost: right(far), what: far.id || far.className,
+        bar: r(document.querySelector('#bar')).bottom, dock: r(document.querySelector('.dock .tabbar')).top,
+        sizes: [...new Set([...document.querySelectorAll('#index span')].map((x) => x.getBoundingClientRect().height.toFixed(1)))],
+      };
+    });
+    const at = `${viewport.width}×${viewport.height}`;
+    const shut = await look();
+    assert.ok(shut.rightmost <= shut.ix.left, `${at}: nothing under the index (${shut.what} ends at ${shut.rightmost} > ${shut.ix.left})`);
+    const wide = viewport.width >= 700;
+    assert.equal(await page.locator('#fToggle').isVisible(), !wide, `${at}: the Filtri button only on a phone`);
+    assert.equal(await page.locator('#availPd').isVisible(), wide, `${at}: on a wider screen the filters are in the row`);
+    assert.ok(shut.ix.top >= shut.bar && shut.ix.bottom <= shut.dock, `${at}: between the top bar and the tab bar`);
+    assert.equal(shut.sizes.length, 1, `${at}: every letter the same height`);
+    if (await page.locator('#fToggle').isVisible()) {
+      await page.locator('#fToggle').click();
+      // the biggest shelf, so its name goes on the pill and the index still shows
+      await page.locator('#shelfPd').click();
+      const labels = await page.locator('#menu button').allTextContents();
+      const n = (t) => +(t.match(/· (\d+)/) || [0, 0])[1];
+      await page.locator('#menu button').nth(labels.reduce((best, t, i) => (n(t) > n(labels[best]) ? i : best), 0)).click();
+      await page.locator('#index:not([hidden])').waitFor();
+      const open = await look();
+      assert.ok(open.rightmost <= open.ix.left, `${at}: the open filters keep clear too (${open.what} ends at ${open.rightmost} > ${open.ix.left})`);
+      await page.locator('#clearF').click();
+    }
+    // it doesn't move with the page
+    const before = await look();
+    for (let y = 0; y <= 1800; y += 120) { await page.evaluate((v) => scrollTo(0, v), y); await page.waitForTimeout(16); }
+    const after = await look();
+    assert.deepEqual(after.ix, before.ix, `${at}: the index stays where it is while scrolling`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
 });
 
 test('demo: every tab draws, at phone and desktop sizes, without errors; a tab drawn again is left as it is', { timeout: 60000 }, async () => {

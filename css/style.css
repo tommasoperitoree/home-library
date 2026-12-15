@@ -119,6 +119,8 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 /* ---------- page ---------- */
 .page { max-width: 1180px; margin: 0 auto; padding: 0 20px 40px; }
 body.has-index .page { padding-right: 40px; }
+/* the index has the right-hand gutter to itself: the filters' sideways scroll stops before it */
+body.has-index .filters { margin-right: 0; padding-right: 0; }
 .large { font: 650 34px/1.15 var(--display); letter-spacing: -.01em; margin: 2px 0 0; }
 .sub { margin: 2px 0 16px; font-size: 15px; color: var(--label2); }
 .lead { margin: 0 4px 16px; font-size: 15px; color: var(--label2); }
@@ -159,6 +161,10 @@ body.has-index .page { padding-right: 40px; }
 .filters { display: flex; align-items: center; gap: 8px; margin: 12px -20px 22px; padding: 2px 20px; overflow-x: auto; scrollbar-width: none; }
 .filters::-webkit-scrollbar { display: none; }
 .filters .pd { flex: none; }
+.fgroup { display: contents; }
+.filters .ftoggle { display: none; gap: 6px; padding-left: 10px; } /* beats .pd's inline-flex */
+.ftoggle svg.i { width: 17px; height: 17px; }
+.ftoggle[aria-expanded=true] svg.dn { transform: rotate(180deg); }
 .fsep { flex: none; width: 1px; height: 22px; background: var(--sep, rgba(60, 60, 67, .2)); margin: 0 2px; }
 .sortpd { padding-left: 10px; gap: 6px; }
 .sortpd svg.i { width: 17px; height: 17px; }
@@ -206,8 +212,8 @@ svg.dn { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-wid
 .ca { font-family: var(--display); font-size: 13px; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cs { margin-top: 3px; font-size: 13px; font-weight: 500; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cs.loan { color: var(--orange); } .cs.held { color: var(--blue); } .cs.late { color: var(--red); }
-.index { position: fixed; z-index: 15; right: 2px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; padding: 6px 2px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
-.index span { display: block; padding: 0 8px; font: 600 11.5px/1.36 var(--sys); color: var(--tint); }
+.index { position: fixed; z-index: 15; right: 2px; top: 30vh; display: flex; flex-direction: column; align-items: center; padding: 6px 2px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.index span { display: block; flex: none; padding: 0 6px; height: var(--lh, 15.6px); font: 600 min(11.5px, calc(var(--lh, 15.6px) * .74))/var(--lh, 15.6px) var(--sys); color: var(--tint); }
 
 /* horizontal shelves (Io, book page) */
 .shelf-s { scroll-margin-top: calc(70px + var(--top)); }
@@ -442,12 +448,17 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 /* ---------- phones ---------- */
 @media (max-width: 699px) {
   .page { padding: 0 16px 40px; }
-  body.has-index .page { padding-right: 28px; }
+  body.has-index .page { padding-right: 30px; }
   .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 14px; }
   .large { font-size: 32px; }
   .strip, .ystrip { margin: 0 -16px 28px; padding-left: 16px; padding-right: 16px; }
   .ystrip { scroll-padding-inline: 16px; }
   .chips { margin: 0 -16px 18px; padding: 2px 16px; }
+  /* sort, then one "Filtri" button that opens the four filters on a row below */
+  .filters { flex-wrap: wrap; overflow: visible; margin: 12px 0 22px; padding: 0; }
+  .filters .ftoggle { display: inline-flex; }
+  .fgroup { order: 9; display: none; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; }
+  .fgroup.open { display: flex; }
   .bar-in { padding: 0 16px; }
   .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats .stat b { font-size: 24px; }
