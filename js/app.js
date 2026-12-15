@@ -710,23 +710,39 @@ function openReviewList() {
 }
 
 // A–Z index on the right edge: tap or slide a finger along it.
-// It lives between the top bar (or the filters, while they're on screen) and
-// the tab bar, and its letters shrink to fit there instead of covering them.
+// It sits between the tab bar and the filters while they're on screen, and
+// glides up under the top bar once they've scrolled away: two places, not one
+// per scroll frame, so nothing is laid out while scrolling. Its letters get one
+// size per drawing (the smaller space, under the filters), so they never jump.
+const IX = { fy: 0, low: true, obs: null };
 function placeIndex() {
   const ix = $('#index');
-  if (ix.hidden || !ix.children.length || ix.onpointermove) return; // still while a finger slides on it
-  const f = $('#libFilters')?.getBoundingClientRect();
-  const top = Math.max($('#bar').getBoundingClientRect().bottom, f && f.bottom > 0 ? f.bottom : 0) + 6;
-  const bottom = $('.dock .tabbar').getBoundingClientRect().top - 8;
-  const h = Math.max(0, bottom - top);
-  ix.style.top = top + 'px';
-  ix.style.height = h + 'px';
-  ix.style.setProperty('--lh', Math.min(15.6, (h - 12) / ix.children.length) + 'px');
+  if (ix.hidden || !ix.children.length) return;
+  const barB = $('#bar').getBoundingClientRect().bottom;
+  const dockT = $('.dock .tabbar').getBoundingClientRect().top - 8;
+  const f = $('#libFilters').getBoundingClientRect();
+  IX.fy = f.bottom + scrollY; // where the filters end on the page
+  const lowT = Math.max(barB, IX.fy) + 6; // under the filters at the top of the page
+  const lh = Math.max(9, Math.min(15.6, (dockT - lowT - 12) / ix.children.length));
+  ix.style.setProperty('--lh', lh + 'px');
+  const h = lh * ix.children.length + 12;
+  const at = (top) => Math.round(top + Math.max(0, (dockT - top - h) / 2)); // centred in what's free
+  ix.style.setProperty('--y-low', at(lowT) + 'px');
+  ix.style.setProperty('--y-high', at(barB + 6) + 'px');
+  if (!IX.obs) {
+    const top = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--top')) || 0;
+    IX.obs = new IntersectionObserver(([e]) => { IX.low = e.isIntersecting; moveIndex(); }, { rootMargin: `-${56 + top}px 0px 0px 0px` });
+    IX.obs.observe($('#libFilters'));
+  }
+  moveIndex();
+}
+function moveIndex() {
+  const ix = $('#index');
+  if (ix.onpointermove) return; // still while a finger slides on it
+  ix.classList.toggle('high', !IX.low);
 }
 let placing = 0;
-const placeSoon = () => { if (!placing) placing = requestAnimationFrame(() => { placing = 0; placeIndex(); }); };
-addEventListener('scroll', placeSoon, { passive: true });
-addEventListener('resize', placeSoon);
+addEventListener('resize', () => { if (!placing) placing = requestAnimationFrame(() => { placing = 0; placeIndex(); }); });
 let lastL = '';
 function scrub(e) {
   const ix = $('#index'), r = ix.getBoundingClientRect();
@@ -738,7 +754,7 @@ function scrub(e) {
   if (id) $(`#libBody [data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' });
 }
 $('#index').addEventListener('pointerdown', (e) => { e.preventDefault(); $('#index').setPointerCapture(e.pointerId); lastL = ''; scrub(e); $('#index').onpointermove = scrub; });
-['pointerup', 'pointercancel'].forEach((t) => $('#index').addEventListener(t, () => { $('#index').onpointermove = null; placeSoon(); }));
+['pointerup', 'pointercancel'].forEach((t) => $('#index').addEventListener(t, () => { $('#index').onpointermove = null; moveIndex(); }));
 
 /* =====================================================================
    Io

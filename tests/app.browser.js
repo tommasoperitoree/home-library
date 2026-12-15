@@ -403,6 +403,39 @@ test('demo: Libreria toolbar — covers or list, filters folded into one button 
   await ctx.close();
 });
 
+test('demo: the A–Z index stays clear of the filters and the tab bar, and moves without redrawing while scrolling', { timeout: 60000 }, async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+  await page.locator('#index:not([hidden])').waitFor();
+  const look = () => page.evaluate(() => {
+    const r = (s) => document.querySelector(s).getBoundingClientRect();
+    const ix = r('#index'), spans = [...document.querySelectorAll('#index span')].map((x) => x.getBoundingClientRect().height);
+    return { top: ix.top, bottom: ix.bottom, filters: r('#libFilters').bottom, bar: r('#bar').bottom, dock: r('.dock .tabbar').top, sizes: [...new Set(spans.map((h) => h.toFixed(1)))] };
+  });
+  const still = async () => { await page.waitForTimeout(700); return look(); }; // after the glide
+  const atTop = await still();
+  assert.ok(atTop.top >= atTop.filters, `below the filters (${atTop.top} ≥ ${atTop.filters})`);
+  assert.ok(atTop.bottom <= atTop.dock, 'above the tab bar');
+  assert.equal(atTop.sizes.length, 1, 'every letter the same height');
+  // scroll the whole library in small steps, counting what is written to the index
+  await page.evaluate(() => { window.__ixWrites = 0; new MutationObserver((m) => { window.__ixWrites += m.length; }).observe(document.querySelector('#index'), { attributes: true }); });
+  for (let y = 0; y <= 2400; y += 60) { await page.evaluate((v) => scrollTo(0, v), y); await page.waitForTimeout(16); }
+  const down = await still();
+  assert.ok(down.top < atTop.top, 'it moves up once the filters have gone');
+  assert.ok(down.top >= down.bar, 'still under the top bar');
+  assert.ok(down.bottom <= down.dock, 'still above the tab bar');
+  assert.deepEqual(down.sizes, atTop.sizes, 'the letters keep their size');
+  const writes = await page.evaluate(() => window.__ixWrites);
+  assert.ok(writes <= 2, `one switch, not one write per frame (${writes} writes over 40 scroll steps)`);
+  await page.evaluate(() => scrollTo(0, 0));
+  const back = await still();
+  assert.equal(back.top, atTop.top, 'back under the filters at the top');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('demo: every tab draws, at phone and desktop sizes, without errors; a tab drawn again is left as it is', { timeout: 60000 }, async () => {
   for (const viewport of [{ width: 320, height: 640 }, { width: 1280, height: 800 }]) {
     const ctx = await phoneCtx();

@@ -210,7 +210,8 @@ svg.dn { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-wid
 .ca { font-family: var(--display); font-size: 13px; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cs { margin-top: 3px; font-size: 13px; font-weight: 500; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cs.loan { color: var(--orange); } .cs.held { color: var(--blue); } .cs.late { color: var(--red); }
-.index { position: fixed; z-index: 15; right: 2px; top: calc(var(--top) + 62px); height: 60vh; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 6px 2px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.index { position: fixed; z-index: 15; right: 2px; top: 0; transform: translateY(var(--y-low, 30vh)); transition: transform var(--spring-d, .4s) var(--spring, ease); will-change: transform; display: flex; flex-direction: column; align-items: center; padding: 6px 2px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.index.high { transform: translateY(var(--y-high, 20vh)); }
 .index span { display: block; flex: none; padding: 0 8px; height: var(--lh, 15.6px); font: 600 min(11.5px, calc(var(--lh, 15.6px) * .74))/var(--lh, 15.6px) var(--sys); color: var(--tint); }
 
 /* horizontal shelves (Io, book page) */
