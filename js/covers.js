@@ -29,23 +29,27 @@ export const clothOf = (b) => CLOTH[hash(b.title + '\u0001' + b.author) % CLOTH.
 export const PHOTO_URL = 'https://lh3.googleusercontent.com/d/';
 export const isPhoto = (url) => String(url || '').startsWith(PHOTO_URL);
 
-/** A photo from the camera or the library, shrunk to `max` px on its long side: a JPEG data URL. */
-export async function photoDataUrl(file, max = 1200) {
+/** A photo from the camera or the library, as an <img> ready to draw (turned the right way up by the browser). */
+export async function loadPhoto(file) {
   const src = URL.createObjectURL(file);
-  try {
-    const im = new Image();
-    im.src = src;
-    await im.decode(); // turned the right way up by the browser (EXIF orientation)
-    const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
-    const c = document.createElement('canvas');
-    c.width = Math.round(im.naturalWidth * k);
-    c.height = Math.round(im.naturalHeight * k);
-    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.85);
-  } finally {
-    URL.revokeObjectURL(src);
-  }
+  const im = new Image();
+  im.src = src;
+  try { await im.decode(); } catch (e) { URL.revokeObjectURL(src); throw e; }
+  return im; // its object URL is freed by cropPhoto
 }
+
+/** The part `r` ({x, y, w, h}, 0–1 of the photo) of a loaded photo, at most `max` px on its long side: a JPEG data URL. */
+export function cropPhoto(im, r = { x: 0, y: 0, w: 1, h: 1 }, max = 1200) {
+  const W = im.naturalWidth, H = im.naturalHeight;
+  const sx = r.x * W, sy = r.y * H, sw = Math.max(1, r.w * W), sh = Math.max(1, r.h * H);
+  const k = Math.min(1, max / Math.max(sw, sh));
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw * k);
+  c.height = Math.round(sh * k);
+  c.getContext('2d').drawImage(im, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+export const freePhoto = (im) => { if (im?.src.startsWith('blob:')) URL.revokeObjectURL(im.src); };
 
 export function safeCover(url) {
   const u = String(url || '').trim().replace(/^http:\/\/(books\.google|books\.googleusercontent)/, 'https://$1');

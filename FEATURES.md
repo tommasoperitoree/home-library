@@ -12,7 +12,7 @@ Size: [S] an evening, [M] a few, [L] bigger. New ideas go at the bottom of Later
 
 | Idea | Notes |
 |---|---|
-| Crop the cover photo [S] | Drag the corners of a photo in Cambia copertina before Usa, so a photo with the table in it still makes a clean cover. |
+| Straighten the cover photo [M] | The crop is a rectangle: a photo taken at an angle stays a little skewed. Four free corners and a perspective correction would make it flat. |
 
 ### Later
 
@@ -111,7 +111,7 @@ Size: [S] an evening, [M] a few, [L] bigger. New ideas go at the bottom of Later
 - Sharp-first (≥ 300 px wide beats an earlier thumbnail); Apple Books search for books without ISBN; `upgradeCovers` (one-time, from the editor) replaces dead and blurry ones in one pass (blurry only by the same ISBN). [#18]
 - Copertine → Cerca le copertine mancanti takes over the automatic search instead of finding nothing. [#14]
 - Kept by the service worker once loaded (Open Library through archive.org, Apple Books, Amazon); each cover's shape is remembered so frames don't jump; a cover link that answers 404 is replaced (or cleared for the backfill); the automatic search waits until the screen's covers have loaded. A cover the page has already shown is decoded at once wherever it's drawn again. [#17] [#41]
-- Cover photos: Cambia copertina → Fotografa la copertina takes a photo (or one from the library), shrinks it on the phone and sends it to the script, which saves it in a Drive folder ("Libreria — copertine"), shares it by link and writes that link into the sheet. A new photo or another cover trashes the old one; neither search ever replaces a photo. For the ~190 books with no cover online.
+- Cover photos: Cambia copertina → Fotografa la copertina takes a photo (or one from the library), lets you crop it to the cover (drag the corners or the frame; tap the preview to crop again), shrinks it on the phone and sends it to the script, which saves it in a Drive folder ("Libreria — copertine"), shares it by link and writes that link into the sheet. A new photo or another cover trashes the old one; neither search ever replaces a photo. For the ~190 books with no cover online.
 - Header aliases: the cover column may be named Cover URL, Cover, Cover image or Copertina. [#12] [#13]
 
 ### Subjects

@@ -216,7 +216,7 @@ test('offline: changes wait on the phone and reach the sheet when the connection
   await ctx.close();
 });
 
-test('Cambia copertina: a photo from the phone goes to Drive, its link to the sheet, and shows on the book', { timeout: 120000 }, async () => {
+test('Cambia copertina: a photo from the phone, cropped, goes to Drive, its link to the sheet, and shows on the book', { timeout: 120000 }, async () => {
   const R = makeRuntime();
   R.prepare();
   const ctx = await phoneCtx();
@@ -240,9 +240,22 @@ test('Cambia copertina: a photo from the phone goes to Drive, its link to the sh
   await page.locator('#v-libreria .cell').first().waitFor();
   await openBook(page, b.t);
   await page.locator('#dInfo [data-act="cover"]').click();
+  await page.waitForFunction(() => !document.querySelector('#modal .card').getAnimations().length); // the sheet has finished coming up
   await page.locator('#cpPhoto input').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: pic });
-  await page.locator('#cpPrev img[src^="data:image/jpeg"]').waitFor();
-  await page.locator('#mRight:not([disabled])').click();
+  // Ritaglia: drag the bottom-right corner up and left, then Fatto.
+  const corner = page.locator('.cframe [data-h="se"]');
+  await corner.waitFor();
+  const at = await corner.boundingBox(), stage = await page.locator('.crop').boundingBox();
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width / 2 - stage.width * 0.3, at.y + at.height / 2 - stage.height * 0.2, { steps: 5 });
+  await page.mouse.up();
+  await page.locator('#mRight', { hasText: 'Fatto' }).click();
+  const shot = page.locator('#cpPrev img[src^="data:image/jpeg"]');
+  await shot.waitFor();
+  const size = await shot.evaluate((im) => im.decode().then(() => [im.naturalWidth, im.naturalHeight]));
+  assert.ok(Math.abs(size[0] - 180 * 0.54) <= 3 && Math.abs(size[1] - 180 * 0.68) <= 3, 'cropped to the frame: ' + size);
+  await page.locator('#mRight:not([disabled])', { hasText: 'Usa' }).click();
   await toast(page, 'Copertina aggiornata');
 
   const files = Object.values(R.drive.files);
