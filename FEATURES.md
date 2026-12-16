@@ -225,6 +225,7 @@ Nothing left from the December 2026 review.
 
 - `tests/` checks the script's and `sync.py`'s output against each other, and the script's rules. [#9]
 - A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read; the toolbar; the A–Z index's place at three screen sizes. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs. [#36] [#41] [#42]
+- A book opened from an author's page (or a series, a person, Da comprare, the shelf check) goes back to that page when closed with ✕, a swipe down or Esc; an author's and a series' books are tagged Letto, Stai leggendo or Da leggere for you. [#69]
 - B1, the script quicker: a request reads each tab once (ReadLog and ToRead were read 2–3 times, Books 3); a book's edit writes each run of neighbouring cells in one call; log rows next to each other are deleted in one call. Calls to the sheet per write, measured in the tests: 8–13 → 5–9 (e.g. Letto 11 → 6, loading the library 7 → 4). Checked: 400 random requests give the same answers and leave the same sheet as before. [#68]
 - The script cleaned up: `api.gs` (1,700 lines) split by concern into `books.gs`, `readlog.gs`, `shelves.gs`, `loans.gs`, `scanner.gs`, `rows.gs` and `tidy.gs`, with `api.gs` keeping the routing, the app link and the Shortcut; the script formatted and linted like the app. Checked: every statement moved unchanged, the formatting changed no code, nothing at load time uses another file's constants, no dead code. [#67]
 - The cover search's two copies checked against each other: the browser needs its own (the demo, the form before saving, the cover picker) and so does the script (the Shortcut, the trigger, the backfill), so the app's rules moved to `js/cover-rules.js` and `tests/cover-parity.test.js` gives both the same ISBNs, image sizes, candidate lists, same-book cases and catalogue answers. They already agreed. [#66]
@@ -334,5 +335,6 @@ Things weighed and settled, so they aren't reopened by accident.
 [#64]: https://github.com/tommasoperitoree/home-library/pull/64
 [#65]: https://github.com/tommasoperitoree/home-library/pull/65
 [#66]: https://github.com/tommasoperitoree/home-library/pull/66
+[#69]: https://github.com/tommasoperitoree/home-library/pull/69
 [#67]: https://github.com/tommasoperitoree/home-library/pull/67
 [#68]: https://github.com/tommasoperitoree/home-library/pull/68

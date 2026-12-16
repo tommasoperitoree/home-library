@@ -19,7 +19,7 @@
   --on-tint: #fff;
   --tint-soft: rgba(255, 149, 0, .14);
   --red: #c22b24; --green: #248a3d; --orange: #b25100; --blue: #0a66d6;
-  --late-bg: #ffe5e3; --loan-bg: #fff0dc; --held-bg: #e3efff; --series-bg: #fff4d6; --series-fg: #8a5a00;
+  --late-bg: #ffe5e3; --loan-bg: #fff0dc; --held-bg: #e3efff; --series-bg: #fff4d6; --series-fg: #8a5a00; --read-bg: #e3f5e8; --read-fg: #1b7332;
   --glass: rgba(255, 255, 255, .6);
   --glass-rim: rgba(255, 255, 255, .95);
   --glass-hi: rgba(255, 255, 255, .55);
@@ -53,7 +53,7 @@
     --on-tint: #1d1100;
     --tint-soft: rgba(255, 159, 10, .2);
     --red: #ff453a; --green: #30d158; --orange: #ff9f0a; --blue: #409cff;
-    --late-bg: #3a120f; --loan-bg: #3d2a10; --held-bg: #10294a; --series-bg: #3d3110; --series-fg: #ffd479;
+    --late-bg: #3a120f; --loan-bg: #3d2a10; --held-bg: #10294a; --series-bg: #3d3110; --series-fg: #ffd479; --read-bg: #10331b; --read-fg: #30d158;
     --glass: rgba(40, 40, 44, .55);
     --glass-rim: rgba(255, 255, 255, .16);
     --glass-hi: rgba(255, 255, 255, .1);
@@ -269,6 +269,7 @@ button.row.strong { font-weight: 600; }
 .badge.late { background: var(--late-bg); color: var(--red); }
 .badge.loan { background: var(--loan-bg); color: var(--orange); }
 .badge.held { background: var(--held-bg); color: var(--blue); }
+.badge.read { background: var(--read-bg); color: var(--read-fg); }
 
 /* ---------- people ---------- */
 .av { display: inline-grid; place-items: center; width: var(--s, 32px); height: var(--s, 32px); border-radius: 50%; background: linear-gradient(var(--a1, #8e8e93), var(--a2, #636366)); color: #fff; font: 600 calc(var(--s, 32px) * .4)/1 var(--round); flex: none; letter-spacing: .02em; object-fit: cover; }

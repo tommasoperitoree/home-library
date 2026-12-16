@@ -475,9 +475,17 @@ export function openSeries(name, back) {
   openModal({
     title: name,
     left: back ? { label: 'Indietro', fn: back } : { label: 'Chiudi', fn: closeModal },
-    body: `<p class="lead">${plural(s.list.length, 'volume', 'volumi')} in casa</p><div class="group">${s.list.map((b) => rowHTML(b, `${b.seriesNo ? 'Volume ' + b.seriesNo + ' · ' : ''}${b.author || ''}`, { noBadges: false })).join('')}</div>`,
+    body: `<p class="lead">${plural(s.list.length, 'volume', 'volumi')} in casa</p><div class="group">${s.list.map((b) => rowHTML(b, `${b.seriesNo ? 'Volume ' + b.seriesNo + ' · ' : ''}${b.author || ''}`, { tag: meTag(b) })).join('')}</div>`,
   });
-  bindModalBooks();
+  bindModalBooks(() => openSeries(name, back));
+}
+// Where a book stands for you, as a tag on the author's and series' lists.
+export function meTag(b) {
+  if (!S.me) return '';
+  if (b.reading?.[S.me] !== undefined) return '<span class="badge held">Stai leggendo</span>';
+  if (b.readBy.includes(S.me)) return '<span class="badge read">Letto</span>';
+  if (b.toRead?.[S.me] !== undefined) return '<span class="badge">Da leggere</span>';
+  return '';
 }
 // An author's page: every book of theirs we have (co-written ones too), who
 // has read them, and the ones we'd like to buy.
@@ -514,15 +522,15 @@ export function openAuthor(name, back) {
       ${readers.length ? `<p class="gh">Chi l'ha letto</p><div class="group pad"><span class="faces-inl">${readers.map(([m, n]) => `${face(m, 22)}<span>${esc(m)} · ${n}</span>`).join('')}</span></div>` : ''}
       ${sec(
         'In casa',
-        mine.map((b) => rowHTML(b, sub(b))),
+        mine.map((b) => rowHTML(b, sub(b), { tag: meTag(b) })),
       )}
       ${sec(
         'Letti, prestati da altri',
-        lent.map((b) => rowHTML(b, sub(b))),
+        lent.map((b) => rowHTML(b, sub(b), { tag: meTag(b) })),
       )}
       ${sec(
         'Non più in casa',
-        left.map((b) => rowHTML(b, sub(b))),
+        left.map((b) => rowHTML(b, sub(b), { tag: meTag(b) })),
       )}
       ${sec(
         'Da comprare',
@@ -676,6 +684,6 @@ export function bindModalBooks(back) {
     const r = e.target.closest('[data-id]');
     if (!r) return;
     const b = S.byId.get(r.dataset.id) || (r.dataset.loan && stubBook(S.loans.find((l) => l.id === r.dataset.loan)));
-    if (b) closeModal().then(() => openDetail(b, null));
+    if (b) closeModal().then(() => openDetail(b, null, undefined, back));
   };
 }

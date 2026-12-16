@@ -31,7 +31,7 @@ import { $, LS, closeMenu, closeModal, modalOpen, toast } from './ui.js';
 import { S, setData } from './state.js';
 import { refresh } from './sync.js';
 import { setTab, renderAll } from './chrome.js';
-import { D, closeDetail } from './book.js';
+import { D, dismissDetail } from './book.js';
 import { openAdd } from './add.js';
 
 /* =====================================================================
@@ -46,7 +46,7 @@ document.addEventListener('keydown', (e) => {
       return renderAll();
     }
     if (modalOpen()) return closeModal();
-    if (D.open) return closeDetail();
+    if (D.open) return dismissDetail();
   }
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
   if (e.key === '/' && !typing && !modalOpen() && !D.open) {
