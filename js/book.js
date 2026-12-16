@@ -55,7 +55,24 @@ import {
   workReadBy,
   workReadOn,
 } from './state.js';
-import { refresh, act, withId } from './sync.js';
+import {
+  refresh,
+  act,
+  withId,
+  undoPatch,
+  undoRead,
+  undoUnread,
+  undoStart,
+  undoStop,
+  undoToRead,
+  undoTake,
+  undoPutBack,
+  undoMove,
+  undoAddCopy,
+  undoRemoveCopy,
+  undoGone,
+  undoNotGone,
+} from './sync.js';
 import { cellHTML, setTab, renderAll } from './chrome.js';
 import { renderLib, NO_AUTHOR } from './libreria.js';
 import { chooserHTML, bindChooser, startedOn, sinceLabel, openSeries, openAuthor } from './io.js';
@@ -654,6 +671,7 @@ function bindInfo() {
             'setReading',
             withId(again, { member: S.me, on: true, date: sf.date.value }),
             'Data di inizio cambiata',
+            undoStart(again),
           );
         else await startReading(b, sf.date.value || todayISO(), sf.copy?.value);
         D.mode = 'view';
@@ -670,10 +688,12 @@ function bindInfo() {
       btn.disabled = true;
       try {
         // Finishing the work: the edition being read, if it's another one.
+        const e = editionWith(b, 'reading') || b;
         await act(
           'setRead',
-          withId(editionWith(b, 'reading') || b, { member: S.me, read: true, date: rf.date.value || todayISO() }),
+          withId(e, { member: S.me, read: true, date: rf.date.value || todayISO() }),
           'Segnato come letto',
+          undoRead(e),
         );
         D.mode = 'view';
         refreshDetail();
@@ -717,20 +737,20 @@ async function chooseShelf(shelf) {
         const nb = S.books.find((x) => x.title === b.title);
         if (nb) D.open = { id: nb.id, b: nb };
       }
-    } else if (p.kind === 'putback')
+    } else if (p.kind === 'putback') {
+      // Back elsewhere than where it came from: the copy moves (a shelf not known: only to a new one).
+      const moved = p.from ? shelf !== p.from : !b.shelves.includes(shelf);
       await act(
         'setHeldBy',
         withId(b, {
           member: p.who || S.me,
           on: false,
-          // Back elsewhere than where it came from: the copy moves (a shelf not known: only to a new one).
-          ...((p.from ? shelf !== p.from : !b.shelves.includes(shelf))
-            ? { library: shelf, from: p.from || undefined }
-            : {}),
+          ...(moved ? { library: shelf, from: p.from || undefined } : {}),
         }),
         `Rimesso in ${shelfShort(shelf)}`,
+        moved ? undefined : undoPutBack(b, p.who || S.me, shelf),
       );
-    else if (p.kind === 'copy' || p.kind === 'plus')
+    } else if (p.kind === 'copy' || p.kind === 'plus')
       await act(
         'addCopyToShelf',
         { ...withId(b), isbn: b.isbn, library: shelf, __id: undefined },
@@ -739,6 +759,7 @@ async function chooseShelf(shelf) {
           : gone(b)
             ? `È tornato · in ${shelfShort(shelf)}`
             : `Una copia in più in ${shelfShort(shelf)}`,
+        notOurs(b) || gone(b) || !b.shelves.length ? undefined : undoAddCopy(b, shelf),
       );
     else if (p.kind === 'remove')
       await act(
@@ -747,12 +768,14 @@ async function chooseShelf(shelf) {
         (b.perShelf[b.shelves.indexOf(shelf)] || 1) > 1
           ? `Una copia in meno in ${shelfShort(shelf)}`
           : `Una copia in meno: non più in ${shelfShort(shelf)}`,
+        undoRemoveCopy(b, shelf),
       );
     else
       await act(
         'setLibrary',
         withId(b, { library: shelf, from: p.from || b.shelf || undefined }),
         `Spostato in ${shelfShort(shelf)}`,
+        undoMove(b, p.from || b.shelf, shelf),
       );
   } catch {
     /* already reported */
@@ -860,7 +883,7 @@ dInfo.addEventListener('click', async (e) => {
   if (a === 'read') {
     // Undone on any edition: the script takes away the reads of every edition of the work.
     if (workReadBy(b))
-      return act('setRead', withId(b, { member: S.me, read: false }), 'Tolto dai letti').catch(() => {});
+      return act('setRead', withId(b, { member: S.me, read: false }), 'Tolto dai letti', undoUnread(b)).catch(() => {});
     return needMe(() => setMode('read'));
   }
   if (a === 'toread')
@@ -870,18 +893,25 @@ dInfo.addEventListener('click', async (e) => {
         on = !listed;
       // On the list again means not reading it now.
       const now = editionWith(b, 'reading');
+      const back = undoToRead(listed || b, on); // before the first write changes the book
       if (on && now) await act('setReading', withId(now, { member: S.me, on: false })).catch(() => {});
       return act(
         'setToRead',
         withId(listed || b, { member: S.me, on }),
         on ? 'Aggiunto a Da leggere' : 'Tolto dalla lista Da leggere',
+        back,
       ).catch(() => {});
     });
   if (a === 'reading')
     return needMe(() => {
       const now = editionWith(b, 'reading');
       if (now)
-        return act('setReading', withId(now, { member: S.me, on: false }), 'Tolto da Sto leggendo').catch(() => {});
+        return act(
+          'setReading',
+          withId(now, { member: S.me, on: false }),
+          'Tolto da Sto leggendo',
+          undoStop(now),
+        ).catch(() => {});
       return setMode('start');
     });
   if (a === 'startDate') return needMe(() => setMode('start'));
@@ -890,7 +920,8 @@ dInfo.addEventListener('click', async (e) => {
     const picked = $$('#subjPick [aria-pressed="true"]').map((x) => x.dataset.ps);
     D.mode = 'view';
     if (picked.join(', ') === subjectsOf(b).join(', ')) return refreshDetail();
-    return act('updateBook', withId(b, { patch: { subjects: picked.join(', ') } }), 'Argomenti salvati').catch(() =>
+    const patch = { subjects: picked.join(', ') };
+    return act('updateBook', withId(b, { patch }), 'Argomenti salvati', undoPatch(b, patch)).catch(() =>
       refreshDetail(),
     );
   }
@@ -920,12 +951,15 @@ dInfo.addEventListener('click', async (e) => {
       'markGone',
       withId(b, { reason }),
       a === 'giveBack' ? 'Restituito: resta tra le letture' : `${reason}: resta tra le letture`,
+      undoGone(b),
     )
       .catch(() => {})
       .finally(refreshDetail);
   }
   if (a === 'notGone')
-    return act('markGone', withId(b, { reason: '' }), 'Di nuovo tra i prestati da altri').catch(() => {});
+    return act('markGone', withId(b, { reason: '' }), 'Di nuovo tra i prestati da altri', undoNotGone(b)).catch(
+      () => {},
+    );
   if (a === 'del') {
     if (l) return toast('Il libro è in prestito: segna prima la restituzione', 3600);
     if (!t.dataset.armed) {
@@ -971,6 +1005,7 @@ const takeCopy = (b, s) =>
       ...(s.takeFrom ? { takeFrom: s.takeFrom } : { from: s.from }),
     }),
     "Ce l'hai tu",
+    undoTake(b, s),
   ).catch(() => {});
 // Where "Rimetti a posto" offers first: the shelf the copy came from.
 const backFrom = (l) => (D.pending?.kind === 'putback' ? { shelf: D.pending.from } : l);
@@ -995,13 +1030,22 @@ export async function startReading(b, date, choice) {
   const only = readChoices(b);
   const c = choice ?? (only.length === 1 ? only[0].v : '');
   const take = c.startsWith('shelf:') ? c.slice(6) : null;
+  // Annulla takes back both: the copy goes back on its shelf.
+  const back = [...(take !== null ? undoTake(b, { from: take }) : []), ...undoStart(b)];
   await act(
     'setReading',
     withId(b, { member: S.me, on: true, ...(date ? { date } : {}) }),
-    take !== null ? "Buona lettura! Ce l'hai tu" : 'Buona lettura!',
+    take !== null ? undefined : 'Buona lettura!',
+    take !== null ? undefined : back,
   );
   // The book as it is now: the first write may have replaced it.
-  if (take !== null) await act('setHeldBy', withId(S.byId.get(b.id) || b, { member: S.me, on: true, from: take }));
+  if (take !== null)
+    await act(
+      'setHeldBy',
+      withId(S.byId.get(b.id) || b, { member: S.me, on: true, from: take }),
+      "Buona lettura! Ce l'hai tu",
+      back,
+    );
 }
 
 export function searchFor(text) {

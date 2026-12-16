@@ -53,7 +53,7 @@ import {
   editionWith,
   workReadBy,
 } from './state.js';
-import { act, queuedNow, humanError, withId } from './sync.js';
+import { act, queuedNow, humanError, withId, undoRead, undoStop } from './sync.js';
 import { cellHTML, rowHTML, stripHTML, notice, renderAll } from './chrome.js';
 import { setHTML, NO_AUTHOR } from './libreria.js';
 import { wishesSorted, wishFor, wishCellHTML, wishRowHTML, bindWishes, openWishList, openWish } from './wishlist.js';
@@ -291,16 +291,22 @@ export function renderIo() {
       (s.onclick = () => {
         const b = book(s, 'done');
         if (b)
-          act('setRead', withId(b, { member: S.me, read: true, date: todayISO() }), `Finito: ${b.title}`).catch(
-            () => {},
-          );
+          act(
+            'setRead',
+            withId(b, { member: S.me, read: true, date: todayISO() }),
+            `Finito: ${b.title}`,
+            undoRead(b),
+          ).catch(() => {});
       }),
   );
   $$('[data-stop]', v).forEach(
     (s) =>
       (s.onclick = () => {
         const b = book(s, 'stop');
-        if (b) act('setReading', withId(b, { member: S.me, on: false }), 'Tolto da Sto leggendo').catch(() => {});
+        if (b)
+          act('setReading', withId(b, { member: S.me, on: false }), 'Tolto da Sto leggendo', undoStop(b)).catch(
+            () => {},
+          );
       }),
   );
   $$('[data-start]', v).forEach(

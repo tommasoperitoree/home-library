@@ -43,7 +43,7 @@ import {
   away,
   sameWorkAs,
 } from './state.js';
-import { act, humanError, withId } from './sync.js';
+import { act, humanError, withId, runUndo, undoPatch, undoCover, undoLink, undoUnlink } from './sync.js';
 import { renderAll } from './chrome.js';
 import { openWishAdd } from './wishlist.js';
 import { refreshDetail, openDetail } from './book.js';
@@ -505,15 +505,9 @@ export function openEdit(b, opts = {}) {
   const f = $('#edF');
   bindForm(f, b);
   $('#edLink')?.addEventListener('click', () => openEditionPicker(b, () => openEdit(b, opts)));
-  $('#edUnlink')?.addEventListener('click', async (e) => {
-    const t = e.currentTarget;
-    if (!t.dataset.armed) {
-      t.dataset.armed = '1';
-      t.textContent = 'Tocca di nuovo: torna un libro a sé';
-      return;
-    }
+  $('#edUnlink')?.addEventListener('click', async () => {
     try {
-      await act('unlinkEdition', { id: b.bookId, title: b.title }, `«${b.title}» scollegato`);
+      await act('unlinkEdition', { id: b.bookId, title: b.title }, `«${b.title}» scollegato`, undoUnlink(b));
       done();
     } catch {
       /* reported */
@@ -547,7 +541,7 @@ export function openEdit(b, opts = {}) {
     if (v.subjects !== subjectsOf(b).join(', ')) patch.subjects = v.subjects;
     if (!Object.keys(patch).length) return done();
     try {
-      await act('updateBook', withId(b, { patch }), 'Modifiche salvate');
+      await act('updateBook', withId(b, { patch }), 'Modifiche salvate', undoPatch(b, patch));
       if (patch.title) {
         for (const l of S.loans) if (l.title === b.title) l.title = patch.title;
         derive();
@@ -596,6 +590,7 @@ function openEditionPicker(b, back) {
         'linkEditions',
         { main: editionsOf(x)[0].bookId, other: b.bookId, title: x.title },
         `«${b.title}»: un'altra edizione di «${x.title}»`,
+        undoLink(b),
       );
       await closeModal();
       openDetail(S.byId.get(b.id) || b);
@@ -817,7 +812,7 @@ export function openCoverPicker(b) {
     if (photo) return savePhoto();
     if (chosen === null) return;
     try {
-      await act('setCover', withId(b, { cover: chosen }), 'Copertina aggiornata');
+      await act('setCover', withId(b, { cover: chosen }), 'Copertina aggiornata', undoCover(b));
       close();
     } catch {
       /* reported */
@@ -829,12 +824,13 @@ export function openCoverPicker(b) {
       return toast('Il libro non è ancora sul foglio: riprova tra poco', 3600);
     setModal({ right: { label: 'Invio…', strong: true, disabled: true } });
     try {
+      const back = undoCover(b);
       const r = await api.call('uploadCover', { ...ref(b), image: photo });
       if (r.book) mergeBook(r.book, b.id);
       api.saveCache(S);
       renderAll();
       refreshDetail();
-      toast('Copertina aggiornata');
+      toast('Copertina aggiornata', undefined, () => runUndo(back));
       close();
     } catch (e) {
       console.error(e);

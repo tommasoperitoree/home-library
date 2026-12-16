@@ -63,6 +63,54 @@ async function closeBook(page) {
   await page.locator('#detail').waitFor({ state: 'hidden' });
 }
 
+test('Annulla in the toast takes a change back: Letto, Da leggere, Non è più nostro', { timeout: 90000 }, async () => {
+  const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
+  const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/loans.json'), 'utf8'));
+  // A book at home, not lent, Marco hasn't read, isn't reading and hasn't on Da leggere, with a title no other book contains.
+  const b = books.find(
+    (x) =>
+      x.l &&
+      !x.eo &&
+      !x.h &&
+      !loans.some((l) => l.book === x.t) &&
+      !(x.rb || []).includes('Marco') &&
+      !(x.rn && 'Marco' in x.rn) &&
+      !(x.tr && 'Marco' in x.tr) &&
+      books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1,
+  );
+  assert.ok(b, 'a demo book to work with');
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+  const undo = async (text) => {
+    await toast(page, text);
+    await page.locator('#toast button', { hasText: 'Annulla' }).click();
+    await toast(page, 'Annullato');
+  };
+
+  await openBook(page, b.t);
+  const read = page.locator('#dInfo [data-act="read"]');
+  await read.click();
+  await page.locator('#readF .fill').click();
+  await undo('Segnato come letto');
+  await page.locator('#dInfo [data-act="read"][aria-pressed="false"]').waitFor();
+
+  await page.locator('#dInfo [data-act="toread"]').click();
+  await undo('Aggiunto a Da leggere');
+  await page.locator('#dInfo [data-act="toread"][aria-pressed="false"]').waitFor();
+
+  // No longer ours, and back: on its shelf again, so it can be lent.
+  await page.locator('#dInfo [data-act="gone"]').click();
+  await page.locator('#dInfo [data-act="goneAs"][data-reason="Regalato"]').click();
+  await undo('Regalato: resta tra le letture');
+  await page.locator('#dInfo [data-act="lend"]').waitFor();
+  await closeBook(page);
+
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('the page does not zoom with a pinch: bigger text comes from the text-size setting', async () => {
   const ctx = await phoneCtx();
   const { page, errors } = await phone(ctx);

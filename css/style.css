@@ -488,6 +488,8 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
 /* ---------- toast ---------- */
 .toast { position: fixed; z-index: 95; top: calc(10px + var(--top)); left: 50%; translate: -50% 0; width: max-content; max-width: min(520px, calc(100vw - 32px)); padding: 12px 22px; border-radius: 999px; font-size: 0.8824rem; font-weight: 600; text-align: center; }
+.toast.undo { padding-right: 8px; }
+.toast button { margin-left: 6px; padding: 6px 14px; min-height: 32px; border: 0; border-radius: 999px; background: var(--tint-soft); color: var(--tint); font: inherit; font-weight: 700; cursor: pointer; }
 
 /* ---------- phones ---------- */
 @media (max-width: 699px) {

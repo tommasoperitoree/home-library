@@ -17,7 +17,7 @@ import {
   ours,
   works,
 } from './state.js';
-import { act } from './sync.js';
+import { act, undoRemoveWish } from './sync.js';
 import { bindModalBooks } from './io.js';
 import { placeOf, readForm, openReview, coverPickerInto } from './add.js';
 import { openConnect } from './check.js';
@@ -130,15 +130,9 @@ export function openWish(w, back) {
     ),
   );
   $('#wEdit')?.addEventListener('click', () => openWishForm(w, null, { back: again, done: again }));
-  $('#wDel')?.addEventListener('click', async (e) => {
-    const t = e.currentTarget;
-    if (!t.dataset.armed) {
-      t.dataset.armed = '1';
-      t.textContent = 'Tocca di nuovo per toglierlo';
-      return;
-    }
+  $('#wDel')?.addEventListener('click', async () => {
     try {
-      await act('removeWish', { wishId: w.id, title: w.title }, 'Tolto dalla lista');
+      await act('removeWish', { wishId: w.id, title: w.title }, 'Tolto dalla lista', undoRemoveWish(w));
       (back || closeModal)();
     } catch {
       /* reported */

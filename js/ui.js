@@ -359,9 +359,26 @@ mscrim.onclick = () => closeModal();
 
 /* ---------- toast ---------- */
 let tt;
-export function toast(msg, ms = 2600) {
+// `undo`: a function an Annulla button in the toast runs (U7), kept up longer
+// so there's time to tap it. The next toast takes its place, and the button with it.
+export function toast(msg, ms = 2600, undo) {
   const t = $('#toast');
   t.textContent = msg;
+  t.classList.toggle('undo', !!undo);
+  if (undo) {
+    const u = document.createElement('button');
+    u.type = 'button';
+    u.textContent = 'Annulla';
+    u.onclick = () => {
+      if (u.disabled) return;
+      u.disabled = true;
+      clearTimeout(tt);
+      t.hidden = true;
+      undo();
+    };
+    t.append(' ', u);
+    ms = Math.max(ms, 6000);
+  }
   clearTimeout(tt);
   if (t.hidden) {
     t.hidden = false;

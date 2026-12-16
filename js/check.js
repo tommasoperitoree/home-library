@@ -21,7 +21,7 @@ import {
   toast,
 } from './ui.js';
 import { S, setData, shelvesLabel, digitalOnly, notOurs, gone, shelvesAll, freeShelves, holders } from './state.js';
-import { refresh, act, withId, backgroundCovers } from './sync.js';
+import { refresh, act, withId, backgroundCovers, undoMove } from './sync.js';
 import { rowHTML, renderAll } from './chrome.js';
 import { libList } from './libreria.js';
 import { whereIs, bindModalBooks } from './io.js';
@@ -265,7 +265,12 @@ export function openCheckReport() {
       e.stopPropagation();
       try {
         if (b.shelves.length)
-          await act('setLibrary', withId(b, { library: shelf, from: b.shelf }), `Spostato in ${short}`);
+          await act(
+            'setLibrary',
+            withId(b, { library: shelf, from: b.shelf }),
+            `Spostato in ${short}`,
+            undoMove(b, b.shelf, shelf),
+          );
         else
           await act(
             'addCopyToShelf',
