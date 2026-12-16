@@ -98,34 +98,23 @@ test('no tab is wider than the phone: nothing to pan sideways', { timeout: 60000
   await ctx.close();
 });
 
-test(
-  'Famiglia: Da comprare opens the list from its heading; Scaffali is a tile opening the shelves',
-  { timeout: 60000 },
-  async () => {
-    const ctx = await phoneCtx();
-    const { page, errors } = await phone(ctx, 'famiglia');
-    await page.goto(base + '/?demo');
-    const tile = page.locator('#v-famiglia [data-list="shelves"]');
-    await tile.waitFor();
-    await page.waitForTimeout(800); // the library loads and Famiglia is drawn again
-    assert.equal(await page.locator('#v-famiglia [data-shelf]').count(), 0, 'no shelf list on the tab');
-    const n = Number(await tile.locator('b').innerText());
-    await tile.click();
-    await page.locator('#mTitle', { hasText: 'Scaffali' }).waitFor();
-    const first = page.locator('#mBody [data-shelf]').first();
-    assert.ok((await page.locator('#mBody [data-shelf]').count()) >= n, 'every shelf, and more');
-    const shelf = await first.getAttribute('data-shelf');
-    await first.click();
-    await page.locator('#v-libreria.on').waitFor(); // Libreria, on that shelf
-    assert.ok(shelf);
-    await page.locator('[data-tab="famiglia"]').click();
-    await page.locator('#wishList').click();
-    await page.locator('#mBody [data-wish]').first().waitFor();
-    assert.deepEqual(errors, []);
-    await ctx.close();
-  },
-);
-
+test('Famiglia: Da comprare is a tile among the numbers, with its count', { timeout: 60000 }, async () => {
+  const wishes = 2; // the demo's
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx, 'famiglia');
+  await page.goto(base + '/?demo');
+  const tile = page.locator('#v-famiglia .stats #wishList');
+  await tile.waitFor();
+  await page.waitForTimeout(800); // the library loads and Famiglia is drawn again
+  assert.equal(Number(await tile.locator('b').innerText()), wishes);
+  assert.equal(await page.locator('#v-famiglia h2', { hasText: 'Da comprare' }).count(), 0, 'no heading of its own');
+  assert.equal(await page.locator('#v-famiglia [data-list="shelves"]').count(), 0, 'Scaffali is in the menu');
+  await tile.click();
+  await page.locator('#mBody [data-wish]').first().waitFor();
+  assert.equal(await page.locator('#mBody [data-wish]').count(), wishes);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
 test('demo: open a book, lend it, return it, mark it read', { timeout: 90000 }, async () => {
   const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
   const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/loans.json'), 'utf8'));

@@ -137,6 +137,10 @@ export const ICON = {
   family: svg(
     '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19c.9-3 3.2-4.6 6-4.6s5.1 1.6 6 4.6"/><circle cx="16.8" cy="9.5" r="2.5"/><path d="M16.5 14.3c2.2.1 3.8 1.4 4.5 3.8"/>',
   ),
+  // Da comprare: a present
+  gift: svg(
+    '<rect x="4" y="10" width="16" height="10" rx="1.5"/><path d="M3 10h18M12 10v10M12 10c-1-3.2-5.2-4.6-5.2-1.8 0 1.4 2.2 1.8 5.2 1.8zm0 0c1-3.2 5.2-4.6 5.2-1.8 0 1.4-2.2 1.8-5.2 1.8z"/>',
+  ),
   // menu items
   refresh: svg('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>'),
   shelf: svg(

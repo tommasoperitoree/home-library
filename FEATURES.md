@@ -224,7 +224,7 @@ Nothing left from the December 2026 review.
 
 - `tests/` checks the script's and `sync.py`'s output against each other, and the script's rules. [#9]
 - A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read; the toolbar; the A–Z index's place at three screen sizes. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs. [#36] [#41] [#42]
-- Io could be panned sideways on iPhone: a hidden label on each cover (read aloud, not shown) escaped its strip and made the page 2,000px wide; a test now holds every tab to the screen's width. Famiglia: Da comprare is a heading, straight to the list; Scaffali is a tile in La biblioteca, like Autori and Serie, opening the list of shelves (#74). Prestiti: "Chi ha avuto i nostri libri · 7 persone ›". [#73]
+- Io could be panned sideways on iPhone: a hidden label on each cover (read aloud, not shown) escaped its strip and made the page 2,000px wide; a test now holds every tab to the screen's width. Famiglia: Da comprare is a tile in La biblioteca, a present by its count, beside Autori and Serie (#74, #75); the shelves are in the … menu. Prestiti: "Chi ha avuto i nostri libri · 7 persone ›". [#73]
 - The page no longer zooms with a pinch (it zoomed but stayed cut off); text grows with the phone's text size. Io's cards are as wide as the headings and books under them at every window width. [#71]
 - F2, loan history: returned loans reach the app (the script sent only open ones). A book shows its Prestiti passati; Prestiti opens a page of everyone who has had our books (#72), and each has a page: what they have now, what they gave back, who lent it, when. [#70]
 - A book opened from an author's page (or a series, a person, Da comprare, the shelf check) goes back to that page when closed with ✕, a swipe down or Esc; an author's and a series' books are tagged Letto, Stai leggendo or Da leggere for you. [#69]
@@ -345,3 +345,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#72]: https://github.com/tommasoperitoree/home-library/pull/72
 [#73]: https://github.com/tommasoperitoree/home-library/pull/73
 [#74]: https://github.com/tommasoperitoree/home-library/pull/74
+[#75]: https://github.com/tommasoperitoree/home-library/pull/75
