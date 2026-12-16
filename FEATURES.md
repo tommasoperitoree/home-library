@@ -25,7 +25,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 ### Loans
 
-- **F2 Loan history and borrower pages** [S]. Returned loans are in the sheet but the script drops them (`parseLoans`), so the lend form only suggests people with an open loan. *Done when:* returned loans reach the app; a book shows "Prestiti passati"; each borrower has a page ("Cosa ha avuto Sara B."); suggestions come from every past borrower.
+- **F2 Loan history and borrower pages** [S]. Returned loans are in the sheet but the script drops them (`parseLoans`). *Done when:* returned loans reach the app; a book shows "Prestiti passati"; each borrower has a page ("Cosa ha avuto Sara B."). (The lend form already suggests every past borrower, #55.)
 - **F3 Reminders for overdue loans** [S]. A weekly email (MailApp) or message listing the overdue loans, and a **Sollecita** button on an overdue loan that opens WhatsApp with a ready message.
 
 ### Undo and history
@@ -35,7 +35,6 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 ### Screens and looks
 
-- **U4 Lock screen without the app's chrome** [S]. It shows the tab bar, + and ⋯, and a stray "I miei libri" title above "Libreria di casa" (`renderLocked` returns before the title is set).
 - **U1 Books higher up on Libreria** [S]. On a 320×640 phone the first book starts 73% down the screen. "Libri da completare" could become a badge on ⋯, and the toolbar tighter.
 - **U2 Accessibility** [S]. Secondary text below the 4.5:1 contrast minimum (about 70 elements on Libreria); sizes in px, so the iPhone's text-size setting does nothing (use rem); 62 cell labels that don't contain their visible text.
 - **U6 A computer layout** [M]. On a computer it's a stretched phone: a sidebar for the tabs above ~1000 px, the A–Z index next to the grid, a fuller book sheet.
@@ -43,7 +42,6 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 ### Security and data safety
 
-- **A Content Security Policy** [S]. The rest of S3 step 2: turn the inline `onload`/`onerror` in `js/covers.js` into listeners, then add a CSP `<meta>`.
 - **S3 step 3 / F6 Per-device keys** [M]. Parked: only the family's phones have the link. If that changes: a Devices tab, a one-time pairing link per device, one row deleted = one device cut off.
 
 ### Speed of the script
@@ -57,7 +55,6 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 - **M3 Version stamped by a script** [S]. The cache name (`libreria-v37`) and file list in `sw.js` are kept by hand, and the app and the script deploy separately. *Done when:* CI stamps the version, the app sends it, and the script answers `upgrade` to one too old.
 - **M5 Tests for the app's own logic** [S]. Sorting, search, author matching, `statusOf`, the shelf check (after M1 moves them out of `app.js`).
 - **M4 Docs by audience** [S]. Family (Italian, how to use it), owner (setup) and developer docs apart; a short README.
-- **Remove `icons/proposals/`** [S]. The eight icon designs not chosen.
 
 ## Timeline
 
@@ -148,6 +145,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 - Every open loan, overdue first with "in ritardo di N giorni", filter by lender, notes; Nuovo prestito picks a book and opens its lend form. [#2] [#8] [#9]
 - Loans store the BookID. [#10]
+- The lend form suggests everyone a book was ever lent to (`borrowers`, returned loans included, the latest first), not only people with a loan open now. [#55]
 
 ### Famiglia
 
@@ -202,6 +200,8 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 ### Privacy and connection
 
 - Connection link (`#connect=`) instead of a token in the source. The library is private: reading needs the token too (POST `books`; GET `books`/`stats` refuse without it); a device without it sees only "Collega questo dispositivo" and the demo, keeps no copy, and disconnecting deletes its copy. [#9] [#24]
+- The lock screen stands alone: no tab bar, +, ⋯ or tab title until the device is connected. [#55]
+- A Content Security Policy (`index.html`): scripts only from the app itself and ZXing's pinned file, no inline scripts or `onload`/`onerror` attributes (cover images report through listeners on the document); images and catalogue requests to any https address, since covers come from many sites. Every browser test fails on a blocked request. [#55]
 - `showConnectLink` (sheet menu) and `rotateWriteToken`. [#9] The key never goes in a URL: every request is a POST. A replaced key drops the device's copy of the library but not the changes waiting to be sent: the lock screen says how many, and the new link sends them; Scollega deletes them too.
 - Demo on an invented library (`data/demo/`, `scripts/make_demo.py`), with no library data in the repo; `?demo` mode on the bundled data. [#24]
 - ZXing, the only code loaded from another site, is checked against the published file's hash (`integrity`); the workflows' actions are pinned to commits; the README explains what the deploy account can reach and how to move to one made only for the library. [#48]
@@ -210,7 +210,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 - Four tabs (Io, Libreria, Prestiti, Famiglia) in a floating Liquid Glass tab bar, plus a search button; ⋯ and + as glass toolbar buttons; your face beside them on every tab; light and dark; respects Reduce Motion, Reduce Transparency and Increase Contrast. [#9] [#26] [#41]
 - Fraunces (Google Fonts, kept offline by the service worker) for titles, authors, section headings and big numbers; buttons, menus and descriptions stay in the system font. [#27]
-- Home-screen icon in the iOS 26 Liquid Glass style, "Elle + ramo": a glass book on a lit glass shelf with the branch from the stairs leaning over it, on the wall's terracotta. The other designs considered are in `icons/proposals/`. Android shortcuts Aggiungi / Cerca. [#16]
+- Home-screen icon in the iOS 26 Liquid Glass style, "Elle + ramo": a glass book on a lit glass shelf with the branch from the stairs leaning over it, on the wall's terracotta. The other designs considered were in `icons/proposals/`, removed in #55 (still in the git history). Android shortcuts Aggiungi / Cerca. [#16]
 
 ### The sheet and the script
 
@@ -321,3 +321,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#52]: https://github.com/tommasoperitoree/home-library/pull/52
 [#53]: https://github.com/tommasoperitoree/home-library/pull/53
 [#54]: https://github.com/tommasoperitoree/home-library/pull/54
+[#55]: https://github.com/tommasoperitoree/home-library/pull/55

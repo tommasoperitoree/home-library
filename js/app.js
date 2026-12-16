@@ -135,6 +135,7 @@ function setData(d) {
   applySettings(S.settings); // before prep: subjects and shelves as the sheet lists them
   S.books = d.books.map(prep);
   S.loans = d.loans;
+  S.borrowers = d.borrowers || [];
   S.review = d.review || [];
   S.wish = d.wish || [];
   S.updatedAt = d.updatedAt || S.updatedAt;
@@ -272,7 +273,7 @@ async function act(action, payload, okMsg) {
     const r = await api.write(action, payload, S, { background: true });
     if (r.queued) queuedNow();
     if (r.book) mergeBook(r.book, payload.__id);
-    if (r.loan) { S.loans.push(r.loan); derive(); }
+    if (r.loan) { S.loans.push(r.loan); S.borrowers = [r.loan.borrowedBy, ...(S.borrowers || []).filter((n) => n !== r.loan.borrowedBy)]; derive(); }
     if (r.wish) mergeWish(r.wish);
     if (r.wishGone?.length) S.wish = S.wish.filter((w) => !r.wishGone.includes(w.id));
     api.saveCache(S);
@@ -494,6 +495,8 @@ function renderLocked() {
 }
 
 function renderAll() {
+  // Not connected yet: only the lock screen, without tabs, + and ⋯ (they need the library).
+  document.body.classList.toggle('is-locked', !!S.locked && !api.demo);
   if (S.locked && !api.demo) return renderLocked();
   // A mistake in drawing one tab leaves that tab with a message, not the
   // whole app stuck: the bar, the other tabs and the book pages still work.
@@ -1603,7 +1606,8 @@ function infoHTML(b) {
 
   if (D.mode === 'who') return head + `<p class="gh">Chi sei?</p>${chooserHTML()}<div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`;
   if (D.mode === 'lend') {
-    const known = [...new Set(S.loans.map((x) => x.borrowedBy).filter(Boolean))];
+    // Who has a book now, then everyone who ever had one (the sheet keeps returned loans).
+    const known = [...new Set([...S.loans.map((x) => x.borrowedBy), ...(S.borrowers || [])].filter(Boolean))];
     return head + status + `<p class="gh">Presta a qualcuno fuori casa</p><form id="lendF"><div class="group form">
       <label class="row"><span>A chi</span><input id="lendWho" name="who" autocomplete="off" placeholder="Nome" required list="borrowers"></label>
       <label class="row"><span>Rientro</span><input name="due" type="date" min="${todayISO()}"></label>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The app icon and the other designs considered for it, drawn as 1024×1024 SVGs.
+"""The app icon, drawn as 1024×1024 SVGs.
 
 The icon is "Elle + ramo": a clear Liquid Glass book standing on a lit glass
 shelf, with the pale branch from the library under the stairs rising from the
@@ -10,8 +10,9 @@ the glass. Ground: the terracotta of that wall.
 
 writes icons/icon.svg (rounded: the favicon), icons/icon-square.svg (full
 square: iOS rounds the corners itself) and icons/icon-maskable.svg (drawing
-at 80% for Android's round and squircle masks), plus every other proposal
-in icons/proposals/. Then render the PNGs with any SVG renderer (a browser,
+at 80% for Android's round and squircle masks). The other designs that
+were considered are in the git history (removed in the icons/proposals/
+cleanup). Then render the PNGs with any SVG renderer (a browser,
 Inkscape, rsvg-convert…): icon-square.svg → icon-180.png, icon-192.png,
 icon-512.png; icon-maskable.svg → icon-maskable-512.png.
 
@@ -131,98 +132,7 @@ def branch_path(points, width_top, width_bottom, fill_id, shadow_id=None):
 <path d="{hl}" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="5" stroke-linecap="round"/></g>'''
 
 
-# ═════════════════════════ PROPOSALS (icons/proposals/) ═════════════════════════
-
-# ───────────────────────── Luce ─────────────────────────
-# The wall in the first photo: terracotta, three oak shelves with light
-# beneath, the yellow Gialli on top, the branch crossing everything.
-def luce(rounded=True):
-    defs = (grad('bgL', TERRA_HI, TERRA_LO, .3, 1) + WASH + grad('oak', OAK_HI, OAK_LO, 0, 1) +
-            grad('gia', GIALLO_HI, GIALLO_LO, 1, 1, .94, .9) + grad('cre', CREAM_HI, CREAM_LO, 1, 1, .92, .88) +
-            grad('dk', '#5b4636', '#2f231b', 1, 1, .92, .9) + grad('br', BRANCH_HI, BRANCH_LO, 1, 0) +
-            shadow('shB', '#6e2410', 10, 12, .35) + shadow('shBr', '#5a1d0a', 18, 18, .4) +
-            '<radialGradient id="vig" cx=".5" cy=".42" r=".75"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#5a1d0a" stop-opacity=".35"/></radialGradient>')
-    shelves = [(176, 848, 372), (176, 848, 612), (176, 848, 852)]
-    body = '<rect width="1024" height="1024" fill="url(#bgL)"/>'
-    for x1, x2, y in shelves:
-        body += led(x1 + 10, x2 - 10, y + 22)
-    # books on the top shelf: the yellow row, then two cream
-    x = 212
-    for i, (w, h, g) in enumerate([(44, 168, 'gia'), (44, 168, 'gia'), (44, 168, 'gia'), (44, 168, 'gia'), (44, 168, 'gia'), (62, 196, 'cre'), (50, 182, 'cre')]):
-        body += glass_rect(x, 372 - h, w, h, 9, f'url(#{g})', 'shB', 2.5,
-                           extra=f'<rect x="{x + 8}" y="{372 - h * .72:.0f}" width="{w - 16}" height="9" rx="4.5" fill="#b8461f" opacity=".55"/>' if g == 'gia' else '')
-        x += w + 6
-    # second shelf: a few books, the dark Dante trio and cream paperbacks
-    x = 520
-    for w, h, g in [(58, 196, 'dk'), (58, 196, 'dk'), (40, 160, 'cre'), (40, 160, 'cre'), (40, 152, 'cre'), (46, 172, 'cre')]:
-        body += glass_rect(x, 612 - h, w, h, 9, f'url(#{g})', 'shB', 2.5)
-        x += w + 6
-    for x1, x2, y in shelves:
-        body += glass_rect(x1, y, x2 - x1, 26, 13, 'url(#oak)', 'shB', 2.5)
-    body += branch_path([(486, 1080), (492, 760), (460, 470), (436, 190), (440, -60)], 32, 50, 'br', 'shBr')
-    body += '<rect width="1024" height="1024" fill="url(#vig)"/>'
-    return svg(body, defs, rounded)
-
-
-# ───────────────────────── Ramo ─────────────────────────
-# The second photo at night: only the light and the branch.
-def ramo(rounded=True):
-    defs = (WASH + grad('br2', '#fbf3e6', '#d9c3a2', 1, 0) + shadow('shR', '#1a0904', 20, 22, .55) +
-            '<radialGradient id="bgR" cx=".55" cy=".45" r=".78"><stop offset="0" stop-color="#ec7a4e"/><stop offset=".5" stop-color="#b9461f"/><stop offset="1" stop-color="#3a1a10"/></radialGradient>')
-    body = '<rect width="1024" height="1024" fill="url(#bgR)"/>'
-    for y, x1, x2 in [(250, 214, 820), (410, 214, 820), (570, 214, 820), (730, 214, 700)]:
-        body += led(x1, x2, y, 1.0)
-        body += f'<rect x="{x1}" y="{y - 20}" width="{x2 - x1}" height="12" rx="6" fill="#2a140b" opacity=".55"/>'  # the shelf edge, a dark line above the light
-    body += branch_path([(488, 1080), (500, 800), (468, 560), (512, 300), (540, -60)], 40, 66, 'br2', 'shR')
-    body += '<ellipse cx="480" cy="662" rx="8" ry="12" fill="#c9ad8a"/><ellipse cx="503" cy="402" rx="7" ry="11" fill="#c9ad8a"/>'
-    return svg(body, defs, rounded)
-
-
-# ───────────────────────── Pila ─────────────────────────
-# Not the wall but its colours: a pile of glass books on a lit shelf, on warm white.
-def pila(rounded=True):
-    defs = (grad('bgP', '#fffaf3', '#f3e3cf', .2, 1) + WASH +
-            grad('p1', '#f48a62', '#cf5129', 1, 1, .94, .9) + grad('p2', GIALLO_HI, GIALLO_LO, 1, 1, .94, .9) +
-            grad('p3', OAK_HI, OAK_LO, 1, 1, .94, .9) + grad('p4', '#4a5676', '#26304a', 1, 1, .95, .92) +
-            grad('pg', '#ffffff', '#efe6d8', 0, 1) +
-            shadow('shP', '#a5532a', 14, 16, .3) +
-            '<radialGradient id="glowP" cx=".3" cy=".15" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>')
-    body = '<rect width="1024" height="1024" fill="url(#bgP)"/><rect width="1024" height="1024" fill="url(#glowP)"/>'
-    body += f'<ellipse cx="512" cy="830" rx="360" ry="46" fill="{LED_GLOW}" opacity=".6" filter="url(#soft)"/>'
-    # books bottom to top, spines facing us: (x, y, w, h, fill, rotation)
-    books = [(190, 620, 650, 140, 'p1', 0), (232, 490, 590, 126, 'p3', 0), (176, 376, 670, 112, 'p4', 0), (250, 238, 560, 128, 'p2', -3)]
-    for x, y, w, h, g, rot in books:
-        bands = (f'<rect x="{x + 40}" y="{y + 18}" width="14" height="{h - 36}" rx="7" fill="#fff" opacity=".5"/>'
-                 f'<rect x="{x + w - 54}" y="{y + 18}" width="14" height="{h - 36}" rx="7" fill="#fff" opacity=".5"/>'
-                 f'<rect x="{x + w * .3:.0f}" y="{y + h / 2 - 7:.0f}" width="{w * .4:.0f}" height="14" rx="7" fill="#fff" opacity=".6"/>')
-        tr = f' transform="rotate({rot} {x + w / 2} {y + h / 2})"' if rot else ''
-        body += f'<g{tr}>' + glass_rect(x, y, w, h, 30, f'url(#{g})', 'shP', 3.5, extra=bands) + '</g>'
-    # the shelf with its light
-    body += led(150, 874, 820, .8, wash=False)
-    body += glass_rect(150, 776, 724, 40, 20, '#ffffff', 'shP', 3)
-    return svg(body, defs, rounded)
-
-
-# ───────────────────────── Elle ─────────────────────────
-# One glass book standing on one lit shelf: an L for Libreria, on the wall's terracotta.
-def elle(rounded=True):
-    defs = (grad('bgE', '#f8956a', '#c63f22', .35, 1) + WASH +
-            grad('gl', '#ffffff', '#ffe9dc', 1, 1, .42, .16) +
-            shadow('shE', '#7a2a10', 22, 26, .45) +
-            '<radialGradient id="hiE" cx=".26" cy=".14" r=".65"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>')
-    body = '<rect width="1024" height="1024" fill="url(#bgE)"/><rect width="1024" height="1024" fill="url(#hiE)"/>'
-    body += led(270, 770, 776, 1.0)
-    bx, by, bw, bh = 330, 150, 176, 562
-    book = (f'<rect x="{bx + 30}" y="{by + 70}" width="{bw - 60}" height="16" rx="8" fill="#fff" opacity=".85"/>'
-            f'<rect x="{bx + 30}" y="{by + 98}" width="{bw - 60}" height="8" rx="4" fill="#fff" opacity=".6"/>'
-            f'<rect x="{bx + 30}" y="{by + bh - 120}" width="{bw - 60}" height="8" rx="4" fill="#fff" opacity=".6"/>'
-            f'<rect x="{bx + 30}" y="{by + bh - 100}" width="{bw - 60}" height="16" rx="8" fill="#fff" opacity=".85"/>')
-    body += liquid_rect(bx, by, bw, bh, 38, 'url(#gl)', 'shE', extra=book)
-    body += liquid_rect(250, by + bh, 540, 62, 31, 'url(#gl)', 'shE')
-    return svg(body, defs, rounded)
-
-
-
+# The icon's ground and glass: terracotta, a white sheen, frosted glass.
 BG = (grad('bgE', '#f8956a', '#c63f22', .35, 1) + WASH +
       grad('gl', '#ffffff', '#ffe9dc', 1, 1, .42, .16) +
       grad('br', '#f6ecdd', '#cfb593', 1, 0) +
@@ -230,7 +140,6 @@ BG = (grad('bgE', '#f8956a', '#c63f22', .35, 1) + WASH +
       '<radialGradient id="hiE" cx=".26" cy=".14" r=".65"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>'
       '<filter id="frost" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>')
 GROUND = '<rect width="1024" height="1024" fill="url(#bgE)"/><rect width="1024" height="1024" fill="url(#hiE)"/>'
-
 
 def book_marks(bx, by, bw, bh):
     return (f'<rect x="{bx + 30}" y="{by + 70}" width="{bw - 60}" height="16" rx="8" fill="#fff" opacity=".85"/>'
@@ -270,106 +179,11 @@ def elle_ramo(rounded=True, scale=1.0):
 
 
 # ───────────────────────── Vetro ─────────────────────────
-def vetro(rounded=True):
-    shelves = [(214, 810, 300), (214, 760, 520), (214, 690, 740)]  # right ends step down like the stairs
-    shapes = [f'<rect x="{x1}" y="{y}" width="{x2 - x1}" height="44" rx="22"/>' for x1, x2, y in shelves]
-    branch = (branch_path([(474, 372), (418, 296), (392, 282)], 10, 20, 'br', 'shBr') +
-              branch_path([(478, 1090), (492, 790), (462, 530), (500, 270), (528, 64)], 9, 62, 'br', 'shBr') +
-              '<ellipse cx="490" cy="660" rx="7" ry="11" fill="#bfa27d"/><ellipse cx="478" cy="420" rx="6" ry="10" fill="#bfa27d"/>')
-    d, behind = behind_glass(branch, shapes, 'vt', bend=(9, 0))
-    body = GROUND
-    for x1, x2, y in shelves:
-        body += led(x1 + 16, x2 - 16, y + 46, .95)
-    body += behind
-    for x1, x2, y in shelves:
-        body += liquid_rect(x1, y, x2 - x1, 44, 22, 'url(#gl)', 'shE')
-    return svg(body, BG + d, rounded)
-
-
-# ───────────────────────── Appoggio ─────────────────────────
-def appoggio(rounded=True):
-    sx, sy, sw, sh = 236, 744, 560, 62
-    # the branch stands on the shelf, right of centre; the book leans on it
-    branch = (branch_path([(628, 300), (682, 236), (712, 222)], 10, 20, 'br', 'shBr') +
-              branch_path([(616, sy + 14), (628, 520), (608, 300), (632, 80)], 10, 56, 'br', 'shBr') +
-              '<ellipse cx="624" cy="600" rx="7" ry="11" fill="#bfa27d"/><ellipse cx="612" cy="404" rx="6" ry="10" fill="#bfa27d"/>')
-    bx, by, bw, bh = 392, 200, 176, 548
-    rot = 9  # leaning right, its top against the branch
-    shapes = [f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="38" transform="rotate({rot} {bx} {by + bh})"/>']
-    d, behind = behind_glass(branch, shapes, 'ap', bend=(8, 0))
-    body = GROUND + led(256, 776, sy + 32, 1.0) + behind
-    body += f'<g transform="rotate({rot} {bx} {by + bh})">' + liquid_rect(bx, by, bw, bh, 38, 'url(#gl)', 'shE', extra=book_marks(bx, by, bw, bh)) + '</g>'
-    body += liquid_rect(sx, sy, sw, sh, 31, 'url(#gl)', 'shE')
-    return svg(body, BG + d, rounded)
-
-
-
-def scaffale(rounded=True, scale=1.0, bg=True):
-    """The first redesign's icon: three glass books leaning on a glass shelf, on warm paper."""
-    def spine(x, y, w, h, c1, c2, rot=0, bands=((0.16, 0.035), (0.78, 0.03)), gid='a'):
-        tr = f' transform="rotate({rot} {x} {y+h})"' if rot else ''  # pivots on the bottom-left corner
-        b = ''.join(f'<rect x="{x+w*0.12:.1f}" y="{y+h*p:.1f}" width="{w*0.76:.1f}" height="{h*t:.1f}" rx="{h*t/2:.1f}" fill="#fff" opacity=".55"/>' for p, t in bands)
-        return f'''<g{tr} filter="url(#sh-{gid})">
-  <rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{w*0.16:.1f}" fill="url(#g-{gid})"/>
-  <rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{w*0.16:.1f}" fill="url(#sheen)"/>
-  {b}
-  <rect x="{x+1.5}" y="{y+1.5}" width="{w-3}" height="{h-3}" rx="{w*0.16-1.5:.1f}" fill="none" stroke="url(#rim)" stroke-width="3"/>
-</g>'''
-    defs_books = [('a', '#ffc65c', '#f08a1c', '#c96a00'), ('b', '#4fb3b8', '#1f6f78', '#0f4d55'), ('c', '#f07a5c', '#c2412b', '#8f2a1a')]
-    grads = ''.join(f'''<linearGradient id="g-{i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{a}" stop-opacity=".93"/><stop offset="1" stop-color="{b}" stop-opacity=".86"/></linearGradient>
-<filter id="sh-{i}" x="-40%" y="-20%" width="180%" height="150%"><feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="{s}" flood-opacity=".38"/></filter>''' for i, a, b, s in defs_books)
-    clip = '<clipPath id="sq"><rect width="1024" height="1024" rx="230"/></clipPath>' if rounded else ''
-    k = scale
-    fg = f'''<g transform="translate({512*(1-k):.1f} {512*(1-k):.1f}) scale({k})">
-  <ellipse cx="512" cy="792" rx="330" ry="34" fill="#7a4a1c" opacity=".16"/>
-  {spine(236, 250, 136, 506, '', '', gid='a')}
-  {spine(388, 196, 132, 560, '', '', bands=((0.12, 0.03), (0.2, 0.03), (0.82, 0.028)), gid='b')}
-  {spine(614, 312, 128, 444, '', '', rot=-12, bands=((0.18, 0.04), (0.74, 0.03)), gid='c')}
-  <g filter="url(#sh-shelf)">
-    <rect x="196" y="744" width="632" height="56" rx="28" fill="#fff" fill-opacity=".62"/>
-    <rect x="196" y="744" width="632" height="56" rx="28" fill="url(#sheen)"/>
-    <rect x="197.5" y="745.5" width="629" height="53" rx="26.5" fill="none" stroke="#fff" stroke-opacity=".95" stroke-width="3"/>
-  </g>
-</g>'''
-    background = '''<rect width="1024" height="1024" fill="url(#paper)"/>
-  <rect width="1024" height="1024" fill="url(#glow)"/>''' if bg else ''
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-<defs>
-<linearGradient id="paper" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#fffaf1"/><stop offset=".55" stop-color="#fbead2"/><stop offset="1" stop-color="#f1cfa3"/></linearGradient>
-<radialGradient id="glow" cx=".28" cy=".18" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-<linearGradient id="sheen" x1="0" y1="0" x2="1" y2="0.35"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".28" stop-color="#fff" stop-opacity=".12"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>
-<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".5" stop-color="#fff" stop-opacity=".25"/><stop offset="1" stop-color="#fff" stop-opacity=".6"/></linearGradient>
-<filter id="sh-shelf" x="-10%" y="-60%" width="120%" height="260%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#8a5a2b" flood-opacity=".28"/></filter>
-{grads}
-{clip}
-</defs>
-<g{' clip-path="url(#sq)"' if rounded else ''}>
-  {background}
-  {fg}
-</g>
-</svg>'''
-
-
-
-PROPOSALS = {
-    'luce': (luce, 'The wall itself: terracotta, three lit oak shelves, the Gialli on top, the branch running through.'),
-    'ramo': (ramo, 'The stairs at night: four strips of light and the pale branch.'),
-    'pila': (pila, 'A pile of glass books in the house\'s colours on a lit shelf, on warm white.'),
-    'elle': (elle, 'One clear glass book standing on one glowing shelf, an L for Libreria.'),
-    'vetro': (vetro, 'The stair wall in glass: three lit shelves stepping down, the branch seen through them.'),
-    'appoggio': (appoggio, 'The glass book leaning on the branch, which stands on the shelf like a bookend.'),
-    'scaffale': (scaffale, 'The first redesign\'s icon: three glass books leaning on a glass shelf, on warm paper.'),
-}
-
 if __name__ == '__main__':
     icons = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'icons')
-    os.makedirs(os.path.join(icons, 'proposals'), exist_ok=True)
     for name, svg_text in (('icon.svg', elle_ramo(rounded=True)),
                            ('icon-square.svg', elle_ramo(rounded=False)),
                            ('icon-maskable.svg', elle_ramo(rounded=False, scale=0.8))):
         with open(os.path.join(icons, name), 'w') as f:
             f.write(svg_text)
-    for name, (fn, _) in PROPOSALS.items():
-        with open(os.path.join(icons, 'proposals', name + '.svg'), 'w') as f:
-            f.write(fn(True))
-    print('wrote icons/icon*.svg and icons/proposals/*.svg')
+    print('wrote icons/icon*.svg')

@@ -918,6 +918,18 @@ t('books lent to us: Da altri + BorrowedFrom, read like any book, dropped once i
   assert.equal(r.book.bf, undefined);
 });
 
+t('borrowers: everyone a book was ever lent to, returned loans too, the latest first', () => {
+  const R = makeRuntime();
+  R.prepare();
+  const id = R.get({ action: 'books' }).books[5].id;
+  const a = R.post({ action: 'lendBook', token: T, id, title: 'x', borrowedBy: 'Zia Carla', lentBy: 'Marco' });
+  R.post({ action: 'returnBook', token: T, loanId: a.loanId, id, title: 'x' });
+  R.post({ action: 'lendBook', token: T, id, title: 'x', borrowedBy: 'Luca B.', lentBy: 'Marco' });
+  const d = R.get({ action: 'books' });
+  assert.ok(!d.loans.some((l) => l.borrowedBy === 'Zia Carla'), 'returned: not an open loan');
+  assert.deepEqual(d.borrowers.slice(0, 2), ['Luca B.', 'Zia Carla']);
+});
+
 t('Non è più nostro (F1): the row stays with its reads, out of the shelves; a shelf brings it back', () => {
   const R = makeRuntime();
   R.prepare();
