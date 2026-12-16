@@ -14,7 +14,7 @@
 // summary tabs. Columns are found by header name, so their order is free.
 //   Books     BookID, Title, Author, Library, Copies, ISBN, Publisher, Year,
 //             Language, Held By, Subjects, Notes, Cover URL (or Cover), Added,
-//             SeriesName, SeriesOrder, Format, BorrowedFrom
+//             SeriesName, SeriesOrder, Format, BorrowedFrom, Gone
 //             One row per book (per edition): Library lists every shelf it
 //             is on ("A, B"), Copies counts them all and is never fewer than
 //             the shelves. Format lists the digital copies we own (Kindle,
@@ -23,6 +23,10 @@
 //             Format "Da altri" with no shelf: a book someone lent us to read,
 //             not ours; BorrowedFrom says who. Once it gets a shelf or a
 //             digital format of ours, "Da altri" and BorrowedFrom go.
+//             Gone: why a book is no longer in the house (Regalato, Venduto,
+//             Perso; Restituito for a book lent to us). The row stays with
+//             its reads and Da leggere, with no shelf and no copies; a shelf
+//             or a digital copy of ours makes it ours again and Gone goes.
 //   Loans     LoanID, BookID, Book Title, Library, Lent By (family member),
 //             Borrowed By (external), Date Lent, Expected Return,
 //             Date Returned, Notes
@@ -124,6 +128,7 @@ const ACTIONS = {
   addBook: handleAddBook,
   updateBook: handleUpdateBook,
   deleteBook: handleDeleteBook,
+  markGone: handleMarkGone,
   setHeldBy: handleSetHeldBy,
   setLibrary: handleSetLibrary,
   removeShelf: handleRemoveShelf,
@@ -228,6 +233,7 @@ function withLock_(fn, ms) {
 //     Italian), h: held by, sn/so: series name/order, isbn, pub, year, cover,
 //     subjects, notes, copies (when > 1), f: digital formats ("Kindle, Apple Books"),
 //     or "Da altri" for a book lent to us; bf: who lent it,
+//     g: why it's no longer in the house (Regalato, Venduto, Perso, Restituito),
 //     added: 'yyyy-mm-dd',
 //     rb: [read by, family order], rd: { reader: 'yyyy-mm-dd' finished },
 //     tr: { reader: 'yyyy-mm-dd' added to their Da leggere },
@@ -239,7 +245,7 @@ function withLock_(fn, ms) {
 function _bookReader_(header, reads, toRead, reading, order) {
   const idx = {};
   ['bookid', 'title', 'author', 'library', 'language', 'heldby', 'seriesname', 'seriesorder', 'isbn', 'publisher', 'year',
-    'coverurl', 'subjects', 'notes', 'copies', 'readby', 'format', 'borrowedfrom'].forEach((k) => { idx[k] = header.indexOf(k); });
+    'coverurl', 'subjects', 'notes', 'copies', 'readby', 'format', 'borrowedfrom', 'gone'].forEach((k) => { idx[k] = header.indexOf(k); });
   idx.added = header.indexOf('added') >= 0 ? header.indexOf('added') : header.indexOf('scannedtime');
   const tz = Session.getScriptTimeZone();
   return (row, rowNum) => {
@@ -266,6 +272,7 @@ function _bookReader_(header, reads, toRead, reading, order) {
     if (copies > 1) book.copies = copies;
     put('f', joinShelves_(normalizeFormats_(str('format'))));
     put('bf', str('borrowedfrom'));
+    put('g', str('gone'));
     const added = raw('added');
     if (isDate_(added)) book.added = Utilities.formatDate(added, tz, 'yyyy-MM-dd');
     // Who read it: the ReadLog, plus the old ReadBy column until prepareSheet folds it in.
@@ -550,17 +557,57 @@ function handleDeleteBook(ss, p) {
   return withLock_(() => {
     const t = _booksTable_(ss);
     const i = _needBookIndex_(t, p);
-    const title = String(t.values[i][t.col('title')] || '').trim();
     const id = t.col('bookid') >= 0 ? String(t.values[i][t.col('bookid')] || '').trim() : '';
-    const others = t.values.filter((row, k) => k > 0 && k !== i && String(row[t.col('title')] || '').trim() === title).length;
-    const loans = parseLoans(ss.getSheetByName('Loans'));
-    // A loan points at its BookID; an old one without it, at the title (any copy left is enough).
-    const onLoan = loans.some((l) => (l.bookId ? l.bookId === id : l.book === title && !others));
-    if (onLoan) return jsonResponse({ error: 'Il libro è in prestito: segna prima la restituzione' });
+    if (_onLoan_(ss, t, i)) return jsonResponse({ error: 'Il libro è in prestito: segna prima la restituzione' });
     t.sheet.deleteRow(i + 1);
     if (id) { _deleteReads_(ss, id, null); _deleteToRead_(ss, id, null); }
     return jsonResponse({ ok: true, deletedRow: i + 1 });
   });
+}
+
+// Whether row index i is out on loan. A loan points at its BookID; an old
+// one without it, at the title (any other copy with that title is enough).
+function _onLoan_(ss, t, i) {
+  const title = String(t.values[i][t.col('title')] || '').trim();
+  const id = t.col('bookid') >= 0 ? String(t.values[i][t.col('bookid')] || '').trim() : '';
+  const others = t.values.filter((row, k) => k > 0 && k !== i && String(row[t.col('title')] || '').trim() === title).length;
+  return parseLoans(ss.getSheetByName('Loans')).some((l) => (l.bookId ? l.bookId === id : l.book === title && !others));
+}
+
+// "Non è più nostro" (F1): given away, sold or lost, or, for a book lent to
+// us, given back (Restituito). Unlike deleteBook the row stays, with its
+// reads and Da leggere: it loses its shelves, its copies, who holds it and
+// our digital formats, and Gone says why. A blank reason undoes it for a book
+// lent to us ("Ce l'abbiamo ancora"); one of ours comes back with a shelf
+// (addCopyToShelf, or scanning it), which clears Gone in _ownedNow_.
+// Refused while on loan.
+const GONE_REASONS = ['Regalato', 'Venduto', 'Perso', 'Restituito'];
+function handleMarkGone(ss, p) {
+  const reason = String(p.reason || '').trim();
+  return withLock_(() => {
+    const t = _booksTable_(ss);
+    const i = _needBookIndex_(t, p);
+    if (!reason) {
+      if (t.col('gone') >= 0) _setCell_(t, i, 'gone', '');
+      return _bookResponse_(ss, i + 1);
+    }
+    if (_onLoan_(ss, t, i)) return jsonResponse({ error: 'Il libro è in prestito: segna prima la restituzione' });
+    _ensureColumn_(t, 'Gone');
+    _setCell_(t, i, 'gone', reason);
+    if (t.col('library') >= 0) _setCell_(t, i, 'library', '');
+    if (t.col('heldby') >= 0) _setCell_(t, i, 'heldby', '');
+    if (t.col('copies') >= 0) _setCell_(t, i, 'copies', '');
+    if (t.col('format') >= 0) _setCell_(t, i, 'format', normalizeFormats_(t.values[i][t.col('format')]).indexOf(NOT_OURS) >= 0 ? NOT_OURS : '');
+    return _bookResponse_(ss, i + 1);
+  });
+}
+
+// Writes one cell of row index i (a normalized header key) and keeps t.values in step.
+function _setCell_(t, i, key, v) {
+  const c = t.col(key);
+  if (c < 0) return;
+  t.sheet.getRange(i + 1, c + 1).setValue(cellText_(v));
+  t.values[i][c] = v;
 }
 
 // Who has the book in hand right now (an informal marker, not a loan).
@@ -906,14 +953,16 @@ function _setShelves_(t, i, shelves) {
   _ownedNow_(t, i);
 }
 
-// A book lent to us ("Da altri") that now has a shelf or a digital copy of
-// ours is ours: drop "Da altri" and who lent it.
+// A book lent to us ("Da altri"), or one no longer in the house (Gone), that
+// now has a shelf or a digital copy of ours is ours: drop "Da altri", who lent
+// it and Gone.
 function _ownedNow_(t, i) {
   const fc = t.col('format');
-  if (fc < 0) return;
-  const formats = normalizeFormats_(t.values[i][fc]);
-  if (formats.indexOf(NOT_OURS) < 0) return;
+  const formats = fc >= 0 ? normalizeFormats_(t.values[i][fc]) : [];
   const own = formats.filter((f) => f !== NOT_OURS);
+  if (t.col('gone') >= 0 && String(t.values[i][t.col('gone')] || '').trim() && (_shelvesAt_(t, i).length || own.length)) _setCell_(t, i, 'gone', '');
+  if (fc < 0) return;
+  if (formats.indexOf(NOT_OURS) < 0) return;
   if (!_shelvesAt_(t, i).length && !own.length) return;
   const v = joinShelves_(own);
   t.sheet.getRange(i + 1, fc + 1).setValue(v);
@@ -995,7 +1044,8 @@ function _addCopiesAt_(t, i, library, delta) {
   const shelves = _shelvesAt_(t, i);
   const c = t.col('copies');
   // Digital only or lent to us: no paper copy yet, so the first shelf brings one, not two.
-  const paperless = !shelves.length && t.col('format') >= 0 && normalizeFormats_(t.values[i][t.col('format')]).length > 0;
+  const gone = t.col('gone') >= 0 && String(t.values[i][t.col('gone')] || '').trim() !== '';
+  const paperless = !shelves.length && (gone || (t.col('format') >= 0 && normalizeFormats_(t.values[i][t.col('format')]).length > 0));
   const had = c >= 0 && !paperless ? copiesFor_(t.values[i][c], shelves) : paperless ? 0 : 1;
   const isNew = !!library && shelves.indexOf(library) < 0;
   if (isNew) shelves.push(library);

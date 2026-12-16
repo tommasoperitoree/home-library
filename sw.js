@@ -13,7 +13,7 @@
 // hosts allow CORS, so the responses are ordinary ones, not opaque: they take
 // their real size in storage. IBS and Google Books don't (an opaque response
 // counts as megabytes in the storage quota), and stay with the browser's cache.
-const CACHE = 'libreria-v37';
+const CACHE = 'libreria-v38';
 const COVERS = 'libreria-covers-v1';
 const COVER_HOSTS = ['covers.openlibrary.org', 'is1-ssl.mzstatic.com', 'is2-ssl.mzstatic.com', 'is3-ssl.mzstatic.com', 'is4-ssl.mzstatic.com', 'is5-ssl.mzstatic.com', 'images-na.ssl-images-amazon.com', 'm.media-amazon.com'];
 const MAX_COVERS = 1500;

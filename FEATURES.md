@@ -20,7 +20,6 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 ### Books and reading
 
-- **F1 "Non è più nostro" instead of deleting** [S]. Given away, sold, lost: today Rimuovi erases the book's reads and Da leggere for everyone, with no undo (#49 only warns). *Done when:* the row stays with its reads, out of Libreria and the counts, with a "Non più in casa" filter to see them; Rimuovi stays for real mistakes (a wrong scan).
 - **F7 A rating or a note with Letto; Consiglia a…** [S]. A one-line note or stars when finishing a book; **Consiglia a…** puts it on another person's Da leggere, saying who suggested it.
 - **F8 Missing volumes; other editions** [S]. "Hai 1, 2 e 4: manca il 3" on a series; "ce l'abbiamo in un'altra edizione" when scanning or adding a wish (same work, another ISBN).
 
@@ -52,7 +51,6 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 ### Security and data safety
 
 - **A Content Security Policy** [S]. The rest of S3 step 2: turn the inline `onload`/`onerror` in `js/covers.js` into listeners, then add a CSP `<meta>`.
-- **F9 A real backup** [S]. A weekly JSON copy of every tab into a Drive folder, by a trigger. The sheet's version history doesn't help if the sheet or the account is lost.
 - **S3 step 3 / F6 Per-device keys** [M]. Parked: only the family's phones have the link. If that changes: a Devices tab, a one-time pairing link per device, one row deleted = one device cut off.
 
 ### Speed of the script
@@ -174,7 +172,8 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 ### Digital books and books lent to us
 
 - Digital books: Books column Format (Kindle, Apple Books, eBook, Audiolibro; `f` in the JSON). Digital only = a format and no shelf: status "Su Kindle" and a purple dot on its cover (grid, list, strips), no take/lend/copies, "In casa" leaves it out, Copie counts paper only; Scaffale filter, sort by shelf and Famiglia have a group per format. Add with Scaffale → Digitale in the + sheet (the scanner is off for it); a known ISBN gets the format added instead of a paper copy. [#20] [#21] [#41]
-- Books lent to us (read, not ours): Format **Da altri** and no shelf, who lent it in a **BorrowedFrom** column (`bf` in the JSON, added the first time one arrives). Add with + → Scaffale → Da altri (scan one barcode, type the ISBN or by hand: the scanner reads one code and opens the form, as it now does for Kindle, Apple Books…), then "Prestato da" and, for you, Letto (with the day) / Sto leggendo / Da leggere; an ISBN we already have only gets the reading. They count as reads (Io, Famiglia, the year card) but not in the library: hidden in Libreria unless the Scaffale filter picks Da altri or you search, out of Titoli, Copie, In casa, Aggiunti di recente and the Nuovo prestito picker; no take or lend. "L'abbiamo comprato" on its page (or scanning its ISBN onto a shelf, or ticking a digital format) makes it ours: Da altri and BorrowedFrom go, with one paper copy (also fixed for digital books: their first shelf used to count two). [#29]
+- **Non è più nostro…** on a book's page (Regalato, Venduto, Perso): the row stays with everyone's reads and Da leggere, loses its shelves, copies and who holds it, and a **Gone** column says why (`g` in the JSON, `markGone`). Out of Libreria and the counts like a book lent to us; Scaffale → **Non più in casa** (also in Famiglia and on author pages) or a search finds it. **È tornato** (or scanning it onto a shelf, or putting it there during Controlla uno scaffale) brings it back with one copy. Refused while on loan. **Rimuovi** is now "aggiunto per sbaglio", and its second tap points to Non è più nostro. [#52]
+- Books lent to us (read, not ours): Format **Da altri** and no shelf, who lent it in a **BorrowedFrom** column (`bf` in the JSON, added the first time one arrives). Add with + → Scaffale → Da altri (scan one barcode, type the ISBN or by hand: the scanner reads one code and opens the form, as it now does for Kindle, Apple Books…), then "Prestato da" and, for you, Letto (with the day) / Sto leggendo / Da leggere; an ISBN we already have only gets the reading. They count as reads (Io, Famiglia, the year card) but not in the library: hidden in Libreria unless the Scaffale filter picks Da altri or you search, out of Titoli, Copie, In casa, Aggiunti di recente and the Nuovo prestito picker; no take or lend. **L'abbiamo restituito** marks it given back (Gone = Restituito; status "Restituito a …"), keeping it and its reads; **Ce l'abbiamo ancora** undoes that. [#52] "L'abbiamo comprato" on its page (or scanning its ISBN onto a shelf, or ticking a digital format) makes it ours: Da altri and BorrowedFrom go, with one paper copy (also fixed for digital books: their first shelf used to count two). [#29]
 
 ### Da comprare: the wishlist
 
@@ -260,6 +259,8 @@ Things weighed and settled, so they aren't reopened by accident.
 - **The git history was not rewritten** when the family's names and faces left the code: older commits still show them. [#50]
 - **One shared key** for the family's phones; per-device keys only if the link ever goes beyond them. [#24] [#48]
 - **Returning a loan whose book isn't in Books adds a row** with its title: a lent title never catalogued gets catalogued on return. [#49]
+- **No separate backup (F9 dropped)**: the sheet's own version history is enough for the family (Dec 2026).
+- **Books no longer ours stay in Books** (Gone), so the reading history outlives the book; Rimuovi is only for mistakes. A book lent to us and given back is Gone = Restituito, not removed.
 - **Cover photos are straightened**, not just cropped: covers photographed at an angle are the usual case. [#45]
 - **Kept from the review as done well:** the Amazon fetch allows only Amazon's hosts and checks every redirect; every value put into HTML is escaped; cover links must be `https:`; uploads are checked for type and size.
 
@@ -323,3 +324,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#49]: https://github.com/tommasoperitoree/home-library/pull/49
 [#50]: https://github.com/tommasoperitoree/home-library/pull/50
 [#51]: https://github.com/tommasoperitoree/home-library/pull/51
+[#52]: https://github.com/tommasoperitoree/home-library/pull/52

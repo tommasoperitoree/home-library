@@ -77,13 +77,16 @@ export function connectLink() {
 /* ---------- shapes ---------- */
 
 // Server/sync format (see parseBooks in apps-script/api.gs):
-//   { r, id, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, f, bf, rb, rd, tr, rn, added }
+//   { r, id, t, a, l, lang, h, sn, so, isbn, pub, year, cover, subjects, notes, copies, f, bf, g, rb, rd, tr, rn, added }
 // `f` lists the digital copies we own ("Kindle, Apple Books"); with no shelf the book is digital only.
 // `f` "Da altri" with no shelf: a book someone lent us to read, not ours; `bf` says who.
+// `g`: why a book is no longer in the house (Regalato, Venduto, Perso; Restituito for one lent to us).
 // `l` lists the book's shelves, "A, B"; `copies` is never fewer than them.
 // `id` here is the app's own key: the BookID when the row has one.
 export const FORMATS = ['Kindle', 'Apple Books', 'eBook', 'Audiolibro'];
 export const NOT_OURS = 'Da altri';
+export const GONE_REASONS = ['Regalato', 'Venduto', 'Perso'];
+export const GIVEN_BACK = 'Restituito';
 export const splitShelves = (v) => [...new Set(String(v || '').split(',').map((x) => x.trim()).filter(Boolean))];
 const copiesFor = (raw, shelves) => Math.max(1, shelves.length, Math.floor(Number(raw)) || 1);
 export function fromApi(c, i = 0) {
@@ -109,6 +112,7 @@ export function fromApi(c, i = 0) {
     copies: copiesFor(c.copies, shelves),
     formats: splitShelves(c.f),
     borrowedFrom: String(c.bf || ''),
+    gone: String(c.g || ''),
     readBy: Array.isArray(c.rb) ? c.rb : [],
     readOn: c.rd && typeof c.rd === 'object' ? c.rd : {}, // { reader: 'yyyy-mm-dd' finished }
     toRead: c.tr && typeof c.tr === 'object' ? c.tr : {}, // { reader: 'yyyy-mm-dd' added to their Da leggere }
@@ -373,6 +377,7 @@ function toApi(b) {
   if (b.copies > 1) c.copies = b.copies;
   if (b.formats?.length) c.f = b.formats.join(', ');
   if (b.borrowedFrom) c.bf = b.borrowedFrom;
+  if (b.gone) c.g = b.gone;
   if (b.readBy.length) c.rb = b.readBy;
   if (Object.keys(b.readOn || {}).length) c.rd = b.readOn;
   if (Object.keys(b.toRead || {}).length) c.tr = b.toRead;
@@ -401,9 +406,10 @@ function localScript(look = {}) {
   const ok = (b, extra) => ({ ok: true, row: b.r, book: clone(b), ...extra });
   // The same shelf rules as apps-script/api.gs (_setShelves_, _placeCopy_, _addCopiesAt_).
   const shelvesOf = (b) => splitShelves(b.l);
-  // Like _ownedNow_ in api.gs: a book lent to us that gets a shelf or a digital copy is ours.
+  // Like _ownedNow_ in api.gs: a book lent to us, or no longer in the house, that gets a shelf or a digital copy is ours.
   const ownedNow = (b) => {
     const f = splitShelves(b.f), own = f.filter((x) => x !== NOT_OURS);
+    if (b.g && (shelvesOf(b).length || own.length)) delete b.g;
     if (f.length === own.length || (!shelvesOf(b).length && !own.length)) return;
     if (own.length) b.f = own.join(', '); else delete b.f;
     delete b.bf;
@@ -423,7 +429,7 @@ function localScript(look = {}) {
   };
   const addCopies = (b, shelf, d) => {
     const list = shelvesOf(b), isNew = !!shelf && !list.includes(shelf);
-    const had = !list.length && b.f ? 0 : copiesFor(b.copies, list); // digital or lent to us: no paper copy yet
+    const had = !list.length && (b.f || b.g) ? 0 : copiesFor(b.copies, list); // digital, lent to us or gone: no paper copy yet
     if (isNew) list.push(shelf);
     b.copies = Math.max(1, list.length, had + d);
     setShelves(b, list);
@@ -534,6 +540,16 @@ function localScript(look = {}) {
         for (const k in q) if (map[k]) { if (q[k] === '' || q[k] === null) delete b[map[k]]; else b[map[k]] = q[k]; }
         setShelves(b, shelvesOf(b));
         if (q.title && q.title !== p.title) db.loans.forEach((l) => { if (l.book === p.title) l.book = q.title; });
+        return ok(b);
+      }
+      // Like handleMarkGone in api.gs: the row stays with its reads; a blank reason undoes it.
+      if (a === 'markGone') {
+        const b = need(p);
+        if (!p.reason) { delete b.g; return ok(b); }
+        if (db.loans.some((l) => (l.bookId ? l.bookId === b.id : l.book === b.t))) throw new Error('Il libro è in prestito: segna prima la restituzione');
+        b.g = p.reason;
+        for (const k of ['l', 'h', 'copies']) delete b[k];
+        if (splitShelves(b.f).includes(NOT_OURS)) b.f = NOT_OURS; else delete b.f;
         return ok(b);
       }
       if (a === 'deleteBook') { const b = need(p); db.books = db.books.filter((x) => x !== b); return { ok: true }; }
