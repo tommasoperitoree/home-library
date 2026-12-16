@@ -5,7 +5,7 @@
 
 import { MEMBERS, SUBJECTS, subjectsOf } from './family.js';
 import { $, esc, fold, plural, LS, ICON, face, openModal, closeModal, modalBody, isPhone } from './ui.js';
-import { S, authorsOf, seriesAll } from './state.js';
+import { S, authorsOf, seriesAll, perWork } from './state.js';
 import * as scanner from './scanner.js';
 import { rowHTML } from './chrome.js';
 import { renderLib } from './libreria.js';
@@ -69,12 +69,15 @@ export function searchAll(text) {
     };
   const terms = q.split(' ');
   // Books: in the library's own order (by title), the best matches first.
-  const books = ranked(
-    S.books.slice().sort((a, b) => a._t.localeCompare(b._t)),
-    terms,
-    q,
-    (b) => [[b.title], [...authorsOf(b.author), b.series].filter(Boolean)],
-    (b) => b._hay,
+  // Each work once (F8): the edition that matched best.
+  const books = perWork(
+    ranked(
+      S.books.slice().sort((a, b) => a._t.localeCompare(b._t)),
+      terms,
+      q,
+      (b) => [[b.title], [...authorsOf(b.author), b.series].filter(Boolean)],
+      (b) => b._hay,
+    ),
   );
   const count = (s) => S.books.filter((b) => subjectsOf(b).includes(s)).length;
   return {

@@ -6,8 +6,8 @@
   "library": "Libreria legno - soggiorno",
   "lentBy": "Marco",
   "borrowedBy": "Sara B.",
-  "dateLent": "25/09/2026",
-  "expectedReturn": "24/11/2026",
+  "dateLent": "02/10/2026",
+  "expectedReturn": "01/12/2026",
   "notes": ""
  },
  {
@@ -17,8 +17,8 @@
   "library": "Mensola - camera",
   "lentBy": "Mamma",
   "borrowedBy": "Luca R.",
-  "dateLent": "19/11/2026",
-  "expectedReturn": "18/01/2027",
+  "dateLent": "26/11/2026",
+  "expectedReturn": "25/01/2027",
   "notes": ""
  },
  {
@@ -28,7 +28,7 @@
   "library": "Cubotti - camera",
   "lentBy": "Papà",
   "borrowedBy": "famiglia Rossi",
-  "dateLent": "30/11/2026",
+  "dateLent": "07/12/2026",
   "expectedReturn": "",
   "notes": ""
  }

@@ -9,6 +9,7 @@ import {
   $,
   $$,
   esc,
+  fold,
   plural,
   LS,
   ICON,
@@ -36,11 +37,16 @@ import {
   ownFormats,
   notOurs,
   shelvesAll,
+  editionsOf,
+  workOf,
+  works,
+  away,
+  sameWorkAs,
 } from './state.js';
 import { act, humanError, withId } from './sync.js';
 import { renderAll } from './chrome.js';
 import { openWishAdd } from './wishlist.js';
-import { refreshDetail } from './book.js';
+import { refreshDetail, openDetail } from './book.js';
 import { spokenDigits, stopDictation, toggleDictation, openScan, openScanOnce } from './add-scan.js';
 import { openConnect } from './check.js';
 
@@ -313,11 +319,13 @@ export function openReview(base, how, dup = [], opts = {}) {
     wish: 'Scegli lo scaffale e controlla i dati: una volta in libreria, lo tolgo dalla lista dei desideri.',
   }[how];
   const back = opts.back || (() => openAdd());
+  // Another edition of a book we have (F8)? Asked above the form; null until a person says.
+  let edition = opts.editionOf !== undefined ? opts.editionOf : null;
   openModal({
     title: how === 'review' ? 'Da completare' : how ? 'Nuovo libro' : 'Inserisci a mano',
     left: { label: 'Indietro', fn: back },
     right: { label: 'Aggiungi', strong: true, fn: () => $('#revF').requestSubmit() },
-    body: `${dupHtml}${note ? `<p class="lead">${note}</p>` : ''}<form id="revF">${formHTML(base, { reading: true })}<p class="ferr" id="revErr" hidden></p><button class="bt fill wide">Aggiungi alla libreria</button></form>
+    body: `${dupHtml}<div id="edAsk"></div>${note ? `<p class="lead">${note}</p>` : ''}<form id="revF">${formHTML(base, { reading: true })}<p class="ferr" id="revErr" hidden></p><button class="bt fill wide">Aggiungi alla libreria</button></form>
       ${how === 'review' ? '<div class="group"><button type="button" class="row red" id="revDrop">Non è un libro da tenere: togli dalla lista</button></div>' : ''}`,
   });
   const forget = (isbn) => {
@@ -344,6 +352,33 @@ export function openReview(base, how, dup = [], opts = {}) {
   const f = $('#revF');
   bindForm(f, base);
   if (!base.title) setTimeout(() => f.elements.title.focus(), 60);
+  // The works this book may be another edition of: same title, author and language, another ISBN.
+  const candidates = (v) => {
+    const isbn = scanner.normIsbn(v.isbn) || v.isbn;
+    const fmts = api.splitShelves(v.format);
+    if (!v.title || !isbn || (fmts.includes(NOT_OURS) && !api.splitShelves(v.shelf).length)) return [];
+    if (S.books.some((b) => scanner.normIsbn(b.isbn) === isbn)) return []; // the same book: a copy more
+    return sameWorkAs({ title: v.title, author: v.author, lang: v.lang, isbn, seriesNo: v.seriesNo });
+  };
+  const askEdition = (list) => {
+    const box = $('#edAsk');
+    if (!list.length) return (box.innerHTML = '');
+    const w = list[0],
+      picked = edition && list.find((x) => editionsOf(x).some((e) => e.bookId === edition));
+    box.innerHTML =
+      edition === null
+        ? `<div class="group pad edask"><b>Un'altra edizione di «${esc(w.title)}»?</b><p class="foot">${esc([w.publisher, w.year, shelvesLabel(w)].filter(Boolean).join(' · '))}. Stesso titolo e autore, ISBN diverso: se è la stessa opera, in Libreria resta un libro solo e chi ne ha letto uno l'ha letto.</p></div>
+      <div class="btns long"><button type="button" class="bt gray" data-ed="no">No, è un altro libro</button><button type="button" class="bt fill" data-ed="${esc(w.bookId)}">Sì, aggiungila come edizione</button></div>`
+        : `<p class="foot">${picked ? `La aggiungo come un'altra edizione di «${esc(picked.title)}».` : 'La aggiungo come un libro a sé.'} <button type="button" class="linkbtn" data-ed="ask">Cambia</button></p>`;
+    box.onclick = (e) => {
+      const x = e.target.closest('[data-ed]');
+      if (!x) return;
+      edition = x.dataset.ed === 'ask' ? null : x.dataset.ed === 'no' ? '' : x.dataset.ed;
+      askEdition(candidates(readForm(f)));
+      tick();
+    };
+  };
+  askEdition(candidates({ ...base, ...readForm(f) }));
   f.onsubmit = async (e) => {
     e.preventDefault();
     const v = readForm(f);
@@ -353,6 +388,15 @@ export function openReview(base, how, dup = [], opts = {}) {
       er.hidden = false;
       return;
     }
+    // Typed by hand: asked now, before it's added.
+    const maybe = candidates(v);
+    if (maybe.length && edition === null) {
+      askEdition(maybe);
+      $('#edAsk').scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+    const editionOf =
+      edition && maybe.some((x) => editionsOf(x).some((e) => e.bookId === edition)) ? edition : undefined;
     const shelves = api.splitShelves(v.shelf);
     rememberShelf(shelves[0] || (api.splitShelves(v.format)[0] ? 'fmt:' + api.splitShelves(v.format)[0] : ''));
     $$('#mRight, #revF .bt').forEach((x) => (x.disabled = true));
@@ -395,6 +439,7 @@ export function openReview(base, how, dup = [], opts = {}) {
           'addBook',
           {
             wishId: opts.wishId,
+            editionOf,
             title: v.title,
             author: v.author,
             shelf: v.shelf,
@@ -410,7 +455,11 @@ export function openReview(base, how, dup = [], opts = {}) {
             notes: v.notes,
             subjects: v.subjects,
           },
-          lentToUs ? `«${v.title}» aggiunto alle letture` : `«${v.title}» aggiunto`,
+          lentToUs
+            ? `«${v.title}» aggiunto alle letture`
+            : editionOf
+              ? `«${v.title}» aggiunto: un'altra edizione`
+              : `«${v.title}» aggiunto`,
         );
         added = r.book && (S.byId.get(r.book.id) || r.book);
       }
@@ -444,10 +493,32 @@ export function openEdit(b, opts = {}) {
     title: 'Modifica',
     left: { label: opts.back ? 'Indietro' : 'Annulla', fn: done },
     right: { label: 'Salva', strong: true, fn: () => $('#edF').requestSubmit() },
-    body: `<form id="edF">${formHTML(b)}<button class="bt fill wide">Salva le modifiche</button></form>`,
+    body: `<form id="edF">${formHTML(b)}<button class="bt fill wide">Salva le modifiche</button></form>
+      ${
+        // Editions of one work (F8): never a book lent to us; only once it has its BookID.
+        b.bookId && !notOurs(b)
+          ? `<p class="gh">Edizioni</p><div class="group"><button type="button" class="row" id="edLink">Altra edizione di…</button>${editionsOf(b).length > 1 ? '<button type="button" class="row red" id="edUnlink">Scollega da questa opera</button>' : ''}</div>
+      <p class="foot">Un'altra edizione dello stesso libro, nella stessa lingua: in Libreria diventano un libro solo, ognuna con i suoi scaffali, le copie e i prestiti. Le traduzioni restano libri a sé.</p>`
+          : ''
+      }`,
   });
   const f = $('#edF');
   bindForm(f, b);
+  $('#edLink')?.addEventListener('click', () => openEditionPicker(b, () => openEdit(b, opts)));
+  $('#edUnlink')?.addEventListener('click', async (e) => {
+    const t = e.currentTarget;
+    if (!t.dataset.armed) {
+      t.dataset.armed = '1';
+      t.textContent = 'Tocca di nuovo: torna un libro a sé';
+      return;
+    }
+    try {
+      await act('unlinkEdition', { id: b.bookId, title: b.title }, `«${b.title}» scollegato`);
+      done();
+    } catch {
+      /* reported */
+    }
+  });
   if (opts.focus) setTimeout(() => f.elements[opts.focus]?.focus(), 350);
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -482,6 +553,52 @@ export function openEdit(b, opts = {}) {
         derive();
       }
       done();
+    } catch {
+      /* reported */
+    }
+  };
+}
+
+// "Altra edizione di…": pick the book this one is another edition of. Only
+// ours, in the same language, and not already in its work (F8).
+function openEditionPicker(b, back) {
+  const list = works(
+    S.books.filter(
+      (x) => x.bookId && workOf(x) !== workOf(b) && !notOurs(x) && !away(x) && x.lang === b.lang && !x.stub,
+    ),
+  ).sort((x, y) => x._t.localeCompare(y._t));
+  const draw = (q) => {
+    const t = fold(q).trim();
+    const rows = list
+      .filter((x) => !t || t.split(/\s+/).every((w) => x._hay.includes(w)))
+      .slice(0, 60)
+      .map(
+        (x) =>
+          `<button type="button" class="row brow" data-pick="${esc(x.id)}"><span class="cbox">${coverHTML(x)}</span><span class="rt"><b>${esc(x.title)}</b><span>${esc([x.author, x.publisher, x.year].filter(Boolean).join(' · '))}</span></span>${ICON.chev}</button>`,
+      );
+    $('#epList').innerHTML = rows.length
+      ? `<div class="group">${rows.join('')}</div>`
+      : '<p class="foot">Nessun libro nella stessa lingua.</p>';
+  };
+  openModal({
+    title: 'Altra edizione di…',
+    left: { label: 'Indietro', fn: back },
+    body: `<p class="lead">Di quale libro è un'altra edizione «${esc(b.title)}»? Solo libri nella stessa lingua.</p><label class="sf">${ICON.search}<input id="epQ" type="search" placeholder="Cerca il libro" autocomplete="off" value="${esc(b.title)}"></label><div id="epList" style="margin-top:16px"></div>`,
+  });
+  draw(b.title);
+  $('#epQ').oninput = (e) => draw(e.target.value);
+  $('#epList').onclick = async (e) => {
+    const r = e.target.closest('[data-pick]');
+    const x = r && S.byId.get(r.dataset.pick);
+    if (!x) return;
+    try {
+      await act(
+        'linkEditions',
+        { main: editionsOf(x)[0].bookId, other: b.bookId, title: x.title },
+        `«${b.title}»: un'altra edizione di «${x.title}»`,
+      );
+      await closeModal();
+      openDetail(S.byId.get(b.id) || b);
     } catch {
       /* reported */
     }

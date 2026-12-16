@@ -228,7 +228,8 @@ async function onScan(isbn) {
   const row = scanner.log({ title: `Cerco ${isbn}…`, sub: where.trim() });
   try {
     // Offline the catalogues can't be asked: the ISBN waits with the other changes.
-    const r = await api.write('scanIsbn', { isbn, library: S.addShelf }, S, { simulate: false });
+    // editions: the script says when it may be another edition of a book we have (F8), and waits for us.
+    const r = await api.write('scanIsbn', { isbn, library: S.addShelf, editions: true }, S, { simulate: false });
     if (r.queued) {
       queuedNow();
       row.replaceWith(
@@ -261,7 +262,10 @@ async function onScan(isbn) {
           sub: 'I cataloghi non rispondono: titolo e autore arrivano tra qualche minuto',
         }),
       );
-    else if (r.status === 'duplicate') {
+    else if (r.status === 'otherEdition' && r.work) {
+      row.remove();
+      showEdition(r);
+    } else if (r.status === 'duplicate') {
       row.remove();
       await refresh(true);
       showDup(isbn);
@@ -293,6 +297,56 @@ async function onScan(isbn) {
       }),
     );
   }
+}
+// "Un'altra edizione di «…»?" (F8): the scan found a book with the same title and
+// author as one of ours and another ISBN. Nothing is written until a person says.
+function showEdition(r) {
+  scanner.pause();
+  const c = $('#dupCard'),
+    w = S.byId.get(r.work.id) || api.fromApi(r.work),
+    f = r.found || {};
+  const where = S.addShelf ? ` in ${shelfShort(S.addShelf)}` : '';
+  c.innerHTML = `<div class="duph"><span class="cbox">${coverHTML(w)}</span><div><h3>Un'altra edizione di «${esc(w.title)}»?</h3><p>${esc([f.publisher, f.year && String(f.year).match(/\d{4}/)?.[0], 'ISBN ' + r.isbn].filter(Boolean).join(' · '))}</p><p>In libreria: ${esc([w.publisher, w.year, shelvesLabel(w)].filter(Boolean).join(' · ') || 'senza scaffale')}</p></div></div>
+    <div class="btns"><button type="button" class="bt gray" id="edNo">No, è un altro libro</button><button type="button" class="bt fill" id="edYes">Sì, aggiungila come edizione</button></div>`;
+  const close = () => {
+    c.hidden = true;
+    scanner.resume();
+  };
+  const add = async (editionOf) => {
+    $$('#dupCard .bt').forEach((x) => (x.disabled = true));
+    try {
+      const a = await act(
+        'addBook',
+        {
+          title: f.title,
+          author: f.author,
+          publisher: f.publisher,
+          year: f.year ? String(f.year).match(/\d{4}/)?.[0] || '' : '',
+          language: f.language || 'Italian',
+          coverUrl: safeCover(f.coverUrl) || '',
+          subjects: f.subjects || '',
+          isbn: r.isbn,
+          shelf: S.addShelf,
+          ...(editionOf ? { editionOf } : {}),
+        },
+        editionOf ? `«${f.title}»: un'altra edizione${where}` : `«${f.title}» aggiunto${where}`,
+      );
+      const b = a.book && (S.byId.get(a.book.id) || a.book);
+      if (b)
+        scanner.log({
+          k: 'ok',
+          cover: coverHTML(b),
+          title: b.title,
+          sub: editionOf ? `Un'altra edizione${where}` : `Aggiunto${where}`,
+        });
+    } catch {
+      /* reported */
+    }
+    close();
+  };
+  $('#edYes', c).onclick = () => add(w.bookId || r.work.id);
+  $('#edNo', c).onclick = () => add('');
+  c.hidden = false;
 }
 function showDup(isbn) {
   scanner.pause();

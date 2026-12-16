@@ -3,7 +3,7 @@
 
 import { MEMBERS } from './family.js';
 import { $, $$, esc, fold, plural, isPhone, ICON, face, fmtDay, openModal, closeModal, modalBody } from './ui.js';
-import { S, bookOfLoan, bookOfPast, lateBy, paperless } from './state.js';
+import { S, bookOfLoan, bookOfPast, lateBy, paperless, perWork } from './state.js';
 import { bindModalBooks } from './io.js';
 import { rowHTML, notice } from './chrome.js';
 import { setHTML } from './libreria.js';
@@ -134,10 +134,12 @@ export function openBorrower(name, back) {
 function openLoanPicker() {
   const draw = (q) => {
     const t = fold(q).trim();
-    const l = S.books
-      .filter((b) => !S.loanOf.has(b.id) && !paperless(b) && (!t || t.split(/\s+/).every((w) => b._hay.includes(w))))
-      .sort((a, b) => a._t.localeCompare(b._t))
-      .slice(0, 60);
+    // Each work once (F8): its first edition that can be lent.
+    const l = perWork(
+      S.books
+        .filter((b) => !S.loanOf.has(b.id) && !paperless(b) && (!t || t.split(/\s+/).every((w) => b._hay.includes(w))))
+        .sort((a, b) => a._t.localeCompare(b._t)),
+    ).slice(0, 60);
     $('#pickList').innerHTML = l.length
       ? `<div class="group">${l.map((b) => rowHTML(b)).join('')}</div>`
       : '<p class="empty">Nessun libro disponibile.</p>';

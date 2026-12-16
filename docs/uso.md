@@ -31,6 +31,8 @@ Tocca una copertina. La pagina dice dov'è il libro e chi ce l'ha, e da lì puoi
 
 Sotto ci sono gli altri libri della stessa serie e dello stesso autore. Tocca il nome dell'autore per vedere tutti i suoi libri.
 
+**Più edizioni dello stesso libro.** Se in casa abbiamo due edizioni dello stesso libro (stesso titolo e autore, editore o anno diversi, nella stessa lingua), si possono collegare: in Libreria diventano una copertina sola, con scritto "2 edizioni", e chi ne ha letta una l'ha letto. Nella pagina del libro, sotto lo stato, **Edizioni in casa** le elenca con i loro scaffali e le copie: tocca un'edizione per vederla, e quello che fai dopo (prenderla, prestarla, una copia in più) vale per quell'edizione. Per collegarle: in cima a Libreria l'app propone le coppie che le sembrano la stessa opera (**Stessa opera: collegale** o **Sono libri diversi**), oppure apri il libro → Modifica → **Altra edizione di…**. Per separarle: Modifica → **Scollega da questa opera**. Le traduzioni restano libri a sé.
+
 ## Aggiungere libri
 
 Tocca **+**, scegli lo scaffale, poi:
@@ -39,13 +41,13 @@ Tocca **+**, scegli lo scaffale, poi:
 - Oppure fotografa il retro, scrivi l'ISBN o dettalo.
 - Un libro senza ISBN: **Inserisci a mano**. La copertina la cerca l'app.
 
-Se il libro c'è già, l'app te lo dice e ti fa aggiungere una copia. Un codice che nessun catalogo conosce resta in cima a Libreria, tra i "libri da completare": toccalo e scrivi titolo e autore.
+Se il libro c'è già, l'app te lo dice e ti fa aggiungere una copia. Se è un'altra edizione di un libro che abbiamo (stesso titolo e autore, ISBN diverso), ti chiede **Un'altra edizione di «…»?**: **Sì, aggiungila come edizione** la collega, **No, è un altro libro** la aggiunge da sola. Un codice che nessun catalogo conosce resta in cima a Libreria, tra i "libri da completare": toccalo e scrivi titolo e autore.
 
 **Libri digitali**: come scaffale scegli Digitale · Kindle (o Apple Books…). **Libri che ci hanno prestato**: scegli Da altri e scrivi chi te l'ha dato; contano tra le tue letture ma non tra i libri di casa. Quando lo ridai: **L'abbiamo restituito**. Se lo compriamo: **L'abbiamo comprato**.
 
 ## Da comprare
 
-La lista dei libri che vorremmo. Incolla un link di Amazon (nell'app Amazon: Condividi → Copia), scrivi un ISBN o cerca per titolo e autore. Quando arriva: **L'abbiamo comprato**, e il libro va sullo scaffale. Con la scorciatoia "Da comprare" sull'iPhone puoi aggiungerlo direttamente da Amazon (Condividi → Da comprare).
+La lista dei libri che vorremmo. Incolla un link di Amazon (nell'app Amazon: Condividi → Copia), scrivi un ISBN o cerca per titolo e autore. Se il libro ce l'abbiamo già, anche in un'altra edizione, l'app lo dice: **Aggiungi comunque** se lo vuoi lo stesso. Quando arriva: **L'abbiamo comprato**, e il libro va sullo scaffale. Con la scorciatoia "Da comprare" sull'iPhone puoi aggiungerlo direttamente da Amazon (Condividi → Da comprare).
 
 ## Controllare uno scaffale
 

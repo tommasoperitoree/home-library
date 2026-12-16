@@ -22,6 +22,11 @@ import {
   placeTitle,
   formatsAll,
   shelvesAll,
+  perWork,
+  editionsOf,
+  shownOf,
+  workReaders,
+  editionPairs,
 } from './state.js';
 import { act, withId } from './sync.js';
 import { cellHTML, rowHTML, notice } from './chrome.js';
@@ -32,6 +37,26 @@ import { openConnect } from './check.js';
    Libreria
    ===================================================================== */
 
+// One tile per work (F8): the edition it's shown as, keyed by the main edition's id, with the main's
+// cover (else the first edition's that has one) and "2 edizioni" (" · 1 in prestito") under it.
+export function tileOf(b) {
+  const eds = editionsOf(b);
+  if (eds.length < 2) return b;
+  const here = eds.filter((e) => !away(e));
+  const n = here.length || eds.length,
+    lent = eds.filter((e) => S.loanOf.has(e.id)).length;
+  return {
+    ...shownOf(b),
+    id: eds[0].id,
+    cover: eds.find((e) => e.cover)?.cover || '',
+    readBy: workReaders(b),
+    held: eds.flatMap((e) => e.held || []),
+    _eds: eds,
+    _cap: `${n} edizioni${lent ? ` · ${lent} in prestito` : ''}`,
+  };
+}
+// How many works (each edition counted once with its work) are `f`.
+const count = (f) => perWork(S.books.filter(f)).length;
 export function libList() {
   let l = S.books;
   // Books lent to us, or no longer in the house, show only when asked for (Scaffale → Da altri,
@@ -48,6 +73,8 @@ export function libList() {
     const terms = fold(S.q).trim().split(/\s+/).filter(Boolean);
     if (terms.length) l = l.filter((b) => terms.every((t) => b._hay.includes(t)));
   }
+  // A work shows when any of its editions does (shelf, Dove, Lingua, Argomento, ISBN, publisher…).
+  l = perWork(l).map(tileOf);
   const by =
     {
       title: (a, b) => a._t.localeCompare(b._t) || a._a.localeCompare(b._a),
@@ -198,7 +225,7 @@ export function renderLib() {
           },
         },
         ...shelvesAll().map((s) => ({
-          label: `${shelfShort(s)} · ${S.books.filter((b) => onShelf(b, s)).length}`,
+          label: `${shelfShort(s)} · ${count((b) => onShelf(b, s))}`,
           on: S.shelfF === s,
           fn: () => {
             S.shelfF = s;
@@ -208,7 +235,7 @@ export function renderLib() {
         ...(S.books.some((b) => onShelf(b, '—'))
           ? [
               {
-                label: `Senza scaffale · ${S.books.filter((b) => onShelf(b, '—')).length}`,
+                label: `Senza scaffale · ${count((b) => onShelf(b, '—'))}`,
                 on: S.shelfF === '—',
                 fn: () => {
                   S.shelfF = '—';
@@ -218,7 +245,7 @@ export function renderLib() {
             ]
           : []),
         ...formatsAll().map((f) => ({
-          label: `${f} · ${S.books.filter((b) => onShelf(b, 'fmt:' + f)).length}`,
+          label: `${f} · ${count((b) => onShelf(b, 'fmt:' + f))}`,
           on: S.shelfF === 'fmt:' + f,
           fn: () => {
             S.shelfF = 'fmt:' + f;
@@ -228,7 +255,7 @@ export function renderLib() {
         ...(S.books.some(notOurs)
           ? [
               {
-                label: `Da altri · ${S.books.filter(notOurs).length}`,
+                label: `Da altri · ${count(notOurs)}`,
                 on: S.shelfF === OTHERS,
                 fn: () => {
                   S.shelfF = OTHERS;
@@ -240,7 +267,7 @@ export function renderLib() {
         ...(S.books.some((b) => onShelf(b, GONE))
           ? [
               {
-                label: `Non più in casa · ${S.books.filter((b) => onShelf(b, GONE)).length}`,
+                label: `Non più in casa · ${count((b) => onShelf(b, GONE))}`,
                 on: S.shelfF === GONE,
                 fn: () => {
                   S.shelfF = GONE;
@@ -263,7 +290,7 @@ export function renderLib() {
         ...[...new Set(S.books.map((b) => b.lang))]
           .sort((a, b) => (a === 'Italian' ? -1 : b === 'Italian' ? 1 : langLabel(a).localeCompare(langLabel(b))))
           .map((l) => ({
-            label: `${langLabel(l)} · ${S.books.filter((b) => b.lang === l).length}`,
+            label: `${langLabel(l)} · ${count((b) => b.lang === l)}`,
             on: S.langF === l,
             fn: () => {
               S.langF = l;
@@ -281,7 +308,7 @@ export function renderLib() {
             renderLib();
           },
         },
-        ...SUBJECTS.map((x) => [x, S.books.filter((b) => subjectsOf(b).includes(x)).length])
+        ...SUBJECTS.map((x) => [x, count((b) => subjectsOf(b).includes(x))])
           .filter(([, n]) => n)
           .map(([x, n]) => ({
             label: `${x} · ${n}`,
@@ -292,7 +319,7 @@ export function renderLib() {
             },
           })),
         {
-          label: `Da classificare · ${S.books.filter((b) => !subjectsOf(b).length).length}`,
+          label: `Da classificare · ${count((b) => !subjectsOf(b).length)}`,
           on: S.subjF === '—',
           fn: () => {
             S.subjF = '—';
@@ -315,8 +342,8 @@ export function renderLib() {
       ]);
   }
   const list = S.loaded ? libList() : [];
-  const n = ours().length;
-  const digi = S.books.filter(digitalOnly).length;
+  const n = perWork(ours()).length; // titles: a work once, whatever its editions
+  const digi = count(digitalOnly);
   setText(
     $('#libSub'),
     !S.loaded
@@ -345,8 +372,9 @@ export function renderLib() {
   setHTML($('#fToggle'), `${ICON.filter}<span>Filtri${nf ? ` · ${nf}` : ''}</span>${ICON.down}`);
   $('#fGroup').classList.toggle('open', !!S.fOpen);
   if ($('#clearF').hidden === !!filtered) $('#clearF').hidden = !filtered;
-  setHTML($('#libNotice'), notice() + reviewTip());
+  setHTML($('#libNotice'), notice() + reviewTip() + editionsTip());
   if ($('#revTip')) $('#revTip').onclick = openReviewList;
+  if ($('#edTip')) $('#edTip').onclick = openEditionPairs;
   const body = $('#libBody'),
     idx = $('#index');
   const noIndex = () => {
@@ -366,15 +394,21 @@ export function renderLib() {
     return noIndex();
   }
 
+  // A work's tile: "2 edizioni" instead of its status, which is each edition's own.
+  const cell = (b) => (b._eds ? cellHTML(b, b._cap, true, true) : cellHTML(b, undefined, false, true));
+  const row = (b) =>
+    b._eds
+      ? rowHTML(b, undefined, { framed: true, noBadges: true, tag: `<span class="badge">${esc(b._cap)}</span>` })
+      : rowHTML(b, undefined, { framed: true });
   const block = (books) =>
     S.view === 'list'
-      ? `<div class="group">${books.map((b) => rowHTML(b, undefined, { framed: true })).join('')}</div>`
-      : `<div class="grid">${books.map((b) => cellHTML(b, undefined, false, true)).join('')}</div>`;
+      ? `<div class="group">${books.map(row).join('')}</div>`
+      : `<div class="grid">${books.map(cell).join('')}</div>`;
   if (S.sort === 'shelf') {
     // A book on two shelves shows under both.
     const groups = [...shelvesAll(), ...formatsAll().map((f) => 'fmt:' + f), '—', OTHERS, GONE]
       .filter((s) => !S.shelfF || s === S.shelfF)
-      .map((s) => [s, list.filter((b) => onShelf(b, s))])
+      .map((s) => [s, list.filter((b) => (b._eds || [b]).some((e) => onShelf(e, s)))])
       .filter(([, bs]) => bs.length);
     body.innerHTML = groups
       .map(
@@ -384,8 +418,8 @@ export function renderLib() {
       .join('');
     return noIndex();
   }
-  if (S.view === 'list') patchBooks(body, 'group', list, (b) => rowHTML(b, undefined, { framed: true }));
-  else patchBooks(body, 'grid', list, (b) => cellHTML(b, undefined, false, true));
+  if (S.view === 'list') patchBooks(body, 'group', list, row);
+  else patchBooks(body, 'grid', list, cell);
   S.firsts = new Map();
   if (S.sort !== 'recent')
     for (const b of list) {
@@ -416,6 +450,48 @@ function reviewTip() {
     .filter(Boolean)
     .join(' o ');
   return `<div class="group"><button type="button" class="row brow tip sysf" id="revTip">${ICON.barcode}<span class="rt"><b>${plural(n + m, 'libro da completare', 'libri da completare')}</b><span>${why[0].toUpperCase() + why.slice(1)}: scrivi tu quello che manca</span></span>${ICON.chev}</button></div>`;
+}
+// Books that may be one work in two editions (F8): same title, author and language, two ISBNs.
+// A person says which: "Stessa opera: collegale" (the lower BookID is the main) or "Sono libri diversi".
+function editionsTip() {
+  const n = editionPairs().length;
+  if (!n) return '';
+  return `<div class="group"><button type="button" class="row brow tip sysf" id="edTip">${ICON.book}<span class="rt"><b>${plural(n, 'libro forse in più edizioni', 'libri forse in più edizioni')}</b><span>Stesso titolo e autore, ISBN diversi: dimmi se sono la stessa opera</span></span>${ICON.chev}</button></div>`;
+}
+const editionLine = (b) =>
+  [b.publisher, b.year, shelvesLabel(b) || ownFormats(b).join(', ') || 'Senza scaffale'].filter(Boolean).join(' · ');
+export function openEditionPairs() {
+  if (!api.canWrite()) return openConnect(true);
+  const pairs = editionPairs();
+  if (!pairs.length) return closeModal();
+  openModal({
+    title: 'Più edizioni?',
+    left: { label: 'Fine', strong: true, fn: closeModal },
+    body: `<p class="lead">Questi libri hanno lo stesso titolo e lo stesso autore, ma ISBN diversi. Se sono edizioni della stessa opera li collego: in Libreria sono un libro solo, e chi ne ha letto uno l'ha letto. Ognuno resta con i suoi scaffali, le copie e i prestiti.</p>
+      ${pairs
+        .map(
+          ([a, b], i) =>
+            `<div class="group edpair">${[a, b].map((x) => rowHTML(x, editionLine(x), { noBadges: true, noShelf: true })).join('')}</div>
+        <div class="btns long"><button type="button" class="bt gray" data-apart="${i}">Sono libri diversi</button><button type="button" class="bt fill" data-link="${i}">Stessa opera: collegale</button></div>`,
+        )
+        .join('')}`,
+  });
+  modalBody().onclick = async (e) => {
+    const go = e.target.closest('[data-link],[data-apart]');
+    if (!go) return;
+    e.stopPropagation();
+    const [a, b] = pairs[+(go.dataset.link ?? go.dataset.apart)];
+    go.disabled = true;
+    try {
+      if (go.dataset.link !== undefined)
+        await act('linkEditions', { main: a.bookId, other: b.bookId, title: a.title }, `«${a.title}»: 2 edizioni`);
+      else await act('keepApart', { a: a.bookId, b: b.bookId, title: a.title }, 'Restano due libri diversi');
+    } catch {
+      go.disabled = false;
+      return;
+    }
+    openEditionPairs();
+  };
 }
 function openReviewList() {
   if (!api.canWrite()) return openConnect(true);

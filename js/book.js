@@ -47,6 +47,13 @@ import {
   holders,
   heldByMe,
   freeShelves,
+  editionsOf,
+  workOf,
+  works,
+  shownOf,
+  editionWith,
+  workReadBy,
+  workReadOn,
 } from './state.js';
 import { refresh, act, withId } from './sync.js';
 import { cellHTML, setTab, renderAll } from './chrome.js';
@@ -60,7 +67,9 @@ import { openConnect } from './check.js';
 document.addEventListener('click', (e) => {
   const c = e.target.closest('.view [data-id]');
   if (!c) return;
-  const b = S.byId.get(c.dataset.id) || (c.dataset.loan && stubBook(S.loans.find((x) => x.id === c.dataset.loan)));
+  let b = S.byId.get(c.dataset.id) || (c.dataset.loan && stubBook(S.loans.find((x) => x.id === c.dataset.loan)));
+  // A work's tile in Libreria (keyed by its main edition): the edition it's shown as (F8).
+  if (b && c.closest('#libBody')) b = shownOf(b);
   if (b) openDetail(b, c);
 });
 
@@ -326,7 +335,11 @@ function shelfPickerHTML(b, kind) {
 function infoHTML(b) {
   const st = statusOf(b),
     l = st.l;
-  const mineRead = S.me && b.readBy.includes(S.me);
+  // Reading is per work (F8): read, reading or Da leggere in any of its editions.
+  const mineRead = workReadBy(b);
+  const myRead = (S.me && editionsOf(b).find((e) => readOn(e, S.me) === workReadOn(b, S.me))) || b;
+  const rEd = editionWith(b, 'reading'),
+    tEd = editionWith(b, 'toRead');
   const head = `${b.stub ? '<span class="badge">Non è nel catalogo</span>' : ''}<h2 id="dTitle">${esc(b.title)}</h2>
     ${
       b.author
@@ -386,7 +399,7 @@ function infoHTML(b) {
         .join('')}</div><div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`
     );
   if (D.mode === 'read') {
-    const started = startedOn(b, S.me);
+    const started = startedOn(rEd || b, S.me);
     return (
       head +
       `<p class="gh">Quando l'hai finito?</p><form id="readF"><div class="group form"><label class="row"><span>Finito il</span><input name="date" type="date" value="${todayISO()}"${started ? ` min="${started}"` : ''} max="${todayISO()}" required></label></div>${started ? `<p class="foot up">Iniziato il ${esc(fmtDay(started, true))}.</p>` : ''}
@@ -394,7 +407,7 @@ function infoHTML(b) {
     );
   }
   if (D.mode === 'start') {
-    const was = startedOn(b, S.me);
+    const was = startedOn(rEd || b, S.me);
     return (
       head +
       `<p class="gh">${was ? "Quando l'hai iniziato?" : 'Da quando lo stai leggendo?'}</p><form id="startF"><div class="group form"><label class="row"><span>Iniziato il</span><input name="date" type="date" value="${was || todayISO()}" max="${todayISO()}" required></label></div>${
@@ -451,22 +464,26 @@ function infoHTML(b) {
   } else if (l) acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
 
   // Other books by each of its authors (the first two), co-written ones too.
-  const shownOther = new Set([b.id]);
+  const shownOther = new Set(editionsOf(b).map((x) => x.id));
   const sameAuthor = b.stub
     ? []
     : authorsOf(b.author)
         .filter((n) => personKey(n) !== personKey(NO_AUTHOR))
         .slice(0, 2)
         .map((n) => {
-          const list = S.books
-            .filter((x) => !shownOther.has(x.id) && byPerson(personKey(n))(x) && (!b.series || x.series !== b.series))
-            .sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t));
-          list.forEach((x) => shownOther.add(x.id));
+          const list = works(
+            S.books.filter(
+              (x) => !shownOther.has(x.id) && byPerson(personKey(n))(x) && (!b.series || x.series !== b.series),
+            ),
+          ).sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t));
+          list.forEach((x) => editionsOf(x).forEach((e) => shownOther.add(e.id)));
           return { n, list };
         })
         .filter((x) => x.list.length);
   const sameSeries = b.series
-    ? S.books.filter((x) => x.id !== b.id && x.series === b.series).sort((x, y) => x._s.localeCompare(y._s))
+    ? works(S.books.filter((x) => workOf(x) !== workOf(b) && x.series === b.series)).sort((x, y) =>
+        x._s.localeCompare(y._s),
+      )
     : [];
   const readers = b.readBy.length
     ? `<span class="faces-inl">${b.readBy.map((n) => `${face(n, 22)}<span>${esc(n)}${readOn(b, n) ? ' · ' + esc(fmtDay(readOn(b, n))) : ''}</span>`).join('')}</span>`
@@ -526,16 +543,17 @@ function infoHTML(b) {
       <button type="button" class="row red" data-act="del">Rimuovi: aggiunto per sbaglio</button>
     </div>`;
   // Your reading of it: on your list, open on your nightstand, finished. Tap again to undo.
-  const mineNow = S.me && S.me in b.reading,
-    mineNext = S.me && S.me in b.toRead;
+  const mineNow = !!rEd,
+    mineNext = !!tEd;
+  const other = (x) => (x && x !== b ? ` (${editionName(x)})` : '');
   const rnote = !S.me
     ? 'Scegli chi sei per segnare le tue letture.'
     : mineNow
-      ? `Lo stai leggendo${startedOn(b, S.me) ? ' ' + sinceLabel(startedOn(b, S.me)) : ''}${mineRead ? ` · l'hai già letto${readOn(b, S.me) ? ' il ' + fmtDay(readOn(b, S.me), true) : ''}` : ''}.`
+      ? `Lo stai leggendo${other(rEd)}${startedOn(rEd, S.me) ? ' ' + sinceLabel(startedOn(rEd, S.me)) : ''}${mineRead ? ` · l'hai già letto${workReadOn(b, S.me) ? ' il ' + fmtDay(workReadOn(b, S.me), true) : ''}` : ''}.`
       : mineRead
-        ? `Letto da te${readOn(b, S.me) ? ' il ' + fmtDay(readOn(b, S.me), true) : ''}.`
+        ? `Letto da te${other(myRead)}${workReadOn(b, S.me) ? ' il ' + fmtDay(workReadOn(b, S.me), true) : ''}.`
         : mineNext
-          ? `Nella tua lista Da leggere${b.toRead[S.me] ? ' dal ' + fmtDay(b.toRead[S.me]) : ''}.`
+          ? `Nella tua lista Da leggere${other(tEd)}${tEd.toRead[S.me] ? ' dal ' + fmtDay(tEd.toRead[S.me]) : ''}.`
           : '';
   const rstate = b.stub
     ? ''
@@ -549,7 +567,31 @@ function infoHTML(b) {
     : S.offline
       ? '<p class="warn">Sei offline: le modifiche tornano disponibili quando il foglio risponde.</p>'
       : '<div class="group"><button type="button" class="row" data-act="connect">Collega questo dispositivo per modificare</button></div>';
-  return head + status + writeBox + info;
+  return head + status + editionsHTML(b) + writeBox + info;
+}
+
+// The editions of its work in the house (F8), when it has two or more: each
+// with its cover, publisher, year, ISBN, shelves and copies, who has it or its
+// loan; tapping one shows that edition, and every action acts on it alone.
+const editionName = (x) => [x.publisher, x.year].filter(Boolean).join(' ') || x.isbn || 'altra edizione';
+function editionsHTML(b) {
+  const eds = editionsOf(b);
+  if (eds.length < 2 || D.mode !== 'view') return '';
+  const where = (x) => {
+    const l = S.loanOf.get(x.id);
+    if (l) return `in prestito a ${l.borrowedBy}`;
+    if (gone(x)) return 'non più in casa';
+    const who = holders(x);
+    return [shelvesLabel(x) || ownFormats(x).join(', '), who.length ? `con ${who.join(', ')}` : '']
+      .filter(Boolean)
+      .join(' · ');
+  };
+  return `<p class="gh">Edizioni in casa · ${eds.length}</p><div class="group editions">${eds
+    .map(
+      (x) =>
+        `<button type="button" class="row brow ed${x.id === b.id ? ' this' : ''}" data-edition="${esc(x.id)}"${x.id === b.id ? ' aria-current="true"' : ''}><span class="cbox">${coverHTML(x, digitalOnly(x))}</span><span class="rt"><b>${esc([x.publisher, x.year].filter(Boolean).join(' · ') || x.title)}</b><span>${esc(where(x))}</span>${x.isbn ? `<span class="rs">ISBN ${esc(x.isbn)}</span>` : ''}</span>${x.id === b.id ? '<span class="badge held">Questa</span>' : ICON.chev}</button>`,
+    )
+    .join('')}</div>`;
 }
 
 function needMe(then) {
@@ -604,12 +646,13 @@ function bindInfo() {
       e.preventDefault();
       const btn = sf.querySelector('.fill');
       btn.disabled = true;
-      const again = S.me in b.reading;
+      // Already reading the work (maybe another edition of it): only the day changes, on that edition.
+      const again = editionWith(b, 'reading');
       try {
         if (again)
           await act(
             'setReading',
-            withId(b, { member: S.me, on: true, date: sf.date.value }),
+            withId(again, { member: S.me, on: true, date: sf.date.value }),
             'Data di inizio cambiata',
           );
         else await startReading(b, sf.date.value || todayISO(), sf.copy?.value);
@@ -626,9 +669,10 @@ function bindInfo() {
       const btn = rf.querySelector('.fill');
       btn.disabled = true;
       try {
+        // Finishing the work: the edition being read, if it's another one.
         await act(
           'setRead',
-          withId(b, { member: S.me, read: true, date: rf.date.value || todayISO() }),
+          withId(editionWith(b, 'reading') || b, { member: S.me, read: true, date: rf.date.value || todayISO() }),
           'Segnato come letto',
         );
         D.mode = 'view';
@@ -717,6 +761,12 @@ async function chooseShelf(shelf) {
 }
 
 dInfo.addEventListener('click', async (e) => {
+  const ed = e.target.closest('[data-edition]');
+  if (ed) {
+    const nb = S.byId.get(ed.dataset.edition);
+    if (nb && nb.id !== D.open?.id) openDetail(nb);
+    return;
+  }
   const strip = e.target.closest('.strip [data-id]');
   if (strip) {
     const nb = S.byId.get(strip.dataset.id);
@@ -808,25 +858,30 @@ dInfo.addEventListener('click', async (e) => {
     return setMode('shelf');
   }
   if (a === 'read') {
-    if (S.me && b.readBy.includes(S.me))
+    // Undone on any edition: the script takes away the reads of every edition of the work.
+    if (workReadBy(b))
       return act('setRead', withId(b, { member: S.me, read: false }), 'Tolto dai letti').catch(() => {});
     return needMe(() => setMode('read'));
   }
   if (a === 'toread')
     return needMe(async () => {
-      const on = !(S.me in b.toRead);
+      // On the list as any edition of the work: off it, on that edition.
+      const listed = editionWith(b, 'toRead'),
+        on = !listed;
       // On the list again means not reading it now.
-      if (on && S.me in b.reading) await act('setReading', withId(b, { member: S.me, on: false })).catch(() => {});
+      const now = editionWith(b, 'reading');
+      if (on && now) await act('setReading', withId(now, { member: S.me, on: false })).catch(() => {});
       return act(
         'setToRead',
-        withId(b, { member: S.me, on }),
+        withId(listed || b, { member: S.me, on }),
         on ? 'Aggiunto a Da leggere' : 'Tolto da Da leggere',
       ).catch(() => {});
     });
   if (a === 'reading')
     return needMe(() => {
-      if (S.me in b.reading)
-        return act('setReading', withId(b, { member: S.me, on: false }), 'Tolto da Sto leggendo').catch(() => {});
+      const now = editionWith(b, 'reading');
+      if (now)
+        return act('setReading', withId(now, { member: S.me, on: false }), 'Tolto da Sto leggendo').catch(() => {});
       return setMode('start');
     });
   if (a === 'startDate') return needMe(() => setMode('start'));

@@ -390,6 +390,10 @@ button.badge { cursor: pointer; }
 .btns { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 22px; }
 .btns .bt { flex: 1 1 150px; }
 .btns.left .bt { flex: none; }
+/* Two longer labels ("Stessa opera: collegale"): one under the other on a phone. */
+.btns.long .bt { flex-basis: 220px; }
+/* A work's editions on a book's page (F8): the shelves and who has it wrap instead of being cut. */
+.editions .rt > span { white-space: normal; }
 .bt { height: 52px; padding: 0 22px; border: 0; border-radius: 26px; font-size: 1rem; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; transition: transform .12s ease-out, opacity .12s; white-space: nowrap; }
 .bt:active { transform: scale(.97); opacity: .85; }
 .bt.fill { background: var(--tint); color: var(--on-tint); }

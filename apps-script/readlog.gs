@@ -222,20 +222,26 @@ function handleSetRead(ss, p) {
       const old = _bookAt_(ss, i + 1);
       return jsonResponse({ ok: true, row: i + 1, book: old, readBy: old.rb || [] });
     }
+    // Reading is per work (editions.gs): finished, it leaves their Da leggere on
+    // every edition; "Letto" undone takes away their finished reads of every edition.
+    const work = _workIdsOf_(t, i);
     if (p.read !== false) {
       const log = _readLog_(ss, true);
       const open = _openRow_(log, id, member);
       if (open > 0) _setLogDate_(log, open, 'finished', _dayParam_(p.date));
       else _appendToLog_(log, id, member, _dayParam_(p.date));
-      _deleteToRead_(ss, id, member); // finished: off their Da leggere
-    } else _deleteFinished_(ss, id, member);
+      work.forEach((x) => _deleteToRead_(ss, x, member)); // finished: off their Da leggere
+    } else work.forEach((x) => _deleteFinished_(ss, x, member));
     // A name left in the old ReadBy column would bring the book back as read.
     if (rbC >= 0 && p.read === false)
       t.sheet
         .getRange(i + 1, rbC + 1)
         .setValue(formatReadBy_(parseReadBy_(t.values[i][rbC]).filter((n) => n !== member)));
     const book = _bookAt_(ss, i + 1);
-    return jsonResponse({ ok: true, row: i + 1, book, readBy: book.rb || [] });
+    const books = _otherEditions_(ss, t, i);
+    return jsonResponse(
+      Object.assign({ ok: true, row: i + 1, book, readBy: book.rb || [] }, books.length ? { books } : {}),
+    );
   });
 }
 
@@ -249,6 +255,16 @@ function handleSetToRead(ss, p) {
     const i = _needBookIndex_(t, p);
     const id = _ensureBookId_(t, i);
     if (!id) return jsonResponse({ error: "Prepara il foglio per l'app prima (serve la colonna BookID)" });
+    // Already on their list as another edition of the same work: nothing to add.
+    const others = _workIdsOf_(t, i).filter((x) => x !== id);
+    const log = _personLog_(ss, 'ToRead', false);
+    const listed = (x) =>
+      !!log &&
+      log.values.some(
+        (row, r) =>
+          r > 0 && String(row[log.c.id] || '').trim() === x && String(row[log.c.reader] || '').trim() === member,
+      );
+    if (p.on !== false && others.some(listed)) return _bookResponse_(ss, i + 1);
     _deleteToRead_(ss, id, member);
     if (p.on !== false) _appendToLog_(_personLog_(ss, 'ToRead', true), id, member, new Date());
     return _bookResponse_(ss, i + 1);
@@ -305,8 +321,10 @@ function handleSetReading(ss, p) {
       const open = _openRow_(log, id, member);
       if (open > 0) _setLogDate_(log, open, 'started', _dayParam_(p.date));
       else _appendToLog_(log, id, member, _dayParam_(p.date), 'started');
-      _deleteToRead_(ss, id, member);
+      // Off their Da leggere, whichever edition of the work is on it (editions.gs).
+      _workIdsOf_(t, i).forEach((x) => _deleteToRead_(ss, x, member));
     }
-    return _bookResponse_(ss, i + 1);
+    const books = p.on === false ? [] : _otherEditions_(ss, t, i);
+    return _bookResponse_(ss, i + 1, books.length ? { books } : undefined);
   });
 }

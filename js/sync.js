@@ -72,6 +72,9 @@ export async function act(action, payload, okMsg) {
     const r = await api.write(action, payload, S, { background: true });
     if (r.queued) queuedNow();
     if (r.book) mergeBook(r.book, payload.__id);
+    // The other editions of a work the change touched too (F8).
+    for (const nb of r.books || []) if (nb.id !== r.book?.id) mergeBook(nb, nb.id);
+    if (r.apart) S.apart = r.apart;
     if (r.loan) {
       S.loans.push(r.loan);
       S.borrowers = [r.loan.borrowedBy, ...(S.borrowers || []).filter((n) => n !== r.loan.borrowedBy)];
@@ -131,6 +134,7 @@ const bookSig = (b) =>
     b.formats,
     b.borrowedFrom,
     b.gone,
+    b.editionOf,
     b.series,
     b.seriesNo,
     b.year,
@@ -211,6 +215,16 @@ api.onAnswer((item, r) => {
       redraw = true;
     }
   }
+  // The other editions of a work the change touched (F8), unless a change to one is on its way.
+  for (const nb of r.books || []) {
+    if (nb.id === r.book?.id || api.waitingFor(nb)) continue;
+    const now = S.byId.get(nb.id);
+    if (!now || bookSig(now) !== bookSig(nb)) {
+      mergeBook(nb, nb.id);
+      redraw = true;
+    }
+  }
+  if (r.apart) S.apart = r.apart;
   if (r.wish && !item.tmp && !api.waitingFor({ title: r.wish.title })) {
     mergeWish(r.wish);
     redraw = true;

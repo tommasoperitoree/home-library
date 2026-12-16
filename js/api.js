@@ -93,9 +93,10 @@ export function connectLink() {
 // `f` lists the digital copies we own ("Kindle, Apple Books"); with no shelf the book is digital only.
 // `f` "Da altri" with no shelf: a book someone lent us to read, not ours; `bf` says who.
 // `g`: why a book is no longer in the house (Regalato, Venduto, Perso; Restituito for one lent to us).
+// `eo`: the BookID of the main edition of the work this edition is linked to (F8, apps-script/editions.gs).
 // `l` lists the book's shelves, "A, B"; `copies` is never fewer than them.
 // `id` here is the app's own key: the BookID when the row has one.
-export { FORMATS, NOT_OURS, GONE_REASONS, GIVEN_BACK, splitShelves } from './rules.js';
+export { FORMATS, NOT_OURS, GONE_REASONS, GIVEN_BACK, splitShelves, workKey, sameWork } from './rules.js';
 export function fromApi(c, i = 0) {
   const shelves = splitShelves(c.l);
   return {
@@ -121,6 +122,7 @@ export function fromApi(c, i = 0) {
     formats: splitShelves(c.f),
     borrowedFrom: String(c.bf || ''),
     gone: String(c.g || ''),
+    editionOf: String(c.eo || ''), // the main edition of its work (F8), '' for the main and a book not linked
     readBy: Array.isArray(c.rb) ? c.rb : [],
     readOn: c.rd && typeof c.rd === 'object' ? c.rd : {}, // { reader: 'yyyy-mm-dd' finished }
     toRead: c.tr && typeof c.tr === 'object' ? c.tr : {}, // { reader: 'yyyy-mm-dd' added to their Da leggere }
@@ -192,6 +194,7 @@ export function normalize(raw) {
     review: (raw.review || []).map(reviewFromApi),
     wish: (raw.wish || []).map(wishFromApi),
     settings: raw.settings || null, // the sheet's Settings tab: shelves, family, subjects (family.js applySettings)
+    apart: Array.isArray(raw.apart) ? raw.apart : [], // [BookID, BookID] said not to be editions of one book (F8)
     updatedAt: raw.updatedAt || null,
   };
 }
@@ -310,6 +313,7 @@ export async function call(action, fields, rid = newRid()) {
 const converted = (j) => ({
   ...j,
   book: j.book ? fromApi(j.book) : null,
+  books: Array.isArray(j.books) ? j.books.map(fromApi) : null, // other books the change touched (editions of a work)
   loan: j.loan ? loanFromApi(j.loan) : null,
   wish: j.wish ? wishFromApi(j.wish) : null,
 });
@@ -351,6 +355,9 @@ export async function write(action, fields, state, { simulate = true, background
     }
   }
   const payload = Object.fromEntries(Object.entries(fields).filter(([k, v]) => !k.startsWith('__') && v !== undefined));
+  // A scan sent later can't ask anyone whether it's another edition of a book we have (F8):
+  // it becomes a book of its own, as the iOS Shortcut's do.
+  if (action === 'scanIsbn') delete payload.editions;
   let r = { ok: true };
   if (simulate) {
     r = localScript()
@@ -464,6 +471,7 @@ function rawOf(state) {
       added: x.added,
     })),
     wish: (state.wish || []).map(wishToApi),
+    apart: state.apart || [],
     ...(state.settings ? { settings: state.settings } : {}),
   };
 }
@@ -476,6 +484,8 @@ export function saveCache(state) {
   if (demo || !cfg.t) return; // nothing is kept on a device that isn't connected
   LS.set(CACHE_KEY, { ...rawOf(state), updatedAt: new Date().toISOString() });
 }
+// A book of the app back in the compact format (the same-work key reads that one).
+export const toCompact = (b) => toApi(b);
 function toApi(b) {
   const c = { t: b.title, a: b.author };
   if (b.row) c.r = b.row;
@@ -499,6 +509,7 @@ function toApi(b) {
   if (b.formats?.length) c.f = b.formats.join(', ');
   if (b.borrowedFrom) c.bf = b.borrowedFrom;
   if (b.gone) c.g = b.gone;
+  if (b.editionOf) c.eo = b.editionOf;
   if (b.readBy.length) c.rb = b.readBy;
   if (Object.keys(b.readOn || {}).length) c.rd = b.readOn;
   if (Object.keys(b.toRead || {}).length) c.tr = b.toRead;
@@ -547,6 +558,7 @@ const demoServer = (() => {
       loans,
       past,
       review: [{ isbn: '9791255022077', library: 'Libreria - ingresso', status: 'Manca Titolo', added: todayISO() }],
+      apart: [],
       wish: [
         {
           w: 'W0001',

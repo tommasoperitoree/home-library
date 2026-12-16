@@ -4,7 +4,7 @@
 import * as api from './api.js';
 import { coverHTML } from './covers.js';
 import { $, $$, esc, plural, RM, LS, ICON, face } from './ui.js';
-import { S, statusOf, shelvesLabel, digitalOnly, heldByMe, holders } from './state.js';
+import { S, statusOf, shelvesLabel, digitalOnly, heldByMe, holders, workReadBy } from './state.js';
 import { setHTML, renderLib } from './libreria.js';
 import { openChooser, renderIo } from './io.js';
 import { renderLoans } from './prestiti.js';
@@ -19,8 +19,15 @@ import { openSearch } from './search.js';
 
 // Libreria's frame around a cover: dark grey when you have it, light grey when
 // you've read it. It replaces the "Ce l'hai tu" caption there.
+// Read: any edition of its work (F8).
 const frameOf = (b) =>
-  !S.me || S.loanOf.get(b.id) ? '' : heldByMe(b) ? ' fr-held' : b.readBy.includes(S.me) ? ' fr-read' : '';
+  !S.me || S.loanOf.get(b.id)
+    ? ''
+    : heldByMe(b)
+      ? ' fr-held'
+      : b.readBy.includes(S.me) || workReadBy(b)
+        ? ' fr-read'
+        : '';
 // Only you have it: the frame (or Stai leggendo) says so. Not "Tu e Mamma avete una copia".
 const isMine = (b, st) => heldByMe(b) && holders(b).length === 1 && (st.k === 'held' || st.part);
 

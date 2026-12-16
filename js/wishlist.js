@@ -15,6 +15,7 @@ import {
   shelvesLabel,
   ownFormats,
   ours,
+  works,
 } from './state.js';
 import { act } from './sync.js';
 import { bindModalBooks } from './io.js';
@@ -48,6 +49,12 @@ const wishInLibrary = (w) => {
   return ours().filter((b) =>
     k ? scanner.normIsbn(b.isbn) === k : b._t === titleKey(w.title) && fold(b.author) === fold(w.author),
   );
+};
+// The books we own that are this wish in any edition (F8): the same ISBN, or the same work
+// (title before the first ". ", author and language), each work once.
+const ownedAlready = (w) => {
+  const k = api.workKey(api.toCompact({ shelves: [], held: [], readBy: [], ...w }));
+  return works([...wishInLibrary(w), ...(k ? ours().filter((b) => api.workKey(api.toCompact(b)) === k) : [])]);
 };
 export function wishCellHTML(w, cap) {
   return `<button type="button" class="cell" data-wish="${esc(w.id)}"><span class="cbox" aria-hidden="true">${coverHTML(w)}</span><span class="ct">${esc(w.title)}</span><span class="ca">${w.author ? `<span class="vh">di </span>${esc(w.author)}` : ' '}</span>${cap ? `<span class="cs">${esc(cap)}</span>` : ''}</button>`;
@@ -313,6 +320,7 @@ function openWishForm(base, how, opts = {}) {
     tick();
   };
   if (!base.title) setTimeout(() => f.elements.title.focus(), 60);
+  let anyway = false;
   f.onsubmit = async (e) => {
     e.preventDefault();
     const v = readForm(f);
@@ -320,6 +328,18 @@ function openWishForm(base, how, opts = {}) {
       const er = $('#wishFErr');
       er.textContent = 'Serve almeno il titolo.';
       er.hidden = false;
+      return;
+    }
+    // A book we own already, in this edition or another: said once, then added if asked.
+    const owned = editing || anyway ? [] : ownedAlready({ title: v.title, author: v.author, isbn: v.isbn });
+    if (owned.length) {
+      const er = $('#wishFErr');
+      er.innerHTML = `Ce l'abbiamo già: «${esc(owned[0].title)}» (${esc(shelvesLabel(owned[0]) || ownFormats(owned[0]).join(', ') || 'senza scaffale')}). <button type="button" class="linkbtn" id="wishAnyway">Aggiungi comunque</button>`;
+      er.hidden = false;
+      $('#wishAnyway').onclick = () => {
+        anyway = true;
+        f.requestSubmit();
+      };
       return;
     }
     $$('#mRight, #wishForm .bt').forEach((x) => (x.disabled = true));
