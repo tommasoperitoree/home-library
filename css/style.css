@@ -74,6 +74,10 @@
    the A–Z index and the drawn covers keep fixed sizes, their layout needs it. */
 html { font-size: 106.25%; }
 @supports (font: -apple-system-body) { html { font: -apple-system-body; } }
+/* Bigger text comes from the text-size setting (above), not from pinching:
+   a pinch zoomed the page but left it cut off, like an app it doesn't zoom.
+   Scrolling still works; a double tap doesn't zoom either. */
+html { touch-action: pan-x pan-y; }
 html.lock { overflow: hidden; }
 body {
   margin: 0; background: var(--bg); color: var(--label);
@@ -514,7 +518,9 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .empty.locked a.bt { text-decoration: none; color: var(--label); background: var(--fill); }
 
 /* ---------- Io: reading now, the year, Letti ---------- */
-.pills { display: flex; margin: -6px 0 20px; max-width: 620px; border-radius: 16px; background: var(--bg2); overflow: hidden; }
+/* Io's cards (these pills, what you're reading, your year) run as wide as the
+   headings and books under them, at every width. */
+.pills { display: flex; margin: -6px 0 20px; border-radius: 16px; background: var(--bg2); overflow: hidden; }
 .ipill { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 10px 4px 9px; border: 0; background: none; color: var(--label); cursor: pointer; transition: background .15s; }
 /* A hairline: a 1px bar scaled to half. A .5px border vanishes on a 3x screen when the pill starts at a fractional pixel (393px wide: 196.5). */
 .ipill + .ipill::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--sep); transform: scaleX(.5); transform-origin: left; }
@@ -524,14 +530,14 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .ipill span { max-width: 100%; font-size: 0.7059rem; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nows { display: grid; gap: 14px; margin: 0 0 26px; }
 /* several at once: one card per view, snapping card by card, dots below */
-.nows.many { grid-auto-flow: column; grid-auto-columns: 100%; gap: 12px; overflow-x: auto; margin: 0; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; max-width: 620px; }
+.nows.many { grid-auto-flow: column; grid-auto-columns: 100%; gap: 12px; overflow-x: auto; margin: 0; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
 .nows.many::-webkit-scrollbar { display: none; }
 .nows.many .now { scroll-snap-align: start; scroll-snap-stop: always; max-width: none; }
-.ndots { display: flex; justify-content: center; gap: 2px; margin: 6px 0 20px; max-width: 620px; }
+.ndots { display: flex; justify-content: center; gap: 2px; margin: 6px 0 20px; }
 .ndot { width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
 .ndot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--label3, rgba(128,128,128,.45)); transition: width .2s, background .2s; }
 .ndot.on::before { width: 18px; border-radius: 4px; background: var(--tint); }
-.now { position: relative; display: flex; gap: 14px; align-items: stretch; padding: 14px; border-radius: 24px; overflow: hidden; isolation: isolate; max-width: 620px;
+.now { position: relative; display: flex; gap: 14px; align-items: stretch; padding: 14px; border-radius: 24px; overflow: hidden; isolation: isolate;
   background: linear-gradient(135deg, var(--tint-soft), transparent 70%), var(--bg2); }
 #s-now > .now { margin: 0 0 26px; }
 .now.next { background: var(--bg2); }
@@ -546,7 +552,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .now-w { margin: 4px 0 0; font-size: 0.7647rem; color: var(--label2); }
 .now-a { display: flex; flex-wrap: nowrap; gap: 8px; margin-top: auto; padding-top: 10px; }
 .now-a .bt.sm { padding: 0 16px; flex: none; }
-.year { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 4px 22px; align-items: end; padding: 18px 20px 14px; margin: 0 0 30px; border-radius: 24px; background: var(--bg2); max-width: 620px; }
+.year { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 4px 22px; align-items: end; padding: 18px 20px 14px; margin: 0 0 30px; border-radius: 24px; background: var(--bg2); }
 .year-n { grid-row: 1 / 3; align-self: center; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--label); }
 .year-n b { display: block; font: 650 3.0588rem/1 var(--display); font-variant-numeric: tabular-nums; color: var(--tint); }
 .year-n span { display: block; margin-top: 4px; font-size: 0.8235rem; color: var(--label2); max-width: 9em; }
@@ -586,9 +592,8 @@ h3.yr small { font: 400 0.7647rem var(--sys); color: var(--label2); }
 .linkbtn { padding: 0; border: 0; background: none; color: var(--tint); font: inherit; cursor: pointer; }
 /* side by side from tablet width up: what you're reading, and your year */
 @media (min-width: 900px) {
-  .io-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 16px; align-items: stretch; margin: 0 0 30px; max-width: 1080px; }
+  .io-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 16px; align-items: stretch; margin: 0 0 30px; }
   .io-top > * { margin: 0; min-width: 0; }
-  .pills { max-width: 1080px; } /* as wide as the cards under it */
   .io-top #s-now { display: flex; flex-direction: column; overflow: hidden; }
   .io-top #s-now > .now, .io-top .nows { flex: 1; margin: 0; max-width: none; }
   .io-top .nows .now { max-width: none; height: 100%; box-sizing: border-box; }
