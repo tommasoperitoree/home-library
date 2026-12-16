@@ -130,7 +130,7 @@ export function renderLib() {
   if (!v.dataset.built) {
     v.dataset.built = '1';
     v.innerHTML = `<h1 class="large">Libreria</h1><p class="sub" id="libSub"></p>
-      <div class="libbar"><label class="sf">${ICON.search}<input id="q" type="search" enterkeyhint="search" placeholder="Titolo, autore, ISBN…" autocomplete="off" aria-label="Cerca nella libreria per titolo, autore, serie, ISBN o scaffale"><button type="button" class="sclear" id="qClear" aria-label="Cancella" hidden>${ICON.clear}</button></label>
+      <div class="libbar"><label class="sf">${ICON.search}<input id="q" type="search" enterkeyhint="search" placeholder="Filtra la libreria" autocomplete="off" aria-label="Filtra la libreria per titolo, autore, serie, ISBN o scaffale"><button type="button" class="sclear" id="qClear" aria-label="Cancella" hidden>${ICON.clear}</button></label>
         <div class="vseg" id="viewSeg" role="radiogroup" aria-label="Mostra"><button type="button" role="radio" data-v="grid" aria-label="Copertine">${ICON.grid}</button><button type="button" role="radio" data-v="list" aria-label="Elenco">${ICON.list}</button></div></div>
       <div class="filters" id="libFilters">
         <button type="button" class="pd sortpd" id="sortPd" data-menu></button><span class="fsep" aria-hidden="true"></span>

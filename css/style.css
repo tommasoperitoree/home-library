@@ -248,6 +248,11 @@ button.row.red { color: var(--red); }
 button.row.strong { font-weight: 600; }
 .row.plain { color: var(--label); }
 .row.go .rv { margin-left: auto; }
+.row.go .lbl { flex: 1; min-width: 0; } /* a label after a face takes the room */
+/* 🔍's sheet: the field, then the results below it */
+.sf.gsf { margin-bottom: 22px; }
+.gh.gh-act { display: flex; align-items: baseline; justify-content: space-between; }
+.gh.gh-act .tb { padding: 0; min-height: 0; font-size: 0.9375rem; text-transform: none; letter-spacing: 0; }
 .row.pad, .group.pad { padding: 16px; }
 .chev { width: 8px; height: 13px; stroke: var(--label3); stroke-width: 2.4; fill: none; flex: none; stroke-linecap: round; stroke-linejoin: round; }
 .brow { gap: 12px; padding: 9px 16px; cursor: pointer; color: var(--label) !important; }

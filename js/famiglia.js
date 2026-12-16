@@ -53,7 +53,8 @@ export function renderFamily() {
   $('[data-list="series"]', v).onclick = () => openSeriesList();
 }
 
-function openMember(m) {
+// A family member's page; `back`, if given, is where Indietro goes (the search).
+export function openMember(m, back) {
   const held = S.books.filter((b) => b.heldBy === m);
   const lent = S.loans.filter((l) => l.lentBy === m);
   const read = S.books
@@ -62,7 +63,7 @@ function openMember(m) {
   const sec = (t, rows) => (rows.length ? `<p class="gh">${t}</p><div class="group">${rows.join('')}</div>` : '');
   openModal({
     title: m,
-    left: { label: 'Chiudi', fn: closeModal },
+    left: back ? { label: 'Indietro', fn: back } : { label: 'Chiudi', fn: closeModal },
     body: `<div class="hello">${face(m, 84)}<b>${esc(m)}</b><p>${held.length} con sé · ${plural(lent.length, 'prestato', 'prestati')} · ${plural(read.length, 'letto', 'letti')}</p></div>
       ${sec(
         'Ha con sé',
@@ -89,7 +90,7 @@ function openMember(m) {
       )}
       ${m !== S.me ? `<div class="group"><button type="button" class="row" id="beMe">Sono ${esc(m)}</button></div>` : ''}`,
   });
-  bindModalBooks(() => openMember(m));
+  bindModalBooks(() => openMember(m, back));
   $('#beMe')?.addEventListener('click', () => {
     S.me = m;
     LS.set('hl.me', m);

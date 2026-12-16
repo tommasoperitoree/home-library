@@ -100,7 +100,8 @@ Nothing left from the December 2026 review.
 
 ### Libreria: browsing and search
 
-- Grid of covers or list (the two-icon switch beside the search). Search across title, author, series, ISBN, publisher, subjects, shelf, notes. [#9] [#41]
+- **🔍 finds anything**: one field, its results by kind. Libri first (title matches before author ones, 5 then "Vedi tutti i N in Libreria"), then Autori, Serie, Famiglia, Prestiti (who had our books), Da comprare and Argomenti (opens Libreria on it). A result goes back to the search with Indietro; an ISBN goes to its book, or offers to add it or put it in Da comprare; with nothing typed, the recent searches (Cancella forgets them). [#76]
+- Grid of covers or list (the two-icon switch beside the field). **Filtra la libreria** narrows the grid by title, author, series, ISBN, publisher, subjects, shelf, notes. [#9] [#41] [#76]
 - Sort by title (articles ignored), author (surname, then series order), date added, or shelf (with sections); the sort button shows the current order. [#9] [#41]
 - Filters: Dove (Ovunque / In casa / Fuori posto), Scaffale, Lingua, Argomento (with "Da classificare"), and Azzera when any is on. On a computer they sit in one row after the sort; on a phone they fold into one **Filtri** button (with a count when some are on) that opens them on a row below. [#9] [#10] [#41] [#42]
 - A–Z index for title and author sorts: tap or slide a finger along it. It stays still, between the top bar and the tab bar, in a right-hand gutter nothing else reaches (the search, the filters, open or not); on a short screen its letters shrink to fit. [#9] [#42]
@@ -346,3 +347,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#73]: https://github.com/tommasoperitoree/home-library/pull/73
 [#74]: https://github.com/tommasoperitoree/home-library/pull/74
 [#75]: https://github.com/tommasoperitoree/home-library/pull/75
+[#76]: https://github.com/tommasoperitoree/home-library/pull/76
