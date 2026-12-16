@@ -143,6 +143,31 @@ test('demo: Non è più nostro keeps the reads, takes it out of Libreria, and È
   await ctx.close();
 });
 
+test('demo: Famiglia → Autori and Serie: A–Z lists with a search, each opening its page and back', { timeout: 60000 }, async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx, 'famiglia');
+  await page.goto(base + '/?demo');
+  await page.locator('[data-list="authors"]').waitFor();
+  await page.waitForTimeout(800); // the library loads and Famiglia is drawn again
+  const n = Number(await page.locator('[data-list="authors"] b').innerText());
+  await page.locator('[data-list="authors"]').click();
+  await page.locator('#ixList [data-author]').first().waitFor();
+  assert.equal(await page.locator('#ixList [data-author]').count(), n, 'the count is the list');
+  await page.fill('#ixQ', 'calvino');
+  await page.locator('#ixList [data-author]', { hasText: 'Italo Calvino' }).click();
+  await page.locator('#mBody .hello', { hasText: 'Italo Calvino' }).waitFor();
+  await page.locator('#mLeft', { hasText: 'Indietro' }).click();
+  await page.locator('#ixQ').waitFor();
+  await page.locator('#mLeft').click(); // Chiudi
+  await page.locator('[data-list="series"]').click();
+  await page.locator('#ixList [data-series]', { hasText: 'I nostri antenati' }).click();
+  await page.locator('#mTitle', { hasText: 'I nostri antenati' }).waitFor();
+  await page.locator('#mLeft').click();
+  await page.locator('#ixList [data-series]').first().waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('demo: an author\'s page, the library\'s spelling of a name, a book without author to complete', { timeout: 90000 }, async () => {
   const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
   const theirs = books.filter((x) => x.a === 'Italo Calvino');

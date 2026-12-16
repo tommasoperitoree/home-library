@@ -136,7 +136,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 ### Reading: Io, Sto leggendo, Da leggere, Letti
 
-- Io ("I miei libri"): the counts (in lettura, da leggere, con te, prestati) in one strip of equal columns, each jumping to its section; Sto leggendo cards (cover, "da N giorni", where it is, Finito / Smetto) or, when none, the next of Da leggere with "Inizio a leggerlo"; the year card (books finished this year, a bar per month, all-time count); Da leggere strip; In giro strip (lent, late first, then in hand); recently added; series (tap for the volumes in order). [#23] [#26] [#34]
+- Io ("I miei libri"): the counts (in lettura, da leggere, con te, prestati) in one strip of equal columns, each jumping to its section; Sto leggendo cards (cover, "da N giorni", where it is, Finito / Smetto) or, when none, the next of Da leggere with "Inizio a leggerlo"; the year card (books finished this year, a bar per month, all-time count); Da leggere strip; In giro strip (lent, late first, then in hand); recently added. The series strip moved to Famiglia → Serie [#54]. [#23] [#26] [#34]
 - Letti: Ultimi 12 mesi / Sempre (grouped by year, each year's heading staying at the left while its books pass). [#23] [#26] [#28]
 - Sto leggendo = ReadLog rows with Started and no Finished (`setReading` with a start date, which can be moved back; `on: false` removes that row). Starting removes the book from that person's ToRead; `setRead` closes the open row with the finish date (else adds a Finished-only row); undoing Letto removes the finished rows and keeps a re-read in progress. JSON `rn`. [#23] [#25]
 - ReadLog sheet (BookID, Reader, Started, Finished): "Sto leggendo" asks the day you started, "Letto" the day you finished; Famiglia counts this year's reads. [#10] [#23]
@@ -152,6 +152,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 ### Famiglia
 
 - Each person's counts and a sheet with their books; totals (titles, copies, authors, series); books per shelf, tapping through to Libreria. [#4] [#9]
+- **Autori ›** and **Serie ›** open A–Z lists with a search field: every author of a book of ours by surname (AA.VV. aside) with how many books and how many you've read, every series with its first cover, volumes and author. Each row opens the author's or the series' page, and **Indietro** goes back to the list. The author count is the list's (one person, however spelled). [#54]
 - Shelves, family and subjects in one place: the sheet's **Settings** tab (see [The sheet and the script](#the-sheet-and-the-script)). A new person gets an initial for a face. [#35]
 - The family's names, drawn faces and shelves are private: faces in the Settings tab's Face column (SVG), sent only to connected devices with the library and shown as images; the code, demo, tests and screenshots use invented ones. The script copied the old public face files into the tab once (`seedFaces_`). [#50]
 
@@ -170,7 +171,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 ### Da comprare: the wishlist
 
-- A **Wishlist** sheet (WishID, Title, Author, ISBN, Cover URL, Link, RequestedBy, Added, Notes), one shared list where each book says who asked for it. Add from + → "Un libro che vorremmo": paste an Amazon link (amzn.eu short links too; pasting one in the ISBN field works as well), type an ISBN, or search by title and author (Google Books and Open Library). Amazon has no free API, so the script reads the link's ASIN (for a printed book, its ISBN-10) and the usual catalogues fill in the rest; a Kindle-only ASIN takes the title from the words Amazon shares, or opens the form with the link kept; product pages are never read (against Amazon's terms) [#53] (`amazon` lookup, `saveWish`, `removeWish`). [#32]
+- A **Wishlist** sheet (WishID, Title, Author, ISBN, Cover URL, Link, RequestedBy, Added, Notes), one shared list where each book says who asked for it. Add from + → "Un libro che vorremmo": paste an Amazon link (amzn.eu short links too; pasting one in the ISBN field works as well), type an ISBN, or search by title and author (Google Books and Open Library). Amazon has no free API, so the script reads the link's ASIN (for a printed book, its ISBN-10) and the usual catalogues fill in the rest; a Kindle-only ASIN takes the title from the words Amazon shares, then the author (when missing) and the cover from a search by that title (`_completeByTitle_`), or opens the form with the link kept; product pages are never read (against Amazon's terms) [#53] [#54] (`amazon` lookup, `saveWish`, `removeWish`). [#32]
 - Shown as a strip in Io (yours first), in Famiglia (Da comprare, grouped by person) and on each person's page (Vorrebbe). A wish opens on Amazon (or an Amazon search when there's no link), and "L'abbiamo comprato" opens the add form: once the book is in Books, by that form or by scanning its ISBN onto a shelf, it leaves the list. [#32]
 - Share → Da comprare: an iOS Shortcut in the share sheet sends the shared Amazon link and who wants it to the script (`action: 'wish'` with the Shortcut's secret), which adds the wish as the app would and answers with a notification. Recipe in the README. [#33] [#34]
 - For a Kindle edition, the title and author come from the words Amazon shares before the link (`titleFromShared_`, also for a link pasted in the app); with none, "Da Amazon (ASIN)" with the link kept, and sharing the same link again with a title fills that row in. [#37]
@@ -319,3 +320,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#51]: https://github.com/tommasoperitoree/home-library/pull/51
 [#52]: https://github.com/tommasoperitoree/home-library/pull/52
 [#53]: https://github.com/tommasoperitoree/home-library/pull/53
+[#54]: https://github.com/tommasoperitoree/home-library/pull/54
