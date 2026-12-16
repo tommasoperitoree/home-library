@@ -12,6 +12,7 @@
 // in-memory stand-in for the script, so nothing is ever written anywhere.
 
 import { LS, toISO, todayISO, sleep, fold } from './ui.js';
+import { VERSION } from './version.js';
 
 export const DEFAULT_URL =
   'https://script.google.com/macros/s/AKfycbwLQtleZ5vkGoxp9N_3UsejNOIAlzVv6Hw_9u5pY6t4vhKXIWVJ1BX-aZm1ygC-mcJz/exec';
@@ -164,6 +165,8 @@ async function fetchJSON(url, opt, ms) {
     const r = await fetch(url, { ...opt, signal: ctl.signal });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = await r.json();
+    // The script was deployed after this copy of the app: a newer app is waiting.
+    if (VERSION && j.v > VERSION && onNewer) { const f = onNewer; onNewer = null; f(j.v); }
     // busy: this very change is still being written by an earlier try; it
     // stays queued and the next try gets that try's answer.
     if (j.error === 'busy') throw offline('Il foglio sta ancora salvando questa modifica');
@@ -184,6 +187,10 @@ async function fetchJSON(url, opt, ms) {
 }
 
 const offline = (m) => Object.assign(new Error(m), { offline: true });
+
+let onNewer = null;
+/** `fn(version)` runs once, the first time the script answers with a version newer than this app. */
+export const onNewerVersion = (fn) => { onNewer = fn; };
 
 /** Last copy this device saw, for an instant start and for offline use. */
 export function cached() {

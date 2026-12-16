@@ -29,6 +29,8 @@ jobs:
       CLASP: npx -y @google/clasp@3.4.1
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # the whole history: the version is the number of commits
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -69,6 +71,14 @@ jobs:
             [ -e "$GITHUB_WORKSPACE/apps-script/$base.gs" ] || [ -e "$GITHUB_WORKSPACE/apps-script/$f" ] || extra="$extra $f"
           done
           if [ -n "$extra" ]; then echo "::error::The Apps Script project has files that aren't in apps-script/:$extra. Add them to the repository or delete them in the editor, then run this again."; exit 1; fi
+
+      # The same number pages.yml gives the app: the app asks to update when
+      # the script is newer than it (jsonResponse's `v`).
+      - name: Stamp the version
+        run: |
+          n=$(git rev-list --count HEAD)
+          sed -i "s/^const SCRIPT_VERSION = 0;/const SCRIPT_VERSION = $n;/" apps-script/api.gs
+          grep -q "^const SCRIPT_VERSION = $n;" apps-script/api.gs || { echo "::error::SCRIPT_VERSION not found in api.gs"; exit 1; }
 
       - name: Upload, version, deploy
         env:

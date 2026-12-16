@@ -13,7 +13,10 @@
 // hosts allow CORS, so the responses are ordinary ones, not opaque: they take
 // their real size in storage. IBS and Google Books don't (an opaque response
 // counts as megabytes in the storage quota), and stay with the browser's cache.
-const CACHE = 'libreria-v42';
+// The cache name and SHELL are stamped at each deploy (scripts/stamp.mjs):
+// 'libreria-<version>' and every file under js/ and css/. These are the
+// repository's own values, for a local server and the tests.
+const CACHE = 'libreria-dev';
 const COVERS = 'libreria-covers-v1';
 const COVER_HOSTS = ['covers.openlibrary.org', 'is1-ssl.mzstatic.com', 'is2-ssl.mzstatic.com', 'is3-ssl.mzstatic.com', 'is4-ssl.mzstatic.com', 'is5-ssl.mzstatic.com', 'images-na.ssl-images-amazon.com', 'm.media-amazon.com'];
 const MAX_COVERS = 1500;
@@ -22,7 +25,7 @@ const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 const NETWORK_WAIT = 2500;
 const SHELL = [
   './', 'index.html', 'manifest.json', 'css/style.css',
-  'js/app.js', 'js/api.js', 'js/covers.js', 'js/family.js', 'js/scanner.js', 'js/ui.js',
+  'js/app.js', 'js/api.js', 'js/covers.js', 'js/family.js', 'js/scanner.js', 'js/ui.js', 'js/version.js',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png',
 ];
 
