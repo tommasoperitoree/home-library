@@ -154,6 +154,7 @@ body.has-index .filters { margin-right: 0; padding-right: 0; }
 .seg .thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / var(--n)); border-radius: 16px; background: var(--cell); box-shadow: 0 3px 8px rgba(0, 0, 0, .12), 0 0 0 .5px rgba(0, 0, 0, .04); transform: translateX(calc(var(--i) * 100%)); transition: transform var(--spring-d, .4s) var(--spring, ease); }
 @media (prefers-color-scheme: dark) { .seg .thumb { background: #636366; } }
 .seg button { position: relative; border: 0; background: none; padding: 0 6px; font-size: 0.8235rem; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 16px; }
+.ixby { margin: -8px 0 18px; } /* Autori: A–Z or Più libri, under the search */
 .seg button[aria-checked=true] { font-weight: 600; }
 /* Libreria: search with the covers/list switch beside it, then one row of
    sort and filters that scrolls sideways on a phone instead of wrapping. */
@@ -514,7 +515,8 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 /* ---------- Io: reading now, the year, Letti ---------- */
 .pills { display: flex; margin: -6px 0 20px; max-width: 620px; border-radius: 16px; background: var(--bg2); overflow: hidden; }
 .ipill { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 10px 4px 9px; border: 0; background: none; color: var(--label); cursor: pointer; transition: background .15s; }
-.ipill + .ipill::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; border-left: .5px solid var(--sep); }
+/* A hairline: a 1px bar scaled to half. A .5px border vanishes on a 3x screen when the pill starts at a fractional pixel (393px wide: 196.5). */
+.ipill + .ipill::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--sep); transform: scaleX(.5); transform-origin: left; }
 .ipill:active { background: var(--fill); }
 @media (hover: hover) { .ipill:hover { background: var(--fill); } }
 .ipill b { font: 650 1.2941rem/1.15 var(--display); font-variant-numeric: tabular-nums; }
