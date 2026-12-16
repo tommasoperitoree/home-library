@@ -74,6 +74,10 @@
    the A–Z index and the drawn covers keep fixed sizes, their layout needs it. */
 html { font-size: 106.25%; }
 @supports (font: -apple-system-body) { html { font: -apple-system-body; } }
+/* Bigger text comes from the text-size setting (above), not from pinching:
+   a pinch zoomed the page but left it cut off, like an app it doesn't zoom.
+   Scrolling still works; a double tap doesn't zoom either. */
+html { touch-action: pan-x pan-y; }
 html.lock { overflow: hidden; }
 body {
   margin: 0; background: var(--bg); color: var(--label);

@@ -38,6 +38,11 @@ import { openAdd } from './add.js';
    Keyboard, lifecycle, start
    ===================================================================== */
 
+// No pinch zoom (style.css: html's touch-action). Safari's own gesture events
+// too, for iPhones where touch-action alone lets a pinch through.
+for (const t of ['gesturestart', 'gesturechange'])
+  document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!$('#menu').hidden) return closeMenu();

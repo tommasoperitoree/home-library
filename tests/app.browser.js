@@ -63,6 +63,23 @@ async function closeBook(page) {
   await page.locator('#detail').waitFor({ state: 'hidden' });
 }
 
+test('the page does not zoom with a pinch: bigger text comes from the text-size setting', async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).touchAction), 'pan-x pan-y');
+  // Safari's pinch events are cancelled (where touch-action alone isn't enough).
+  const cancelled = await page.evaluate(() => {
+    const e = new Event('gesturestart', { cancelable: true, bubbles: true });
+    document.body.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  assert.equal(cancelled, true);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('demo: open a book, lend it, return it, mark it read', { timeout: 90000 }, async () => {
   const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
   const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/loans.json'), 'utf8'));
