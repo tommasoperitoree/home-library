@@ -138,7 +138,7 @@ function _deleteFromLog_(log, id, reader, keep) {
     if (keep && keep(log.values[r])) continue;
     gone.push(r);
   }
-  for (let k = 0; k < gone.length; ) {
+  for (let k = 0; k < gone.length;) {
     let e = k;
     while (e + 1 < gone.length && gone[e + 1] === gone[e] - 1) e++;
     const top = gone[e],
