@@ -514,7 +514,8 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 /* ---------- Io: reading now, the year, Letti ---------- */
 .pills { display: flex; margin: -6px 0 20px; max-width: 620px; border-radius: 16px; background: var(--bg2); overflow: hidden; }
 .ipill { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 10px 4px 9px; border: 0; background: none; color: var(--label); cursor: pointer; transition: background .15s; }
-.ipill + .ipill::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; border-left: .5px solid var(--sep); }
+/* A hairline: a 1px bar scaled to half. A .5px border vanishes on a 3x screen when the pill starts at a fractional pixel (393px wide: 196.5). */
+.ipill + .ipill::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--sep); transform: scaleX(.5); transform-origin: left; }
 .ipill:active { background: var(--fill); }
 @media (hover: hover) { .ipill:hover { background: var(--fill); } }
 .ipill b { font: 650 1.2941rem/1.15 var(--display); font-variant-numeric: tabular-nums; }
