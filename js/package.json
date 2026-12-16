@@ -1,0 +1,1 @@
+{ "type": "module", "//": "For Node (tests/parity.test.js imports rules.js): these files are ES modules. Not published." }

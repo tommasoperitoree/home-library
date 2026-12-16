@@ -38,6 +38,9 @@ for (const p of SITE) {
   cpSync(from, join(out, p), { recursive: true });
 }
 
+// Only for Node (the tests): not part of the site.
+rmSync(join(out, 'js/package.json'), { force: true });
+
 const files = (dir) => readdirSync(join(out, dir), { withFileTypes: true })
   .flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]))
   .map((f) => relative(out, join(out, f)).split('\\').join('/'))
