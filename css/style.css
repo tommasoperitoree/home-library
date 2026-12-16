@@ -648,3 +648,12 @@ body.is-locked .dock, body.is-locked .bar-r, body.is-locked #barMe, body.is-lock
 /* Read aloud, not shown. Pinned to the corner of its box (a .cell): left where
    it fell, the last cover's label in a strip stretched the page sideways. */
 .vh { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Safari on iPhone zooms in on a field whose text is under 16px, and with
+   pinching off (touch-action above) there'd be no way back: with a smaller
+   text size in Settings, 1rem is under 16px. Last, so it wins over each field's own size. */
+input:not([type='radio']):not([type='checkbox']),
+select,
+textarea {
+  font-size: max(16px, 1rem);
+}

@@ -100,6 +100,7 @@ Nothing left from the December 2026 review.
 
 ### Libreria: browsing and search
 
+- No text field is under 16px, whatever the text size in Settings: Safari on iPhone zooms in on one that is, and with pinching off there was no way back out. `maximum-scale=1` too. [#80]
 - **🔍 finds anything**: one field, its results by kind. Libri first (title matches before author ones, 5 then "Vedi tutti i N in Libreria"), then Autori, Serie, Famiglia, Prestiti (who had our books), Da comprare and Argomenti (opens Libreria on it). A result goes back to the search with Indietro; an ISBN goes to its book, or offers to add it or put it in Da comprare; with nothing typed, the recent searches (Cancella forgets them). [#76]
 - Grid of covers or list (the two-icon switch beside the field). **Filtra la libreria** narrows the grid by title, author, series, ISBN, publisher, subjects, shelf, notes. [#9] [#41] [#76]
 - Sort by title (articles ignored), author (surname, then series order), date added, or shelf (with sections); the sort button shows the current order. [#9] [#41]
@@ -354,3 +355,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#77]: https://github.com/tommasoperitoree/home-library/pull/77
 [#78]: https://github.com/tommasoperitoree/home-library/pull/78
 [#79]: https://github.com/tommasoperitoree/home-library/pull/79
+[#80]: https://github.com/tommasoperitoree/home-library/pull/80

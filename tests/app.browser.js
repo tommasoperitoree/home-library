@@ -1542,3 +1542,25 @@ test('copies per shelf: + and − ask which shelf; the shelves say their copies'
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('no field under 16px, even with a smaller text size: Safari would zoom in on it', { timeout: 60000 }, async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx, 'libreria');
+  await page.goto(base + '/?demo');
+  await page.locator('#q').waitFor();
+  // A smaller text size in Settings (the page follows it): 14px instead of 17.
+  await page.addStyleTag({ content: 'html { font: 14px sans-serif !important; }' });
+  const small = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('input:not([type=radio]):not([type=checkbox]), select, textarea')]
+        .filter((e) => e.offsetParent && parseFloat(getComputedStyle(e).fontSize) < 16)
+        .map((e) => e.id || e.name || e.outerHTML.slice(0, 60)),
+    );
+  assert.deepEqual(await small(), []);
+  await page.locator('#searchTab').click();
+  await page.locator('#gq').waitFor();
+  assert.deepEqual(await small(), [], 'the 🔍 field too');
+  assert.match(await page.getAttribute('meta[name=viewport]', 'content'), /maximum-scale=1/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
