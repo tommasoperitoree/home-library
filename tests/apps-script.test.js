@@ -362,7 +362,12 @@ t('copies: one row per book, Library lists its shelves, Copies never fewer than 
   r = post({ action: 'removeShelf', token: T, id, library: 'Mensola - corridoio' });
   assert.equal(r.book.l, 'Libreria - ingresso');
   assert.equal(r.book.copies, 2);
+  // Its only shelf, with 2 copies: one comes off; the last can't.
+  r = post({ action: 'removeShelf', token: T, id, library: 'Libreria - ingresso' });
+  assert.equal(r.book.l, 'Libreria - ingresso');
+  assert.ok(!r.book.copies);
   assert.match(post({ action: 'removeShelf', token: T, id, library: 'Libreria - ingresso' }).error, /unico/);
+  post({ action: 'updateBook', token: T, id, patch: { copies: 2 } });
   // Copies is raised to the shelves, whatever is asked.
   r = post({ action: 'updateBook', token: T, id, patch: { library: 'A, B, A, C', copies: 1 } });
   assert.equal(r.book.l, 'A, B, C');
@@ -2199,10 +2204,10 @@ t('several copies: one each in Held By, the shelf each came from in Held From', 
     return c < 0 ? undefined : String(d.find((r) => r[0] === id)[c]);
   };
   RC.post({ action: 'updateBook', token: T, id, patch: { library: 'Cubotti - soggiorno, Libreria - ingresso' } });
-  // No shelf known yet: no Held From column.
+  // Rifai i menu a tendina (in prepare) made Held From; no shelf known yet, it stays empty.
   let r = RC.post({ action: 'setHeldBy', token: T, id, member: 'Marco', on: true });
   assert.equal(r.book.h, 'Marco');
-  assert.equal(cell('Held From'), undefined, 'not added until a shelf is known');
+  assert.equal(cell('Held From'), '');
   r = RC.post({ action: 'setHeldBy', token: T, id, member: 'Mamma', on: true, from: 'Libreria - ingresso' });
   assert.equal(cell('Held By'), 'Marco, Mamma');
   assert.equal(cell('Held From'), ', Libreria - ingresso', "in the same order; Marco's unknown");
@@ -2225,4 +2230,65 @@ t('several copies: one each in Held By, the shelf each came from in Held From', 
   // A formula typed as a name stays text.
   r = RC.post({ action: 'setHeldBy', token: T, id, member: '=A1', on: true, from: '=B2' });
   assert.equal(r.book.hf, '=B2', 'kept as text, not run');
+});
+
+t('Rifai i menu a tendina: Held From and Copies Per Shelf made; no menu on the free text the app fills', () => {
+  const RD = makeRuntime();
+  RD.prepare();
+  const h = () => RD.sheets.Books._data()[0];
+  assert.ok(h().includes('Held From'));
+  assert.ok(h().includes('Copies Per Shelf'));
+  const v = RD.sheets.Books._validations;
+  assert.ok(v[h().indexOf('Held From') + 1]?.list.includes('Libreria - ingresso'), 'Held From: the shelves');
+  // A column inserted beside Format got its menu (as Sheets does): it goes.
+  RD.post({ action: 'updateBook', token: T, id: 'B0001', patch: { borrowedFrom: 'Zia Carla' } });
+  const bf = h().indexOf('BorrowedFrom') + 1;
+  v[bf] = { list: ['Kindle', 'Apple Books'] };
+  RD.ctx.setupDropdowns_(RD.ctx.SpreadsheetApp.openById());
+  assert.equal(v[bf], undefined);
+  assert.equal(v[h().indexOf('Copies Per Shelf') + 1], undefined);
+});
+
+t('copies per shelf: Copies Per Shelf when Copies alone does not say it; moves, adds, removes, edits', () => {
+  const RP = makeRuntime();
+  RP.prepare();
+  const id = 'B0001',
+    A = 'Cubotti - soggiorno',
+    B = 'Libreria - ingresso',
+    M = 'Mensola - corridoio';
+  const post = (a, p) => RP.post({ action: a, token: T, id, ...p }).book;
+  const see = (b) => [b.l, b.copies || 1, b.pc || ''];
+  post('updateBook', { patch: { library: `${A}, ${B}`, copies: 2 } });
+  // One more on the second shelf: 1 and 2.
+  assert.deepEqual(see(post('addCopyToShelf', { library: B })), [`${A}, ${B}`, 3, '1, 2']);
+  const sh = RP.sheets.Books,
+    row = sh._data().findIndex((r) => r[0] === id) + 1,
+    col = (h) => sh._data()[0].indexOf(h) + 1;
+  assert.equal(String(sh.getRange(row, col('Copies Per Shelf')).getValue()), '1, 2');
+  // One moved back: 2 and 1, which Copies says alone.
+  assert.deepEqual(see(post('setLibrary', { from: B, library: A })), [`${A}, ${B}`, 3, '']);
+  // One fewer on A: 1 and 1; the last on A: the shelf goes.
+  assert.deepEqual(see(post('removeShelf', { library: A })), [`${A}, ${B}`, 2, '']);
+  assert.deepEqual(see(post('removeShelf', { library: A })), [B, 1, '']);
+  // + with no shelf: on the only one. The shelves edited (a new one with a new copy): each keeps its copies.
+  post('addCopies', { delta: 1 });
+  assert.deepEqual(see(post('updateBook', { patch: { library: `${M}, ${B}`, copies: 3 } })), [`${M}, ${B}`, 3, '1, 2']);
+  // Copies edited down: off the first ones with two or more; up: on the first.
+  assert.deepEqual(see(post('updateBook', { patch: { copies: 2 } })), [`${M}, ${B}`, 2, '']);
+  assert.deepEqual(see(post('updateBook', { patch: { copies: 4 } })), [`${M}, ${B}`, 4, '']);
+  // A copy put back on another shelf than the one it left moves there.
+  post('setHeldBy', { member: 'Marco', on: true, from: M });
+  assert.deepEqual(see(post('setHeldBy', { member: 'Marco', on: false, library: B })), [`${M}, ${B}`, 4, '2, 2']);
+  // Typed by hand: Copies Per Shelf sets Copies; Copies typed sets them to add up.
+  const edit = (c) =>
+    RP.ctx.onEdit({
+      range: { getSheet: () => sh, getRow: () => row, getColumn: () => c, getNumRows: () => 1, getNumColumns: () => 1 },
+    });
+  sh.getRange(row, col('Copies Per Shelf')).setValue('1, 3');
+  edit(col('Copies Per Shelf'));
+  assert.equal(sh.getRange(row, col('Copies')).getValue(), 4);
+  sh.getRange(row, col('Copies')).setValue(6);
+  edit(col('Copies'));
+  assert.equal(String(sh.getRange(row, col('Copies Per Shelf')).getValue()), '3, 3');
+  assert.deepEqual(see(RP.get({ action: 'books' }).books.find((b) => b.id === id)), [`${M}, ${B}`, 6, '3, 3']);
 });

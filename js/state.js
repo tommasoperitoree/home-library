@@ -263,6 +263,7 @@ export const stubBook = (l) =>
     subjects: '',
     notes: '',
     copies: 1,
+    perShelf: l.shelf ? [1] : [],
     formats: [],
     readBy: [],
     readOn: {},
@@ -291,12 +292,12 @@ export const myCopy = (b) => (S.me ? (b.held || []).find((x) => x.by === S.me) :
 export const heldByMe = (b) => !!myCopy(b);
 // "Mamma", "Mamma e Luca", "Mamma, Luca e Elena".
 export const andList = (l) => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1]);
-/** The shelves with a paper copy still on them: [{ shelf, n }]. Each shelf
- *  has one, the extra copies are on the first; the copies taken from it, or
- *  lent from it, aren't. One taken from a shelf not known is the first's. */
+/** The shelves with a paper copy still on them: [{ shelf, n }]: the copies
+ *  on each (Copies Per Shelf), less those taken from it, or lent from it.
+ *  One taken from a shelf not known counts on the first with any left. */
 export function freeShelves(b) {
   if (paperless(b)) return [];
-  const here = b.shelves.map((shelf, i) => ({ shelf, n: 1 + (i ? 0 : Math.max(0, b.copies - b.shelves.length)) }));
+  const here = b.shelves.map((shelf, i) => ({ shelf, n: b.perShelf?.[i] || 1 }));
   if (!b.shelves.length) here.push({ shelf: '', n: b.copies });
   const l = S.loanOf.get(b.id);
   const out = [...(b.held || []).map((x) => x.from), ...(l ? [l.shelf || ''] : [])];
@@ -349,7 +350,9 @@ export function statusOf(b) {
   return { k: 'shelf', text: b.shelves.length ? `In libreria · ${shelvesLabel(b)}` : 'In libreria', short: '' };
 }
 // A book is on every shelf its Library lists; Copies counts them all (never fewer than the shelves).
-export const shelvesLabel = (b) => b.shelves.map(shelfShort).join(', ');
+// The shelves, with their copies when more than one: "Ingresso (2), Studio".
+export const shelvesLabel = (b) =>
+  b.shelves.map((s, i) => shelfShort(s) + ((b.perShelf?.[i] || 1) > 1 ? ` (${b.perShelf[i]})` : '')).join(', ');
 // Formats we own; "Da altri" isn't one: it marks a book someone lent us to read.
 export const NOT_OURS = api.NOT_OURS,
   OTHERS = 'fmt:' + NOT_OURS;
@@ -399,7 +402,8 @@ export const formatsAll = () =>
   api.FORMATS.filter((f) => S.books.some((b) => b.formats?.includes(f))).concat(
     [...new Set(S.books.flatMap(ownFormats))].filter((f) => !api.FORMATS.includes(f)).sort(),
   );
-export const minCopies = (b) => Math.max(1, b.shelves.length);
+// The copies the − button can't go below: one (it asks which shelf loses one when there are more).
+export const minCopies = () => 1;
 // Where a copy goes back: the shelf a loan came from, or the book's only shelf. '' = ask.
 export const homeOf = (b, l) =>
   l?.shelf && (b.shelves.includes(l.shelf) || !b.shelves.length) ? l.shelf : b.shelves.length === 1 ? b.shelf : '';

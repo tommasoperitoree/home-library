@@ -16,6 +16,51 @@ export const splitShelves = (v) => [
   ),
 ];
 export const copiesFor = (raw, shelves) => Math.max(1, shelves.length, Math.floor(Number(raw)) || 1);
+// The copies on each shelf, in Library's order. Copies Per Shelf says it
+// ("1, 2"); without it, one each and the extra copies on the first. They
+// always add up to Copies (never fewer than one a shelf): more go on the
+// first shelf, fewer come off the first ones with two or more. Like
+// fitCounts_ / shelfCounts_ / perShelfText_ in apps-script/shelves.gs.
+export function fitCounts(counts, total) {
+  const c = counts.slice();
+  let d = total - c.reduce((a, n) => a + n, 0);
+  if (c.length && d > 0) c[0] += d;
+  for (let i = 0; d < 0 && i < c.length; i++)
+    while (d < 0 && c[i] > 1) {
+      c[i]--;
+      d++;
+    }
+  return c;
+}
+export function alignedCounts(shelves, per) {
+  const p = String(per ?? '')
+    .split(',')
+    .map((x) => Math.floor(Number(x.trim())));
+  return shelves.map((_, i) => (p[i] >= 1 ? p[i] : 1));
+}
+export const shelfCounts = (shelves, copies, per) => fitCounts(alignedCounts(shelves, per), copiesFor(copies, shelves));
+// Copies Per Shelf: nothing when Copies already says it (one on each shelf but the first).
+export const perShelfText = (counts) => (counts.slice(1).every((n) => n === 1) ? '' : counts.join(', '));
+// One copy from shelf k to `to` (in place): a shelf left with none goes, `to`
+// taking its place if it's new. Like _moveOne_ in apps-script/shelves.gs.
+export function moveOne(list, counts, k, to) {
+  const j = list.indexOf(to);
+  if (j === k) return;
+  counts[k]--;
+  if (j >= 0) counts[j]++;
+  if (counts[k] > 0) {
+    if (j < 0) {
+      list.push(to);
+      counts.push(1);
+    }
+  } else if (j >= 0) {
+    list.splice(k, 1);
+    counts.splice(k, 1);
+  } else {
+    list[k] = to;
+    counts[k] = 1;
+  }
+}
 // Who has a copy off its shelf: Held By "Mamma, Marco" (one copy each), and
 // Held From the shelf each took it from, in the same order ("" if not known).
 // Like _heldOf_ / _heldCells_ in apps-script/books.gs.
@@ -88,13 +133,24 @@ export function localScript(look = {}) {
     else delete b.f;
     delete b.bf;
   };
-  const setShelves = (b, list) => {
+  const countsOf = (b) => shelfCounts(shelvesOf(b), b.copies, b.pc);
+  // Library, Copies (their sum) and Copies Per Shelf from the shelves and their copies.
+  const writeCounts = (b, list, counts) => {
     if (list.length) b.l = list.join(', ');
     else delete b.l;
-    const n = copiesFor(b.copies, list);
+    const n = list.length ? counts.reduce((a, x) => a + x, 0) : copiesFor(b.copies, []);
     if (n > 1) b.copies = n;
     else delete b.copies;
+    const pc = list.length ? perShelfText(counts) : '';
+    if (pc) b.pc = pc;
+    else delete b.pc;
     ownedNow(b);
+  };
+  // New shelves (an edit, a new book): each keeps its copies, a new one has one;
+  // Copies stays, raised to the shelves. `old`/`was`: before the edit.
+  const setShelves = (b, list, old = shelvesOf(b), was = countsOf(b)) => {
+    const counts = list.map((s) => (old.includes(s) ? was[old.indexOf(s)] : 1));
+    writeCounts(b, list, fitCounts(counts, copiesFor(b.copies, list)));
   };
   const setHeld = (b, list) => {
     const c = heldCells(list);
@@ -102,22 +158,38 @@ export function localScript(look = {}) {
       if (c[k]) b[k] = c[k];
       else delete b[k];
   };
+  // A copy comes back to `to` (put back, a returned loan) from `from`, the
+  // shelf it left. Back where it was, or from a shelf not known to one it's
+  // already on: nothing changes. Otherwise it moves from there (or the first).
   const placeCopy = (b, to, from) => {
-    const list = shelvesOf(b);
-    if (!to || list.includes(to)) return;
+    const list = shelvesOf(b),
+      counts = countsOf(b);
+    if (!to) return;
+    if (!list.length) return writeCounts(b, [to], [copiesFor(b.copies, [])]);
     const k = list.indexOf(from || '');
-    if (!list.length || copiesFor(b.copies, list) > list.length) list.push(to);
-    else list[k >= 0 ? k : 0] = to;
-    setShelves(b, list);
+    if (k < 0 ? list.includes(to) : list[k] === to) return;
+    moveOne(list, counts, k < 0 ? 0 : k, to);
+    writeCounts(b, list, counts);
   };
+  // `d` more copies (fewer when negative): on `shelf` (added if new), or with
+  // no shelf the count only (more on the first shelf, fewer off the first ones).
   const addCopies = (b, shelf, d) => {
     const list = shelvesOf(b),
       isNew = !!shelf && !list.includes(shelf);
     const had = !list.length && (b.f || b.g) ? 0 : copiesFor(b.copies, list); // digital, lent to us or gone: no paper copy yet
-    if (isNew) list.push(shelf);
-    b.copies = Math.max(1, list.length, had + d);
-    setShelves(b, list);
-    return { status: isNew ? 'shelfAdded' : 'incremented', copies: copiesFor(b.copies, list) };
+    let counts = countsOf(b);
+    if (!list.length) {
+      if (shelf) {
+        list.push(shelf);
+        counts = [Math.max(1, had + d)];
+      } else b.copies = Math.max(1, had + d);
+    } else if (isNew) {
+      list.push(shelf);
+      counts.push(Math.max(1, d));
+    } else if (shelf) counts[list.indexOf(shelf)] = Math.max(1, counts[list.indexOf(shelf)] + d);
+    else counts = fitCounts(counts, Math.max(1, list.length, had + d));
+    writeCounts(b, list, counts);
+    return { status: isNew ? 'shelfAdded' : 'incremented', copies: copiesFor(b.copies, shelvesOf(b)) };
   };
   const isbnKey = (s) => {
     const d = key(s).toUpperCase();
@@ -223,26 +295,42 @@ export function localScript(look = {}) {
         return ok(b);
       }
       if (a === 'setLibrary') {
+        // One copy from `from` (default the first shelf) to `library`; no library: that shelf goes,
+        // its copies to the first.
         const b = need(p),
-          list = shelvesOf(b);
+          list = shelvesOf(b),
+          counts = countsOf(b);
         let k = list.indexOf(p.from || '');
         if (k < 0) k = 0;
-        if (!p.library) list.splice(k, 1);
-        else if (list.length) list[k] = p.library;
-        else list.push(p.library);
-        setShelves(b, [...new Set(list)]);
+        if (!p.library) {
+          if (list.length) {
+            const n = counts[k];
+            list.splice(k, 1);
+            counts.splice(k, 1);
+            if (counts.length) counts[0] += n;
+          }
+        } else if (list.length) moveOne(list, counts, k, p.library);
+        else {
+          list.push(p.library);
+          counts.push(copiesFor(b.copies, []));
+        }
+        writeCounts(b, list, counts);
         return ok(b);
       }
       if (a === 'removeShelf') {
+        // One copy fewer on that shelf; the shelf goes with its last one, never the book's last shelf.
         const b = need(p),
           list = shelvesOf(b),
+          counts = countsOf(b),
           k = list.indexOf(p.library);
         if (k < 0) throw new Error('Il libro non è in questo scaffale');
-        if (list.length < 2) throw new Error('È il suo unico scaffale: usa Cambia scaffale');
-        const was = copiesFor(b.copies, list);
-        list.splice(k, 1);
-        b.copies = Math.max(list.length, was - 1);
-        setShelves(b, list);
+        if (counts[k] > 1) counts[k]--;
+        else {
+          if (list.length < 2) throw new Error('È il suo unico scaffale: usa Cambia scaffale');
+          list.splice(k, 1);
+          counts.splice(k, 1);
+        }
+        writeCounts(b, list, counts);
         return ok(b);
       }
       if (a === 'setRead') {
@@ -320,7 +408,9 @@ export function localScript(look = {}) {
       }
       if (a === 'updateBook') {
         const b = need(p),
-          q = { ...(p.patch || {}) };
+          q = { ...(p.patch || {}) },
+          old = shelvesOf(b),
+          was = countsOf(b);
         // Like handleUpdateBook: a title is never blanked; title and author are tidied.
         if ('title' in q && !String(q.title || '').trim()) delete q.title;
         if (q.title) q.title = tidyTitle_(q.title);
@@ -347,7 +437,7 @@ export function localScript(look = {}) {
             if (q[k] === '' || q[k] === null) delete b[map[k]];
             else b[map[k]] = q[k];
           }
-        setShelves(b, shelvesOf(b));
+        setShelves(b, shelvesOf(b), old, was);
         if (q.title && q.title !== p.title)
           db.loans.forEach((l) => {
             if (l.book === p.title) l.book = q.title;
@@ -364,7 +454,7 @@ export function localScript(look = {}) {
         if (db.loans.some((l) => (l.bookId ? l.bookId === b.id : l.book === b.t)))
           throw new Error('Il libro è in prestito: segna prima la restituzione');
         b.g = p.reason;
-        for (const k of ['l', 'h', 'hf', 'copies']) delete b[k];
+        for (const k of ['l', 'h', 'hf', 'copies', 'pc']) delete b[k];
         if (splitShelves(b.f).includes(NOT_OURS)) b.f = NOT_OURS;
         else delete b.f;
         return ok(b);
