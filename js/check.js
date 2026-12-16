@@ -20,7 +20,7 @@ import {
   modalBody,
   toast,
 } from './ui.js';
-import { S, setData, shelvesLabel, digitalOnly, notOurs, gone, shelvesAll } from './state.js';
+import { S, setData, shelvesLabel, digitalOnly, notOurs, gone, shelvesAll, freeShelves, holders } from './state.js';
 import { refresh, act, withId, backgroundCovers } from './sync.js';
 import { rowHTML, renderAll } from './chrome.js';
 import { libList } from './libreria.js';
@@ -101,7 +101,8 @@ export function checkReport(ck, books = S.books) {
     .sort((a, b) => a._a.localeCompare(b._a) || a._t.localeCompare(b._t));
   const byId = new Map(books.map((b) => [b.id, b]));
   const found = (b) => ck.seen[b.id] || ck.here.includes(b.id);
-  const outside = (b) => !!(S.loanOf.get(b.id) || b.heldBy);
+  // Not expected here when no copy is left on this shelf (taken, or lent, from it).
+  const outside = (b) => !freeShelves(b).some((x) => x.shelf === shelf);
   const missing = all.filter((b) => !found(b) && !outside(b));
   const r = {
     books: all,
@@ -338,7 +339,7 @@ export async function copyCsv() {
       b.shelves.join(', '),
       digitalOnly(b) ? 0 : b.copies,
       (b.formats || []).join(', '),
-      b.heldBy,
+      holders(b).join(', '),
       S.loanOf.get(b.id)?.borrowedBy || '',
       b.readBy.join(', '),
       subjectsOf(b).join(', '),

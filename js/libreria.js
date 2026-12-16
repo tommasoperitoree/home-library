@@ -38,7 +38,7 @@ export function libList() {
   // Non più in casa) or searched.
   if (S.shelfF !== OTHERS && S.shelfF !== GONE && !S.q.trim()) l = l.filter((b) => !away(b));
   if (S.avail === 'home') l = l.filter((b) => !S.loanOf.has(b.id) && !paperless(b));
-  else if (S.avail === 'out') l = l.filter((b) => S.loanOf.has(b.id) || b.heldBy);
+  else if (S.avail === 'out') l = l.filter((b) => S.loanOf.has(b.id) || b.held.length);
   if (S.shelfF) l = l.filter((b) => onShelf(b, S.shelfF));
   if (S.langF) l = l.filter((b) => b.lang === S.langF);
   if (S.subjF) l = l.filter((b) => (S.subjF === '—' ? !subjectsOf(b).length : subjectsOf(b).includes(S.subjF)));

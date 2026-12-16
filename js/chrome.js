@@ -4,7 +4,7 @@
 import * as api from './api.js';
 import { coverHTML } from './covers.js';
 import { $, $$, esc, plural, RM, LS, ICON, face } from './ui.js';
-import { S, statusOf, shelvesLabel, digitalOnly } from './state.js';
+import { S, statusOf, shelvesLabel, digitalOnly, heldByMe, holders } from './state.js';
 import { setHTML, renderLib } from './libreria.js';
 import { openChooser, renderIo } from './io.js';
 import { renderLoans } from './prestiti.js';
@@ -20,8 +20,9 @@ import { openSearch } from './search.js';
 // Libreria's frame around a cover: dark grey when you have it, light grey when
 // you've read it. It replaces the "Ce l'hai tu" caption there.
 const frameOf = (b) =>
-  !S.me || S.loanOf.get(b.id) ? '' : b.heldBy === S.me ? ' fr-held' : b.readBy.includes(S.me) ? ' fr-read' : '';
-const isMine = (b, st) => st.k === 'held' && b.heldBy === S.me;
+  !S.me || S.loanOf.get(b.id) ? '' : heldByMe(b) ? ' fr-held' : b.readBy.includes(S.me) ? ' fr-read' : '';
+// Only you have it: the frame (or Stai leggendo) says so. Not "Tu e Mamma avete una copia".
+const isMine = (b, st) => heldByMe(b) && holders(b).length === 1 && (st.k === 'held' || st.part);
 
 // `plain`: the caption isn't the book's status, so it isn't coloured like one.
 // `framed`: Libreria's frames instead of "Ce l'hai tu".
@@ -41,13 +42,17 @@ function badgesOf(b, st) {
       ? `<span class="badge ${st.late > 0 ? 'late' : 'loan'}">${esc(st.short)}${st.late > 0 ? ' · in ritardo' : ''}</span>`
       : st.k === 'held'
         ? `<span class="badge held">${esc(st.short)}</span>`
-        : '',
+        : st.part
+          ? `<span class="badge">${esc(st.short)}</span>`
+          : '',
     b.copies > 1 ? `<span class="badge">${b.copies} copie</span>` : '',
   ].join('');
 }
 export function rowHTML(b, sub, opts = {}) {
   const st = statusOf(b);
-  const badges = (opts.tag || '') + (opts.noBadges ? '' : badgesOf(b, opts.framed && isMine(b, st) ? { k: '' } : st));
+  // `notHeld`: "Ce l'hai tu" goes without saying (the book you're reading).
+  const hideHeld = (opts.framed || opts.notHeld) && isMine(b, st);
+  const badges = (opts.tag || '') + (opts.noBadges ? '' : badgesOf(b, hideHeld ? { k: '' } : st));
   const shelf =
     !opts.noShelf && b.shelves.length && st.k === 'shelf' ? `<span class="rs">${esc(shelvesLabel(b))}</span>` : '';
   return `<button type="button" class="row brow${opts.framed ? frameOf(b) : ''}${D.open?.id === b.id ? ' held' : ''}" data-id="${esc(b.id)}"${opts.loan ? ` data-loan="${esc(opts.loan)}"` : ''}><span class="cbox">${coverHTML(b, digitalOnly(b))}</span><span class="rt"><b>${esc(b.title)}</b>${sub === '' ? '' : `<span>${esc(sub ?? (b.author || 'Autore non indicato'))}</span>`}${shelf}${badges ? `<span class="badges">${badges}</span>` : ''}${opts.extra || ''}</span>${ICON.chev}</button>`;

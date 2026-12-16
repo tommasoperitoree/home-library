@@ -85,7 +85,8 @@ function handleReturnBook(ss, p) {
     const loanShelf =
       header.indexOf('library') >= 0 ? String(values[loanRow - 1][header.indexOf('library')] || '').trim() : '';
     _placeCopy_(t, i, p.library, p.from || loanShelf);
-    if (t.col('heldby') >= 0) t.sheet.getRange(i + 1, t.col('heldby') + 1).setValue('');
+    // A single copy is back on its shelf: nobody has it. With more, whoever has another keeps it.
+    if (t.col('heldby') >= 0 && _copiesAt_(t, i) <= 1) _setHeld_(t, i, []);
     return _bookResponse_(ss, i + 1);
   });
 }

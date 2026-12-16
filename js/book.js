@@ -44,6 +44,9 @@ import {
   homeOf,
   shelvesAll,
   pastOf,
+  holders,
+  heldByMe,
+  freeShelves,
 } from './state.js';
 import { refresh, act, withId } from './sync.js';
 import { cellHTML, setTab, renderAll } from './chrome.js';
@@ -333,7 +336,9 @@ function infoHTML(b) {
       : st.k === 'held' && b.shelves.length
         ? `<small>Il suo posto è ${b.shelves.map((s) => esc(shelfShort(s))).join(' o ')}</small>`
         : ''
-  }</span>${st.k === 'held' ? face(b.heldBy, 30) : ''}</div>`;
+  }</span>${holders(b)
+    .map((n) => face(n, 30))
+    .join('')}</div>`;
 
   if (D.mode === 'who')
     return (
@@ -355,7 +360,7 @@ function infoHTML(b) {
     );
   }
   if (D.mode === 'confirm') {
-    const home = homeOf(b, l);
+    const home = homeOf(b, backFrom(l));
     return (
       head +
       status +
@@ -363,6 +368,17 @@ function infoHTML(b) {
     );
   }
   if (D.mode === 'shelf') return head + status + shelfPickerHTML(b, D.pending?.kind);
+  if (D.mode === 'take')
+    return (
+      head +
+      status +
+      `<p class="gh">Da dove lo prendi?</p><div class="group">${takeSources(b)
+        .map(
+          (s, i) =>
+            `<button type="button" class="row plain" data-act="takeFrom" data-i="${i}"><span>${esc(s.label)}</span>${ICON.chev}</button>`,
+        )
+        .join('')}</div><div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`
+    );
   if (D.mode === 'read') {
     const started = startedOn(b, S.me);
     return (
@@ -375,7 +391,17 @@ function infoHTML(b) {
     const was = startedOn(b, S.me);
     return (
       head +
-      `<p class="gh">${was ? "Quando l'hai iniziato?" : 'Da quando lo stai leggendo?'}</p><form id="startF"><div class="group form"><label class="row"><span>Iniziato il</span><input name="date" type="date" value="${was || todayISO()}" max="${todayISO()}" required></label></div>
+      `<p class="gh">${was ? "Quando l'hai iniziato?" : 'Da quando lo stai leggendo?'}</p><form id="startF"><div class="group form"><label class="row"><span>Iniziato il</span><input name="date" type="date" value="${was || todayISO()}" max="${todayISO()}" required></label></div>${
+        // Paper or digital, and which shelf: asked when there's a choice.
+        !was && readChoices(b).length > 1
+          ? `<p class="gh">Quale copia leggi?</p><div class="group form">${readChoices(b)
+              .map(
+                (c) =>
+                  `<label class="row choice"><span>${esc(c.label)}</span><input type="radio" name="copy" value="${esc(c.v)}" required></label>`,
+              )
+              .join('')}</div>`
+          : ''
+      }
       <p class="foot">Lo segno tra i libri che ${esc(S.me)} sta leggendo.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">${was ? 'Salva' : 'Inizio a leggerlo'}</button></div></form>`
     );
   }
@@ -401,11 +427,17 @@ function infoHTML(b) {
     if (st.k === 'loan')
       acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
     else {
-      if (st.k === 'held')
+      // Your copy, then anyone else's, back on its shelf.
+      const who = holders(b);
+      if (heldByMe(b))
         acts.push('<button type="button" class="row strong" data-act="putback">Rimetti a posto</button>');
+      for (const n of who.filter((x) => x !== S.me))
+        acts.push(
+          `<button type="button" class="row${heldByMe(b) ? '' : ' strong'}" data-act="putback" data-who="${esc(n)}">${who.length === 1 ? 'Rimetti a posto' : `Rimetti a posto la copia di ${esc(n)}`}</button>`,
+        );
       // A digital-only book, or one lent to us, isn't ours to take or lend.
       if (!paperless(b)) {
-        if (!S.me || b.heldBy !== S.me)
+        if (!heldByMe(b) && takeSources(b).length)
           acts.push('<button type="button" class="row" data-act="take">Lo prendo io</button>');
         acts.push('<button type="button" class="row" data-act="lend">Presta a qualcuno</button>');
       }
@@ -569,11 +601,13 @@ function bindInfo() {
       btn.disabled = true;
       const again = S.me in b.reading;
       try {
-        await act(
-          'setReading',
-          withId(b, { member: S.me, on: true, date: sf.date.value || todayISO() }),
-          again ? 'Data di inizio cambiata' : 'Buona lettura!',
-        );
+        if (again)
+          await act(
+            'setReading',
+            withId(b, { member: S.me, on: true, date: sf.date.value }),
+            'Data di inizio cambiata',
+          );
+        else await startReading(b, sf.date.value || todayISO(), sf.copy?.value);
         D.mode = 'view';
         refreshDetail();
       } catch {
@@ -637,7 +671,11 @@ async function chooseShelf(shelf) {
     } else if (p.kind === 'putback')
       await act(
         'setHeldBy',
-        withId(b, { heldBy: '', ...(!b.shelves.includes(shelf) ? { library: shelf } : {}) }),
+        withId(b, {
+          member: p.who || S.me,
+          on: false,
+          ...(!b.shelves.includes(shelf) ? { library: shelf, from: p.from || undefined } : {}),
+        }),
         `Rimesso in ${shelfShort(shelf)}`,
       );
     else if (p.kind === 'copy')
@@ -715,21 +753,33 @@ dInfo.addEventListener('click', async (e) => {
     return openSeries(b.series);
   }
   if (!api.canWrite()) return openConnect(true);
-  if (a === 'take') return needMe(() => act('setHeldBy', withId(b, { heldBy: S.me }), "Ce l'hai tu").catch(() => {}));
+  if (a === 'take')
+    return needMe(() => {
+      const src = takeSources(b);
+      if (src.length === 1) return takeCopy(b, src[0]);
+      setMode('take');
+    });
+  if (a === 'takeFrom') {
+    const s = takeSources(b)[+t.dataset.i];
+    D.mode = 'view';
+    return s ? takeCopy(b, s) : refreshDetail();
+  }
   if (a === 'lend')
     return needMe(() => {
       setMode('lend');
       setTimeout(() => $('#lendWho')?.focus(), 40);
     });
   if (a === 'putback') {
-    D.pending = { kind: 'putback' };
-    return setMode(homeOf(b, null) ? 'confirm' : 'shelf');
+    const who = t.dataset.who || S.me;
+    if (!who) return needMe(() => {});
+    D.pending = { kind: 'putback', who, from: b.held.find((x) => x.by === who)?.from || '' };
+    return setMode(homeOf(b, backFrom(null)) ? 'confirm' : 'shelf');
   }
   if (a === 'return') {
     D.pending = { kind: 'return' };
     return setMode(homeOf(b, l) ? 'confirm' : 'shelf');
   }
-  if (a === 'confirmShelf') return chooseShelf(homeOf(b, l));
+  if (a === 'confirmShelf') return chooseShelf(homeOf(b, backFrom(l)));
   if (a === 'otherShelf') return setMode('shelf');
   if (a === 'move') {
     D.pending = b.shelves.length > 1 ? { kind: 'from' } : { kind: 'move', from: b.shelf };
@@ -827,6 +877,58 @@ dInfo.addEventListener('click', async (e) => {
       .catch(() => {});
   }
 });
+
+/* ---------- copies: taking one, reading one ---------- */
+// Where a copy for you can come from: a shelf with one still on it, or else
+// someone who has one (it passes to you). [{ from | takeFrom, label }]
+function takeSources(b) {
+  const free = freeShelves(b).map((f) => ({ from: f.shelf, label: f.shelf || 'Dallo scaffale' }));
+  if (free.length) return free;
+  return holders(b)
+    .filter((n) => n !== S.me)
+    .map((n) => ({ takeFrom: n, label: `Da ${n}` }));
+}
+const takeCopy = (b, s) =>
+  act(
+    'setHeldBy',
+    withId(S.byId.get(b.id) || b, {
+      member: S.me,
+      on: true,
+      ...(s.takeFrom ? { takeFrom: s.takeFrom } : { from: s.from }),
+    }),
+    "Ce l'hai tu",
+  ).catch(() => {});
+// Where "Rimetti a posto" offers first: the shelf the copy came from.
+const backFrom = (l) => (D.pending?.kind === 'putback' ? { shelf: D.pending.from } : l);
+
+// How you can read it: your paper copy, one from a shelf, or a digital one.
+// [{ v: 'mine' | 'shelf:<shelf>' | 'fmt:<format>', label }]
+function readChoices(b) {
+  const out = heldByMe(b)
+    ? [{ v: 'mine', label: 'La copia di carta che hai' }]
+    : freeShelves(b).map((f) => ({ v: 'shelf:' + f.shelf, label: f.shelf ? `Di carta, da ${f.shelf}` : 'Di carta' }));
+  for (const f of ownFormats(b)) out.push({ v: 'fmt:' + f, label: `Su ${f}` });
+  return out;
+}
+/** Starting it asks which copy (paper or digital, which shelf). */
+export const asksWhichCopy = (b) => readChoices(b).length > 1;
+
+// Sto leggendo, from the book's page or Io's next-up card. A paper copy from a
+// shelf comes off it with you, as "Lo prendo io" would: Con te, and Rimetti a
+// posto when you're done. `choice` is readChoices' v; without it, the only
+// way there is (a copy on a single shelf is taken, nothing else).
+export async function startReading(b, date, choice) {
+  const only = readChoices(b);
+  const c = choice ?? (only.length === 1 ? only[0].v : '');
+  const take = c.startsWith('shelf:') ? c.slice(6) : null;
+  await act(
+    'setReading',
+    withId(b, { member: S.me, on: true, ...(date ? { date } : {}) }),
+    take !== null ? "Buona lettura! Ce l'hai tu" : 'Buona lettura!',
+  );
+  // The book as it is now: the first write may have replaced it.
+  if (take !== null) await act('setHeldBy', withId(S.byId.get(b.id) || b, { member: S.me, on: true, from: take }));
+}
 
 export function searchFor(text) {
   S.q = text;

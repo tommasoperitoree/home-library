@@ -22,6 +22,8 @@ function splitShelves_(v) {
 const joinShelves_ = (shelves) => shelves.join(', ');
 const copiesFor_ = (raw, shelves) => Math.max(1, shelves.length, Math.floor(Number(raw)) || 1);
 
+// The book's copies at row index i (never fewer than its shelves).
+const _copiesAt_ = (t, i) => copiesFor_(t.col('copies') >= 0 ? t.values[i][t.col('copies')] : '', _shelvesAt_(t, i));
 function _shelvesAt_(t, i) {
   return t.col('library') >= 0 ? splitShelves_(t.values[i][t.col('library')]) : [];
 }

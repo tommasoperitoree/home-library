@@ -120,6 +120,17 @@ test('parity: every write gives the same library through the script and through 
     ['put back elsewhere', 'setHeldBy', () => ({ id, title: t, heldBy: '', library: shelfB })],
     ['one more copy', 'addCopies', () => ({ id, title: t, delta: 1 })],
     ['a copy on another shelf', 'addCopyToShelf', () => ({ id, title: t, library: shelfA })],
+    // Several copies (#78): one each, from a shelf; one taken over; each put back.
+    ['Mamma takes a copy', 'setHeldBy', () => ({ id, title: t, member: 'Mamma', on: true, from: shelfA })],
+    ['Marco takes another', 'setHeldBy', () => ({ id, title: t, member: 'Marco', on: true, from: '' })],
+    ["Sara takes Mamma's", 'setHeldBy', () => ({ id, title: t, member: 'Sara', on: true, takeFrom: 'Mamma' })],
+    [
+      'Marco puts his back elsewhere',
+      'setHeldBy',
+      () => ({ id, title: t, member: 'Marco', on: false, library: shelfB }),
+    ],
+    ['Sara puts hers back', 'setHeldBy', () => ({ id, title: t, member: 'Sara', on: false, library: shelfA })],
+    ['Marco takes one again', 'setHeldBy', () => ({ id, title: t, member: 'Marco', on: true, from: shelfA })],
     ['one shelf less', 'removeShelf', () => ({ id, title: t, library: shelfA })],
     ['moved', 'setLibrary', () => ({ id, title: t, library: shelfA })],
     [
