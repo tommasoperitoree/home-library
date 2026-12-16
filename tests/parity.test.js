@@ -191,19 +191,21 @@ test('parity: every write gives the same library through the script and through 
   assert.deepEqual(diffs, [], diffs.join('\n\n'));
 });
 
-test('parity: the tidy rules in js/tidy.js are the same text as in apps-script/api.gs', () => {
+test('parity: the tidy rules in js/tidy.js are the same text as in apps-script/tidy.gs', () => {
   const fs = require('fs'),
     path = require('path');
-  const api = fs.readFileSync(path.join(__dirname, '../apps-script/api.gs'), 'utf8');
+  const api = fs.readFileSync(path.join(__dirname, '../apps-script/tidy.gs'), 'utf8');
   const rules = fs.readFileSync(path.join(__dirname, '../js/tidy.js'), 'utf8');
   const from = '// Titles are written "Titolo. Sottotitolo"',
     last = 'function romanNumeral_(n) {';
   const a = api.indexOf(from),
     b = api.indexOf('\n}\n', api.indexOf(last)) + 3;
-  assert.ok(a > 0 && b > a, 'the block is still in api.gs');
+  assert.ok(a > 0 && b > a, 'the block is still in tidy.gs');
   assert.ok(
     rules.includes(api.slice(a, b)),
-    'js/tidy.js holds the same text: copy it again from api.gs (from "' + from + '" to the end of romanNumeral_)',
+    'js/tidy.js holds the same text: copy it again from apps-script/tidy.gs (from "' +
+      from +
+      '" to the end of romanNumeral_)',
   );
 });
 

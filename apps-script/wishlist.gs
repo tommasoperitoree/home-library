@@ -111,7 +111,11 @@ function _sameWish_(t, i, isbn, title, author) {
   const key = isbnKey_(isbn);
   const theirs = isbnKey_(row[t.col('isbn')]);
   if (key || theirs) return !!key && key === theirs;
-  const fold = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9à-ÿ]+/g, ' ').trim();
+  const fold = (s) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9à-ÿ]+/g, ' ')
+      .trim();
   return fold(row[t.col('title')]) === fold(title) && fold(row[t.col('author')]) === fold(author);
 }
 
@@ -129,7 +133,9 @@ function handleSaveWish(ss, p) {
 function saveWish_(ss, p) {
   const title = tidyTitle_(String(p.title || '').trim());
   if (!title) return { error: 'Serve almeno il titolo' };
-  const isbn = String(p.isbn || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+  const isbn = String(p.isbn || '')
+    .replace(/[^0-9Xx]/g, '')
+    .toUpperCase();
   const link = _cleanLink_(p.link);
   const fields = {
     title,
@@ -151,7 +157,8 @@ function saveWish_(ss, p) {
         const theirs = String(t.values[k][t.col('title')] || '').trim();
         const sameLink = !!link && _cleanLink_(t.values[k][t.col('link')]) === link;
         if (!theirs || !(sameLink || _sameWish_(t, k, isbn, title, fields.author))) continue;
-        if (!PLACEHOLDER_TITLE.test(theirs) || PLACEHOLDER_TITLE.test(title)) return { ok: true, duplicate: true, wish: _wishById_(ss, _idAt_(t, k)) };
+        if (!PLACEHOLDER_TITLE.test(theirs) || PLACEHOLDER_TITLE.test(title))
+          return { ok: true, duplicate: true, wish: _wishById_(ss, _idAt_(t, k)) };
         // Shared again, now with its title: fill in what was missing, keep the rest.
         for (const f in fields) if (fields[f] === '' && f !== 'notes') delete fields[f];
         fields.notes = '';
@@ -163,7 +170,9 @@ function saveWish_(ss, p) {
     if (i >= 0) {
       fields.wishid = String(t.values[i][t.col('wishid')] || '').trim() || _nextWishId_(t);
       for (const k in fields) t.sheet.getRange(i + 1, t.col(k) + 1).setValue(cellText_(fields[k]));
-      return p.filled ? { ok: true, filled: true, wish: _wishById_(ss, fields.wishid) } : { ok: true, wish: _wishById_(ss, fields.wishid) };
+      return p.filled
+        ? { ok: true, filled: true, wish: _wishById_(ss, fields.wishid) }
+        : { ok: true, wish: _wishById_(ss, fields.wishid) };
     }
     fields.wishid = _nextWishId_(t);
     fields.added = new Date();
@@ -195,13 +204,16 @@ function _dropWishes_(ss, wishId, isbn) {
   if (!sheet || sheet.getLastRow() < 2) return [];
   const values = sheet.getDataRange().getValues();
   const header = values[0].map(normalizeHeaderKey);
-  const cId = header.indexOf('wishid'), cIsbn = header.indexOf('isbn');
+  const cId = header.indexOf('wishid'),
+    cIsbn = header.indexOf('isbn');
   const key = isbnKey_(isbn);
   const byRow = String(wishId || '').match(/^row:(\d+)$/);
   const gone = [];
   for (let r = values.length - 1; r >= 1; r--) {
     const id = cId >= 0 ? String(values[r][cId] || '').trim() : '';
-    const hit = (wishId && (id === wishId || (byRow && !id && Number(byRow[1]) === r + 1))) || (key && cIsbn >= 0 && isbnKey_(values[r][cIsbn]) === key);
+    const hit =
+      (wishId && (id === wishId || (byRow && !id && Number(byRow[1]) === r + 1))) ||
+      (key && cIsbn >= 0 && isbnKey_(values[r][cIsbn]) === key);
     if (!hit) continue;
     sheet.deleteRow(r + 1);
     gone.push(id || 'row:' + (r + 1));
@@ -215,15 +227,21 @@ function _dropWishes_(ss, wishId, isbn) {
 
 // Only Amazon's own hosts are ever fetched: this must not become a way to
 // make the script fetch anything else.
-const AMAZON_HOST = /^(?:www\.|smile\.|m\.)?amazon\.(?:it|com|co\.uk|de|fr|es|nl|ca|com\.au|co\.jp|in|com\.br|com\.mx|se|pl|com\.be)$/i;
+const AMAZON_HOST =
+  /^(?:www\.|smile\.|m\.)?amazon\.(?:it|com|co\.uk|de|fr|es|nl|ca|com\.au|co\.jp|in|com\.br|com\.mx|se|pl|com\.be)$/i;
 const AMAZON_SHORT = /^(?:amzn\.(?:eu|to|com|asia)|a\.co)$/i;
-const _hostOf_ = (url) => { const m = String(url || '').match(/^https?:\/\/([^/?#:]+)/i); return m ? m[1].toLowerCase() : ''; };
+const _hostOf_ = (url) => {
+  const m = String(url || '').match(/^https?:\/\/([^/?#:]+)/i);
+  return m ? m[1].toLowerCase() : '';
+};
 const isAmazonUrl_ = (url) => AMAZON_HOST.test(_hostOf_(url)) || AMAZON_SHORT.test(_hostOf_(url));
 
 // The ASIN in an Amazon product link, or ''.
 function asinOf_(url) {
   if (!AMAZON_HOST.test(_hostOf_(url))) return '';
-  const m = String(url).match(/\/(?:dp|gp\/product|gp\/aw\/d|exec\/obidos\/ASIN|o\/ASIN|d)\/([A-Z0-9]{10})(?=[/?#]|$)/i);
+  const m = String(url).match(
+    /\/(?:dp|gp\/product|gp\/aw\/d|exec\/obidos\/ASIN|o\/ASIN|d)\/([A-Z0-9]{10})(?=[/?#]|$)/i,
+  );
   return m ? m[1].toUpperCase() : '';
 }
 
@@ -251,7 +269,11 @@ function _resolveAmazon_(url) {
     if (asinOf_(url)) return url;
     let r;
     try {
-      r = UrlFetchApp.fetch(url, { followRedirects: false, muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
+      r = UrlFetchApp.fetch(url, {
+        followRedirects: false,
+        muteHttpExceptions: true,
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+      });
     } catch (e) {
       return '';
     }
@@ -277,16 +299,29 @@ function titleFromShared_(raw) {
   if (at < 0) at = s.search(/\b(?:amzn|amazon)\.[a-z.]+\//i); // a link without https://
   let t = (at < 0 ? '' : s.slice(0, at)).replace(/\s+/g, ' ').trim();
   if (!t) return null;
-  t = t.replace(/^amazon\.[a-z.]+\s*:\s*/i, '')                         // "Amazon.it: X - Y - Libri"
-    .replace(/\s*[:\-–]\s*amazon\.[a-z.]+\b.*$/i, '')                    // "X : Y: Amazon.it: Libri"
+  t = t
+    .replace(/^amazon\.[a-z.]+\s*:\s*/i, '') // "Amazon.it: X - Y - Libri"
+    .replace(/\s*[:\-–]\s*amazon\.[a-z.]+\b.*$/i, '') // "X : Y: Amazon.it: Libri"
     .replace(/\s+-\s+(?:libri|kindle store|ebook kindle)\s*$/i, '')
-    .replace(/[\s:,\-–]+$/, '').trim();
-  if (!t || /occhiata|check (?:this |it )?out|look at|guarda (?:questo|qui)|condivis|shared|^amazon\b|scopri/i.test(t)) return null;
+    .replace(/[\s:,\-–]+$/, '')
+    .trim();
+  if (!t || /occhiata|check (?:this |it )?out|look at|guarda (?:questo|qui)|condivis|shared|^amazon\b|scopri/i.test(t))
+    return null;
   let parts = t.split(/\s+:\s+/);
   if (parts.length === 1 && /^.+\s+-\s+[^-]+,\s*[^-]+$/.test(t)) parts = t.split(/\s+-\s+/); // "Title - Eco, Umberto"
-  let title = parts[0], author = parts.length > 1 ? parts.slice(1).join(' ') : '';
-  if (!author) { const m = title.match(/^(.+?)\s+di\s+([A-ZÀ-Ý][^\s,]+(?:\s+[A-ZÀ-Ý][^\s,]+){0,3})$/); if (m) { title = m[1]; author = m[2]; } }
-  title = title.replace(/\s+(?:e-?book(?:\s+kindle)?|edizione kindle|kindle edition)\s*$/i, '').replace(/\s*\((?:italian|english) edition\)\s*$/i, '').trim();
+  let title = parts[0],
+    author = parts.length > 1 ? parts.slice(1).join(' ') : '';
+  if (!author) {
+    const m = title.match(/^(.+?)\s+di\s+([A-ZÀ-Ý][^\s,]+(?:\s+[A-ZÀ-Ý][^\s,]+){0,3})$/);
+    if (m) {
+      title = m[1];
+      author = m[2];
+    }
+  }
+  title = title
+    .replace(/\s+(?:e-?book(?:\s+kindle)?|edizione kindle|kindle edition)\s*$/i, '')
+    .replace(/\s*\((?:italian|english) edition\)\s*$/i, '')
+    .trim();
   const one = author.match(/^([^,]+),\s*([^,]+)$/); // "Eco, Umberto" → "Umberto Eco"
   if (one) author = one[2].trim() + ' ' + one[1].trim();
   if (title.length < 2) return null;
@@ -301,7 +336,11 @@ function amazonLookup_(raw) {
   if (!pasted || !isAmazonUrl_(pasted[0])) return { error: 'Non è un link di Amazon' };
   const url = _resolveAmazon_(pasted[0].replace(/[).,;]+$/, ''));
   const asin = asinOf_(url);
-  if (!asin) return { error: 'In questo link non trovo un prodotto di Amazon: aprilo nel browser e copia il link lungo (quello con /dp/), o cerca il libro per titolo' };
+  if (!asin)
+    return {
+      error:
+        'In questo link non trovo un prodotto di Amazon: aprilo nel browser e copia il link lungo (quello con /dp/), o cerca il libro per titolo',
+    };
   const link = _cleanLink_(url);
   const isbn = isbnFromAsin_(asin);
   if (isbn) {
@@ -321,13 +360,25 @@ function amazonLookup_(raw) {
 function _completeByTitle_(said) {
   let author = said.author || '';
   if (!author) {
-    const title = String(said.title).split(/[.:;(]/)[0].trim();
-    const g = parseJson_(fetchAllSafe_([{ url: googleBooksUrl_('intitle:' + title, 'items(volumeInfo(title,authors))'), muteHttpExceptions: true }])[0]);
-    const hit = ((g && g.items) || []).map((it) => it.volumeInfo || {}).find((v) => (v.authors || []).length && sameBook_({ title: said.title }, v.title, v.authors));
+    const title = String(said.title)
+      .split(/[.:;(]/)[0]
+      .trim();
+    const g = parseJson_(
+      fetchAllSafe_([
+        { url: googleBooksUrl_('intitle:' + title, 'items(volumeInfo(title,authors))'), muteHttpExceptions: true },
+      ])[0],
+    );
+    const hit = ((g && g.items) || [])
+      .map((it) => it.volumeInfo || {})
+      .find((v) => (v.authors || []).length && sameBook_({ title: said.title }, v.title, v.authors));
     if (hit) author = tidyAuthor_(hit.authors.join(', '));
   }
-  let coverUrl = '';
-  try { coverUrl = findCoverForBook_({ title: said.title, author }) || ''; } catch (e) { coverUrl = ''; }
+  let coverUrl;
+  try {
+    coverUrl = findCoverForBook_({ title: said.title, author }) || '';
+  } catch (e) {
+    coverUrl = '';
+  }
   return { title: said.title, author, coverUrl };
 }
 
@@ -343,7 +394,8 @@ function _completeByTitle_(said) {
  */
 function _handleWishShortcut(params) {
   const shared = String(params.url || params.text || '').trim();
-  if (!shared) return jsonResponse({ ok: false, message: 'Nessun link ricevuto: condividi il libro dall\'app di Amazon.' });
+  if (!shared)
+    return jsonResponse({ ok: false, message: "Nessun link ricevuto: condividi il libro dall'app di Amazon." });
   const r = amazonLookup_(shared);
   if (r.error) return jsonResponse({ ok: false, message: r.error });
   const info = r.info || {};
@@ -363,10 +415,20 @@ function _handleWishShortcut(params) {
   });
   if (saved.error) return jsonResponse({ ok: false, message: saved.error });
   const name = '«' + saved.wish.t + '»';
-  if (saved.filled) return jsonResponse({ ok: true, wish: saved.wish, message: '✓ ' + name + ': titolo aggiunto al libro da comprare' });
-  if (saved.duplicate) return jsonResponse({ ok: true, duplicate: true, message: name + ' è già nella lista dei libri da comprare' });
+  if (saved.filled)
+    return jsonResponse({
+      ok: true,
+      wish: saved.wish,
+      message: '✓ ' + name + ': titolo aggiunto al libro da comprare',
+    });
+  if (saved.duplicate)
+    return jsonResponse({ ok: true, duplicate: true, message: name + ' è già nella lista dei libri da comprare' });
   const owned = r.isbn ? _findBooksByIsbn_(ss, r.isbn).length > 0 : false;
-  return jsonResponse({ ok: true, wish: saved.wish, message: info.title
-    ? '✓ ' + name + ' tra i libri da comprare' + (owned ? ' (attenzione: ce l\'abbiamo già)' : '')
-    : '✓ Aggiunto con il link: Amazon non mi dice il titolo, scrivilo nell\'app (Da comprare)' });
+  return jsonResponse({
+    ok: true,
+    wish: saved.wish,
+    message: info.title
+      ? '✓ ' + name + ' tra i libri da comprare' + (owned ? " (attenzione: ce l'abbiamo già)" : '')
+      : "✓ Aggiunto con il link: Amazon non mi dice il titolo, scrivilo nell'app (Da comprare)",
+  });
 }

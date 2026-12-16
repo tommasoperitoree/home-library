@@ -449,7 +449,11 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   };
   vm.createContext(ctx);
   const dir = path.join(ROOT, 'apps-script') + '/';
-  const src = ['api.gs', 'covers.gs', 'enrich.gs', 'subjects.gs', 'sheet.gs', 'wishlist.gs', 'settings.gs']
+  // Every file of the project, api.gs first, as one script (Apps Script compiles them together).
+  const src = fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.gs'))
+    .sort((a, b) => (b === 'api.gs') - (a === 'api.gs') || a.localeCompare(b))
     .map((f) => fs.readFileSync(dir + f, 'utf8'))
     .join('\n');
   // Top-level const/let are not globals in a vm script, so expose what the tests need.

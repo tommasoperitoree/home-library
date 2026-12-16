@@ -72,12 +72,16 @@ function coverByIsbn_(isbn) {
 // largest real one, else null. Same rule as bestFirst() in js/covers.js.
 const SHARP_COVER = 300;
 function bestCover_(urls, sizes) {
-  let soft = null, softW = 0;
+  let soft = null,
+    softW = 0;
   for (let i = 0; i < urls.length; i++) {
     const s = sizes[i];
     if (!looksLikeCover_(s)) continue;
     if (s.w >= SHARP_COVER) return urls[i];
-    if (s.w > softW) { soft = urls[i]; softW = s.w; }
+    if (s.w > softW) {
+      soft = urls[i];
+      softW = s.w;
+    }
   }
   return soft;
 }
@@ -98,7 +102,11 @@ function fetchAllSafe_(requests) {
     return UrlFetchApp.fetchAll(requests);
   } catch (e) {
     return requests.map((r) => {
-      try { return UrlFetchApp.fetch(r.url, r); } catch (err) { return null; }
+      try {
+        return UrlFetchApp.fetch(r.url, r);
+      } catch (err) {
+        return null;
+      }
     });
   }
 }
@@ -106,7 +114,13 @@ function fetchAllSafe_(requests) {
 // Book-shaped and big enough. Google's two portrait placeholders are exactly
 // 128×170 ("image not available") and 128×184 (a grey blank book).
 function looksLikeCover_(size) {
-  return !!size && size.w >= 70 && size.h >= 110 && size.h > size.w * 1.15 && !(size.w === 128 && (size.h === 170 || size.h === 184));
+  return (
+    !!size &&
+    size.w >= 70 &&
+    size.h >= 110 &&
+    size.h > size.w * 1.15 &&
+    !(size.w === 128 && (size.h === 170 || size.h === 184))
+  );
 }
 
 /** { w, h } of a JPEG, PNG or GIF from its bytes (Apps Script bytes are signed), or null. */
@@ -114,29 +128,58 @@ function imageSize_(bytes) {
   if (!bytes || bytes.length < 24) return null;
   const b = (i) => bytes[i] & 255;
   if (b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4e && b(3) === 0x47) {
-    return { w: (b(16) << 24 | b(17) << 16 | b(18) << 8 | b(19)) >>> 0, h: (b(20) << 24 | b(21) << 16 | b(22) << 8 | b(23)) >>> 0 };
+    return {
+      w: ((b(16) << 24) | (b(17) << 16) | (b(18) << 8) | b(19)) >>> 0,
+      h: ((b(20) << 24) | (b(21) << 16) | (b(22) << 8) | b(23)) >>> 0,
+    };
   }
-  if (b(0) === 0x47 && b(1) === 0x49 && b(2) === 0x46) return { w: b(6) | b(7) << 8, h: b(8) | b(9) << 8 };
+  if (b(0) === 0x47 && b(1) === 0x49 && b(2) === 0x46) return { w: b(6) | (b(7) << 8), h: b(8) | (b(9) << 8) };
   if (b(0) !== 0xff || b(1) !== 0xd8) return null;
   let i = 2;
   while (i + 9 < bytes.length) {
-    if (b(i) !== 0xff) { i++; continue; }
+    if (b(i) !== 0xff) {
+      i++;
+      continue;
+    }
     const m = b(i + 1);
-    if (m === 0xff) { i++; continue; }
-    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: b(i + 5) << 8 | b(i + 6), w: b(i + 7) << 8 | b(i + 8) };
-    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
-    i += 2 + (b(i + 2) << 8 | b(i + 3));
+    if (m === 0xff) {
+      i++;
+      continue;
+    }
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc)
+      return { h: (b(i + 5) << 8) | b(i + 6), w: (b(i + 7) << 8) | b(i + 8) };
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) {
+      i += 2;
+      continue;
+    }
+    i += 2 + ((b(i + 2) << 8) | b(i + 3));
   }
   return null;
 }
 
 function coverBySearch_(book) {
-  const title = String(book.title).split(/[.:;(]/)[0].trim();
-  const author = String(book.author || '').split(/[,;]/)[0].trim();
+  const title = String(book.title)
+    .split(/[.:;(]/)[0]
+    .trim();
+  const author = String(book.author || '')
+    .split(/[,;]/)[0]
+    .trim();
   const q = 'intitle:' + title + (author ? '+inauthor:' + author : '');
-  const ol = 'https://openlibrary.org/search.json?title=' + encodeURIComponent(title) + (author ? '&author=' + encodeURIComponent(author) : '') + '&limit=10&fields=title,author_name,cover_i';
-  const apple = 'https://itunes.apple.com/search?term=' + encodeURIComponent(title + ' ' + author) + '&country=it&entity=ebook&limit=10';
-  const res = fetchAllSafe_([googleBooksUrl_(q, 'items(volumeInfo(title,authors,imageLinks))'), ol, apple].map((url) => ({ url, muteHttpExceptions: true })));
+  const ol =
+    'https://openlibrary.org/search.json?title=' +
+    encodeURIComponent(title) +
+    (author ? '&author=' + encodeURIComponent(author) : '') +
+    '&limit=10&fields=title,author_name,cover_i';
+  const apple =
+    'https://itunes.apple.com/search?term=' +
+    encodeURIComponent(title + ' ' + author) +
+    '&country=it&entity=ebook&limit=10';
+  const res = fetchAllSafe_(
+    [googleBooksUrl_(q, 'items(volumeInfo(title,authors,imageLinks))'), ol, apple].map((url) => ({
+      url,
+      muteHttpExceptions: true,
+    })),
+  );
   const urls = searchHits_(book, parseJson_(res[0]), parseJson_(res[1]), parseJson_(res[2])).slice(0, 6);
   if (!urls.length) return null;
   const imgs = fetchAllSafe_(urls.map((url) => ({ url, muteHttpExceptions: true, followRedirects: true })));
@@ -154,11 +197,13 @@ function searchHits_(book, google, open, itunes) {
     if (u && sameBook_(book, v.title, v.authors)) found.push(u);
   }
   for (const d of (open && open.docs) || []) {
-    if (d.cover_i && sameBook_(book, d.title, d.author_name)) found.push('https://covers.openlibrary.org/b/id/' + d.cover_i + '-L.jpg');
+    if (d.cover_i && sameBook_(book, d.title, d.author_name))
+      found.push('https://covers.openlibrary.org/b/id/' + d.cover_i + '-L.jpg');
   }
   // Apple Books: the ebook's cover, usually the paper edition's.
   for (const r of (itunes && itunes.results) || []) {
-    if (r.artworkUrl100 && sameBook_(book, r.trackName, [r.artistName])) found.push(String(r.artworkUrl100).replace(/\/\d+x\d+bb\./, '/600x600bb.'));
+    if (r.artworkUrl100 && sameBook_(book, r.trackName, [r.artistName]))
+      found.push(String(r.artworkUrl100).replace(/\/\d+x\d+bb\./, '/600x600bb.'));
   }
   return found;
 }
@@ -167,7 +212,9 @@ function searchHits_(book, google, open, itunes) {
 function googleCategories_(isbn) {
   let resp;
   try {
-    resp = UrlFetchApp.fetch(googleBooksUrl_('isbn:' + isbn, 'items(volumeInfo(categories))'), { muteHttpExceptions: true });
+    resp = UrlFetchApp.fetch(googleBooksUrl_('isbn:' + isbn, 'items(volumeInfo(categories))'), {
+      muteHttpExceptions: true,
+    });
   } catch (e) {
     return '';
   }
@@ -179,30 +226,64 @@ function googleCategories_(isbn) {
 
 function googleBooksUrl_(q, fields) {
   const key = PropertiesService.getScriptProperties().getProperty('GOOGLE_BOOKS_API_KEY');
-  return 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q).replace(/%2B/g, '+') +
-    '&maxResults=10&printType=books&fields=' + fields + (key ? '&key=' + encodeURIComponent(key) : '');
+  return (
+    'https://www.googleapis.com/books/v1/volumes?q=' +
+    encodeURIComponent(q).replace(/%2B/g, '+') +
+    '&maxResults=10&printType=books&fields=' +
+    fields +
+    (key ? '&key=' + encodeURIComponent(key) : '')
+  );
 }
 
 function googleImage_(links) {
   const u = links && (links.thumbnail || links.smallThumbnail);
-  return u ? String(u).replace(/^http:/, 'https:').replace(/&edge=curl/, '') + '&fife=w600' : null;
+  return u
+    ? String(u)
+        .replace(/^http:/, 'https:')
+        .replace(/&edge=curl/, '') + '&fife=w600'
+    : null;
 }
 
 function parseJson_(resp) {
   if (!resp || resp.getResponseCode() !== 200) return null;
-  try { return JSON.parse(resp.getContentText()); } catch (e) { return null; }
+  try {
+    return JSON.parse(resp.getContentText());
+  } catch (e) {
+    return null;
+  }
 }
 
 // Same rule as sameBook() in js/covers.js: titles agree (ignoring articles,
 // accents and subtitles) and the author's surname appears among the authors.
 function sameBook_(book, title, authors) {
-  const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const core = (s) => fold(String(s || '').split(/[.:;(]/)[0].replace(/^(il|lo|la|i|gli|le|un|uno|una|the|a|an|el|los|las|der|die|das)\s+|^(l|un|dell|nell|all)['’]\s*/i, '')).replace(/[^a-z0-9]+/g, ' ').trim();
-  const want = core(book.title), got = core(title);
+  const fold = (s) =>
+    String(s || '')
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase();
+  const core = (s) =>
+    fold(
+      String(s || '')
+        .split(/[.:;(]/)[0]
+        .replace(
+          /^(il|lo|la|i|gli|le|un|uno|una|the|a|an|el|los|las|der|die|das)\s+|^(l|un|dell|nell|all)['’]\s*/i,
+          '',
+        ),
+    )
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const want = core(book.title),
+    got = core(title);
   if (!want || !got) return false;
   const shorter = want.length < got.length ? want : got;
   if (!(want.indexOf(got) === 0 || got.indexOf(want) === 0) || shorter.length < Math.min(6, want.length)) return false;
-  const surname = fold(String(book.author || '').split(/[,;]/)[0].trim().split(/\s+/).pop());
+  const surname = fold(
+    String(book.author || '')
+      .split(/[,;]/)[0]
+      .trim()
+      .split(/\s+/)
+      .pop(),
+  );
   return !surname || surname.length < 3 || fold((authors || []).join(' ')).indexOf(surname) >= 0;
 }
 
@@ -218,7 +299,9 @@ function installBackfill() {
 
 function uninstallBackfill() {
   // backfillCovers: the hourly trigger of the previous version.
-  ScriptApp.getProjectTriggers().forEach((t) => { if (['backfillBooks', 'backfillCovers'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t); });
+  ScriptApp.getProjectTriggers().forEach((t) => {
+    if (['backfillBooks', 'backfillCovers'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+  });
 }
 
 // Menu item: one batch now, even during the weekly pause.
@@ -231,8 +314,15 @@ function upgradeCovers() {
   if (!running) ScriptApp.newTrigger('backfillBooks').timeBased().everyMinutes(10).create();
   const r = backfillBooks();
   try {
-    SpreadsheetApp.getActive().toast((r ? `Primo giro: ${r.tried} libri controllati, ${r.covers} copertine nuove. ` : '') + 'Continua da solo ogni 10 minuti finché non ha visto tutti i libri.', 'Libreria', 8);
-  } catch (e) { /* run from the editor */ }
+    SpreadsheetApp.getActive().toast(
+      (r ? `Primo giro: ${r.tried} libri controllati, ${r.covers} copertine nuove. ` : '') +
+        'Continua da solo ogni 10 minuti finché non ha visto tutti i libri.',
+      'Libreria',
+      8,
+    );
+  } catch (e) {
+    /* run from the editor */
+  }
 }
 
 // The cover in the sheet: 'ok' (sharp, or an image we can't judge, like a
@@ -261,7 +351,9 @@ function coverState_(url) {
 function isPlaceholder_(size, bytes) {
   if (!size || size.w < 70 || size.h < 110) return true;
   if (size.w === 128 && (size.h === 170 || size.h === 184)) return true;
-  return (size.w === 536 && size.h === 536 && bytes === 15264) || (size.w === 1080 && size.h === 1080 && bytes === 49744);
+  return (
+    (size.w === 536 && size.h === 536 && bytes === 15264) || (size.w === 1080 && size.h === 1080 && bytes === 49744)
+  );
 }
 
 /**
@@ -289,8 +381,16 @@ function backfillNow() {
   PropertiesService.getScriptProperties().deleteProperty('BACKFILL_NEXT_PASS');
   const r = backfillBooks();
   try {
-    SpreadsheetApp.getActive().toast(r ? `${r.tried} libri cercati: ${r.covers} copertine, ${r.subjects} argomenti` : 'Ricerca già in corso, riprova tra poco', 'Libreria', 6);
-  } catch (e) { /* run from the editor */ }
+    SpreadsheetApp.getActive().toast(
+      r
+        ? `${r.tried} libri cercati: ${r.covers} copertine, ${r.subjects} argomenti`
+        : 'Ricerca già in corso, riprova tra poco',
+      'Libreria',
+      6,
+    );
+  } catch (e) {
+    /* run from the editor */
+  }
 }
 
 // Walks Books from where the last run stopped. Takes the document lock (the
@@ -298,25 +398,42 @@ function backfillNow() {
 function backfillBooks() {
   const props = PropertiesService.getScriptProperties();
   const cursor = Number(props.getProperty('BACKFILL_CURSOR') || 2);
-  if (cursor <= 2 && Date.now() < Number(props.getProperty('BACKFILL_NEXT_PASS') || 0)) return { tried: 0, covers: 0, subjects: 0 };
+  if (cursor <= 2 && Date.now() < Number(props.getProperty('BACKFILL_NEXT_PASS') || 0))
+    return { tried: 0, covers: 0, subjects: 0 };
   const guard = LockService.getDocumentLock();
   if (guard && !guard.tryLock(0)) return null;
   try {
     const ss = openLibrary_();
     withLock_(() => assignMissingBookIds_(ss)); // api.gs
     const t = _booksTable_(ss); // api.gs
-    const C = { id: t.col('bookid'), title: t.col('title'), author: t.col('author'), isbn: t.col('isbn'), cover: t.col('coverurl'), subjects: t.col('subjects') };
+    const C = {
+      id: t.col('bookid'),
+      title: t.col('title'),
+      author: t.col('author'),
+      isbn: t.col('isbn'),
+      cover: t.col('coverurl'),
+      subjects: t.col('subjects'),
+    };
     if (C.title < 0) return { tried: 0, covers: 0, subjects: 0 };
     const deadline = Date.now() + 4 * 60 * 1000;
     const upgrade = props.getProperty('COVER_UPGRADE') === '1';
-    let tried = 0, covers = 0, subjects = 0, i = Math.max(1, cursor - 1), byAuthor = null;
+    let tried = 0,
+      covers = 0,
+      subjects = 0,
+      i = Math.max(1, cursor - 1),
+      byAuthor = null;
     for (; i < t.values.length && tried < (upgrade ? 80 : BACKFILL_BATCH) && Date.now() < deadline; i++) {
       const row = t.values[i];
       const get = (k) => (C[k] >= 0 ? String(row[C[k]] || '').trim() : '');
       const book = { title: get('title'), author: get('author'), isbn: get('isbn'), subjects: get('subjects') };
       if (!book.title) continue;
       // A songbook, dictionary, Bible… without author: AA.VV. (api.gs).
-      if (C.author >= 0 && !book.author && isAuthorless_(book.title) && String(t.sheet.getRange(i + 1, C.title + 1).getValue()).trim() === book.title) {
+      if (
+        C.author >= 0 &&
+        !book.author &&
+        isAuthorless_(book.title) &&
+        String(t.sheet.getRange(i + 1, C.title + 1).getValue()).trim() === book.title
+      ) {
         t.sheet.getRange(i + 1, C.author + 1).setValue(NO_AUTHOR);
         book.author = NO_AUTHOR;
       }
@@ -327,15 +444,23 @@ function backfillBooks() {
       if (!needCover && !needSubjects && !checkCover) continue;
       tried++;
       const url = needCover ? findCoverForBook_(book) : checkCover ? betterCover_(book, get('cover')) : null;
-      const found = needSubjects ? formatSubjects_(classifyBook_(book, byAuthor || (byAuthor = authorSubjectsIndex_(t)))) : ''; // subjects.gs
+      const found = needSubjects
+        ? formatSubjects_(classifyBook_(book, byAuthor || (byAuthor = authorSubjectsIndex_(t))))
+        : ''; // subjects.gs
       // Rows can move while we search: write only if this row is still that book.
-      const still = C.id >= 0 && get('id')
-        ? String(t.sheet.getRange(i + 1, C.id + 1).getValue()).trim() === get('id')
-        : String(t.sheet.getRange(i + 1, C.title + 1).getValue()).trim() === book.title;
+      const still =
+        C.id >= 0 && get('id')
+          ? String(t.sheet.getRange(i + 1, C.id + 1).getValue()).trim() === get('id')
+          : String(t.sheet.getRange(i + 1, C.title + 1).getValue()).trim() === book.title;
       if (!still) continue;
-      if (url) { t.sheet.getRange(i + 1, C.cover + 1).setValue(url); covers++; }
-      else if (url === '' && checkCover) t.sheet.getRange(i + 1, C.cover + 1).setValue('');
-      if (found) { t.sheet.getRange(i + 1, C.subjects + 1).setValue(found); subjects++; }
+      if (url) {
+        t.sheet.getRange(i + 1, C.cover + 1).setValue(url);
+        covers++;
+      } else if (url === '' && checkCover) t.sheet.getRange(i + 1, C.cover + 1).setValue('');
+      if (found) {
+        t.sheet.getRange(i + 1, C.subjects + 1).setValue(found);
+        subjects++;
+      }
       // Nothing from the list: an old free-text heading (an author, "Sublime") goes.
       else if (needSubjects && book.subjects) t.sheet.getRange(i + 1, C.subjects + 1).setValue('');
       Utilities.sleep(150);
@@ -347,7 +472,9 @@ function backfillBooks() {
     } else {
       props.setProperty('BACKFILL_CURSOR', String(i + 1));
     }
-    Logger.log(`Backfill: ${tried} books, ${covers} covers, ${subjects} subjects, next row ${i >= t.values.length ? 'from the top in a week' : i + 1}`);
+    Logger.log(
+      `Backfill: ${tried} books, ${covers} covers, ${subjects} subjects, next row ${i >= t.values.length ? 'from the top in a week' : i + 1}`,
+    );
     return { tried, covers, subjects };
   } finally {
     if (guard) guard.releaseLock();
@@ -392,7 +519,9 @@ function photoFolder_() {
     try {
       const f = DriveApp.getFolderById(id);
       if (!f.isTrashed()) return f;
-    } catch (e) { /* gone: make another */ }
+    } catch (e) {
+      /* gone: make another */
+    }
   }
   const f = DriveApp.createFolder(PHOTO_FOLDER);
   props.setProperty('COVER_FOLDER_ID', f.getId());
@@ -415,7 +544,11 @@ function trashPhoto_(ss, url) {
   try {
     const file = DriveApp.getFileById(id);
     let ours = false;
-    for (const parents = file.getParents(); parents.hasNext();) if (parents.next().getId() === folderId) { ours = true; break; }
+    for (const parents = file.getParents(); parents.hasNext();)
+      if (parents.next().getId() === folderId) {
+        ours = true;
+        break;
+      }
     if (!ours) return false;
     file.setTrashed(true);
     return true;
@@ -427,14 +560,21 @@ function trashPhoto_(ss, url) {
 // { id | row+title, image: 'data:image/jpeg;base64,…' } → the book, with the photo as its cover.
 function handleUploadCover(ss, p) {
   const m = String(p.image || '').match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
-  if (!m) return jsonResponse({ error: 'La foto non è un\'immagine' });
+  if (!m) return jsonResponse({ error: "La foto non è un'immagine" });
   if (m[2].length > PHOTO_MAX_CHARS) return jsonResponse({ error: 'La foto è troppo grande' });
   // Find the book before saving anything, so a deleted book leaves no file behind.
   const t = _booksTable_(ss); // api.gs
   const i = _needBookIndex_(t, p);
   if (t.col('coverurl') < 0) return jsonResponse({ error: 'Books sheet missing Cover URL (or Cover) column' });
-  const idC = t.col('bookid'), titleC = t.col('title');
-  const name = [idC >= 0 ? t.values[i][idC] : '', titleC >= 0 ? t.values[i][titleC] : ''].map((s) => String(s || '').trim()).filter(Boolean).join(' ').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 120) || 'copertina';
+  const idC = t.col('bookid'),
+    titleC = t.col('title');
+  const name =
+    [idC >= 0 ? t.values[i][idC] : '', titleC >= 0 ? t.values[i][titleC] : '']
+      .map((s) => String(s || '').trim())
+      .filter(Boolean)
+      .join(' ')
+      .replace(/[\\/:*?"<>|]+/g, ' ')
+      .slice(0, 120) || 'copertina';
   const ext = m[1] === 'image/png' ? '.png' : m[1] === 'image/webp' ? '.webp' : '.jpg';
   // Drive takes a few seconds: done outside the lock, the sheet written under it.
   const file = photoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], name + ext));
@@ -450,7 +590,10 @@ function handleUploadCover(ss, p) {
     now.sheet.getRange(k + 1, c + 1).setValue(url);
     return _bookResponse_(ss, k + 1);
   });
-  if (!out) { file.setTrashed(true); return jsonResponse({ error: 'book not found: ' + (p.title || '') }); }
+  if (!out) {
+    file.setTrashed(true);
+    return jsonResponse({ error: 'book not found: ' + (p.title || '') });
+  }
   if (old !== url) trashPhoto_(ss, old);
   return out;
 }

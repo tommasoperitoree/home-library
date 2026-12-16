@@ -1,5 +1,5 @@
-# Formatted: the app (js/), the tests and the build script. Not (yet): the
-# Apps Script (.gs, pasted by hand in the past), CSS, HTML, Python, data.
+# Formatted: the app (js/), the Apps Script (apps-script/), the tests and the
+# build script. Not: CSS, HTML, Python, data.
 *
 !js/
 !js/**/*.js
@@ -8,5 +8,7 @@
 !scripts/
 !scripts/*.mjs
 !eslint.config.mjs
+!apps-script/
+!apps-script/*.gs
 # A word-for-word copy of apps-script/api.gs (tests/parity.test.js).
 js/tidy.js

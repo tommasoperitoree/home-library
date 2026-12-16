@@ -23,28 +23,63 @@
 // guessed from a Dewey number or a heading.
 
 const SUBJECTS = [
-  'Narrativa', 'Poesia', 'Teatro', 'Letteratura', 'Ragazzi', 'Fumetti',
-  'Bibbia', 'Spiritualità', 'Religione', 'Filosofia', 'Psicologia',
-  'Società e politica', 'Educazione e famiglia', 'Lingue', 'Scienze',
-  'Medicina e salute', 'Cucina', 'Tecnica', 'Arte', 'Musica e spettacolo',
-  'Sport e giochi', 'Storia', 'Geografia e viaggi', 'Biografie', 'Opere generali',
+  'Narrativa',
+  'Poesia',
+  'Teatro',
+  'Letteratura',
+  'Ragazzi',
+  'Fumetti',
+  'Bibbia',
+  'Spiritualità',
+  'Religione',
+  'Filosofia',
+  'Psicologia',
+  'Società e politica',
+  'Educazione e famiglia',
+  'Lingue',
+  'Scienze',
+  'Medicina e salute',
+  'Cucina',
+  'Tecnica',
+  'Arte',
+  'Musica e spettacolo',
+  'Sport e giochi',
+  'Storia',
+  'Geografia e viaggi',
+  'Biografie',
+  'Opere generali',
 ];
 const SUBJECTS_MAX = 3;
 
 /** Subjects for a Dewey number such as "853.92 (21.) NARRATIVA ITALIANA" or "940.54217092". */
 function deweySubjects_(raw) {
-  const m = String(raw || '').trim().match(/^(\d{3})(?:\.(\d+))?/);
+  const m = String(raw || '')
+    .trim()
+    .match(/^(\d{3})(?:\.(\d+))?/);
   if (!m) return [];
-  const n = Number(m[1]), dec = m[2] || '', full = m[1] + (dec ? '.' + dec : '');
+  const n = Number(m[1]),
+    dec = m[2] || '',
+    full = m[1] + (dec ? '.' + dec : '');
   const out = [];
   if (n < 100) out.push('Opere generali');
   else if (n < 200) out.push(n >= 150 && n < 160 ? 'Psicologia' : 'Filosofia');
   else if (n < 300) out.push(n >= 220 && n < 230 ? 'Bibbia' : n >= 240 && n < 250 ? 'Spiritualità' : 'Religione');
-  else if (n < 400) out.push((n >= 370 && n < 380) || /^306\.8/.test(full) ? 'Educazione e famiglia' : 'Società e politica');
+  else if (n < 400)
+    out.push((n >= 370 && n < 380) || /^306\.8/.test(full) ? 'Educazione e famiglia' : 'Società e politica');
   else if (n < 500) out.push('Lingue');
   else if (n < 600) out.push('Scienze');
-  else if (n < 700) out.push(n >= 610 && n < 620 ? 'Medicina e salute' : n === 641 ? 'Cucina' : n === 649 ? 'Educazione e famiglia' : 'Tecnica');
-  else if (n < 800) out.push(/^741\.5/.test(full) ? 'Fumetti' : n < 780 ? 'Arte' : n < 793 ? 'Musica e spettacolo' : 'Sport e giochi');
+  else if (n < 700)
+    out.push(
+      n >= 610 && n < 620
+        ? 'Medicina e salute'
+        : n === 641
+          ? 'Cucina'
+          : n === 649
+            ? 'Educazione e famiglia'
+            : 'Tecnica',
+    );
+  else if (n < 800)
+    out.push(/^741\.5/.test(full) ? 'Fumetti' : n < 780 ? 'Arte' : n < 793 ? 'Musica e spettacolo' : 'Sport e giochi');
   else if (n < 900) {
     // 8[lang][form]: 853 = Italian fiction. Languages with a decimal
     // subdivision carry the form after it: 891.73 Russian fiction, 869.3 Portuguese.
@@ -73,27 +108,49 @@ const SUBJECT_WORDS = [
   [/critica letteraria|literary criticism|literary collections/, 'Letteratura'],
   [/bibbia|\bbibles?\b|vangel|gospel|\bsalmi\b/, 'Bibbia'],
   [/spiritualita|vita cristiana|preghier|prayer|spiritual life|esercizi spirituali/, 'Spiritualità'],
-  [/religion|cristianes|christian|\bchiesa\b|church|teologi|theolog|cattolic|catholic|<santo>|<santa>|\bsanti\b|\bpapa\b|\bpope\b|\bfede\b|vocazione|gesu cristo/, 'Religione'],
+  [
+    /religion|cristianes|christian|\bchiesa\b|church|teologi|theolog|cattolic|catholic|<santo>|<santa>|\bsanti\b|\bpapa\b|\bpope\b|\bfede\b|vocazione|gesu cristo/,
+    'Religione',
+  ],
   [/filosof|philosoph/, 'Filosofia'],
   [/psicolog|psycholog|self-help/, 'Psicologia'],
-  [/famiglia|family|genitori|parenting|educazione|education|\bscuola\b|matrimonio|marriage|adolescen/, 'Educazione e famiglia'],
-  [/politic|societa|sociolog|social science|econom|business|diritto|\blaw\b|mafia|terroris|immigra/, 'Società e politica'],
+  [
+    /famiglia|family|genitori|parenting|educazione|education|\bscuola\b|matrimonio|marriage|adolescen/,
+    'Educazione e famiglia',
+  ],
+  [
+    /politic|societa|sociolog|social science|econom|business|diritto|\blaw\b|mafia|terroris|immigra/,
+    'Società e politica',
+  ],
   [/grammatic|dizionar|dictionar|foreign language|language arts|linguistica/, 'Lingue'],
-  [/scienz|science|\bnature\b|animali|animals|astronom|universo|matematic|mathemat|\bfisica\b|physics|biolog|chimica/, 'Scienze'],
+  [
+    /scienz|science|\bnature\b|animali|animals|astronom|universo|matematic|mathemat|\bfisica\b|physics|biolog|chimica/,
+    'Scienze',
+  ],
   [/medicin|medical|salute|health|malati|malattia|\bcoma\b/, 'Medicina e salute'],
   [/cucina|cooking|ricett|recipes/, 'Cucina'],
   [/tecnolog|technology|engineering|informatica|computer/, 'Tecnica'],
-  [/\barte\b|\bart\b|pittur|painting|fotograf|photograph|architett|architecture|scultur|presepi|crafts|hobbies/, 'Arte'],
+  [
+    /\barte\b|\bart\b|pittur|painting|fotograf|photograph|architett|architecture|scultur|presepi|crafts|hobbies/,
+    'Arte',
+  ],
   [/music|canzon|cinema|\bfilm|performing arts/, 'Musica e spettacolo'],
   [/\bsport|calcio|soccer|basket|pallacanestro|\bgames\b|giochi|recreation/, 'Sport e giochi'],
-  [/\bstoria\b|\bhistory\b|guerra mondiale|world war|resistenza|risorgimento|antifascis|campi di concentramento|holocaust/, 'Storia'],
+  [
+    /\bstoria\b|\bhistory\b|guerra mondiale|world war|resistenza|risorgimento|antifascis|campi di concentramento|holocaust/,
+    'Storia',
+  ],
   [/viagg|travel|geograf/, 'Geografia e viaggi'],
   [/enciclopedi|encyclopedi/, 'Opere generali'],
 ];
 
 function wordSubjects_(texts) {
-  const s = (texts || []).filter(Boolean).join(' ; ')
-    .normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  const s = (texts || [])
+    .filter(Boolean)
+    .join(' ; ')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
     .replace(/non-?fiction/g, ' ');
   if (!s.trim()) return [];
   return SUBJECT_WORDS.filter(([re]) => re.test(s)).map(([, subject]) => subject);
@@ -102,12 +159,17 @@ function wordSubjects_(texts) {
 /** { dewey, words: [strings] } → up to SUBJECTS_MAX subjects, Dewey first. */
 function subjectsFor_(src) {
   const out = [];
-  [].concat(deweySubjects_(src.dewey), wordSubjects_(src.words)).forEach((x) => { if (out.indexOf(x) < 0) out.push(x); });
+  [].concat(deweySubjects_(src.dewey), wordSubjects_(src.words)).forEach((x) => {
+    if (out.indexOf(x) < 0) out.push(x);
+  });
   return out.slice(0, SUBJECTS_MAX);
 }
 
 function parseSubjects_(value) {
-  return String(value || '').split(/\s*,\s*/).map((s) => s.trim()).filter(Boolean);
+  return String(value || '')
+    .split(/\s*,\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 /** True when the cell already holds only subjects from the list (and at least one). */
 function isClassified_(value) {
@@ -117,7 +179,9 @@ function isClassified_(value) {
 /** Keeps known subjects, in list order, at most SUBJECTS_MAX. */
 function formatSubjects_(list) {
   const known = (Array.isArray(list) ? list : parseSubjects_(list)).filter((s) => SUBJECTS.indexOf(s) >= 0);
-  return SUBJECTS.filter((s) => known.indexOf(s) >= 0).slice(0, SUBJECTS_MAX).join(', ');
+  return SUBJECTS.filter((s) => known.indexOf(s) >= 0)
+    .slice(0, SUBJECTS_MAX)
+    .join(', ');
 }
 
 /**
@@ -132,10 +196,16 @@ function classifyBook_(book, byAuthor) {
   const isbn = isbnKey_(book.isbn); // api.gs
   if (isbn.length === 13) {
     const sbn = sbnRecord_(isbn); // enrich.gs
-    if (sbn) { dewey = sbn.dewey; words.push(sbn.soggetti); }
+    if (sbn) {
+      dewey = sbn.dewey;
+      words.push(sbn.soggetti);
+    }
     if (!dewey) {
       const ol = openLibraryRecord_(isbn); // enrich.gs
-      if (ol) { dewey = ol.dewey; words.push(ol.subjects); }
+      if (ol) {
+        dewey = ol.dewey;
+        words.push(ol.subjects);
+      }
     }
     if (!dewey) words.push(googleCategories_(isbn)); // covers.gs
   }
@@ -154,22 +224,44 @@ function classifyBook_(book, byAuthor) {
 // programme with the same title is outvoted). '' when none.
 const SBN_EDITIONS_MAX = 8;
 function sbnDeweyByTitle_(book) {
-  const title = String(book.title || '').split(/\. |: /)[0].trim();
+  const title = String(book.title || '')
+    .split(/\. |: /)[0]
+    .trim();
   const fold = (s) => _foldKey_(String(s || '').replace(/\*/g, '')); // sheet.gs
   const want = fold(title).slice(0, 25);
   if (want.length < 3) return '';
-  const first = String(book.author || '').split(/\s*[,;]\s*/)[0].trim();
+  const first = String(book.author || '')
+    .split(/\s*[,;]\s*/)[0]
+    .trim();
   const surname = first && first !== 'AA.VV.' ? fold(first.split(/\s+/).pop()) : '';
-  const data = fetchJson_('https://opac.sbn.it/opacmobilegw/search.json?any=' + encodeURIComponent((title + ' ' + surname).trim())); // enrich.gs
-  const recs = ((data && data.briefRecords) || []).filter((r) => r.codiceIdentificativo && fold(r.titolo).indexOf(want) === 0
-    && (!surname || fold((r.autorePrincipale || '') + ' ' + (r.titolo || '')).indexOf(surname) >= 0)).slice(0, SBN_EDITIONS_MAX);
+  const data = fetchJson_(
+    'https://opac.sbn.it/opacmobilegw/search.json?any=' + encodeURIComponent((title + ' ' + surname).trim()),
+  ); // enrich.gs
+  const recs = ((data && data.briefRecords) || [])
+    .filter(
+      (r) =>
+        r.codiceIdentificativo &&
+        fold(r.titolo).indexOf(want) === 0 &&
+        (!surname || fold((r.autorePrincipale || '') + ' ' + (r.titolo || '')).indexOf(surname) >= 0),
+    )
+    .slice(0, SBN_EDITIONS_MAX);
   if (!recs.length) return '';
-  const res = fetchAllSafe_(recs.map((r) => ({ url: 'https://opac.sbn.it/opacmobilegw/full.json?bid=' + encodeURIComponent(r.codiceIdentificativo), muteHttpExceptions: true }))); // covers.gs
-  const votes = {}, example = {};
+  const res = fetchAllSafe_(
+    recs.map((r) => ({
+      url: 'https://opac.sbn.it/opacmobilegw/full.json?bid=' + encodeURIComponent(r.codiceIdentificativo),
+      muteHttpExceptions: true,
+    })),
+  ); // covers.gs
+  const votes = {},
+    example = {};
   res.forEach((resp) => {
     if (!resp || resp.getResponseCode() !== 200) return;
     let full;
-    try { full = JSON.parse(resp.getContentText()); } catch (e) { return; }
+    try {
+      full = JSON.parse(resp.getContentText());
+    } catch (e) {
+      return;
+    }
     const d = String((full && full.classificazioneDewey) || '').trim();
     const cls = (d.match(/^\d{3}/) || [])[0];
     if (!cls) return;
@@ -181,17 +273,23 @@ function sbnDeweyByTitle_(book) {
 }
 
 // The sheet's classified books by person: { personKey: [[subjects]…] }.
-function _personKey_(name) { return _foldKey_(name).replace(/ /g, ''); } // sheet.gs
+function _personKey_(name) {
+  return _foldKey_(name).replace(/ /g, '');
+} // sheet.gs
 function authorSubjectsIndex_(t) {
-  const ca = t.col('author'), cs = t.col('subjects'), out = {};
+  const ca = t.col('author'),
+    cs = t.col('subjects'),
+    out = {};
   if (ca < 0 || cs < 0) return out;
   for (let i = 1; i < t.values.length; i++) {
     const subs = String(t.values[i][cs] || '').trim();
     if (!isClassified_(subs)) continue;
-    String(t.values[i][ca] || '').split(/\s*[,;]\s*/).forEach((n) => {
-      const k = _personKey_(n);
-      if (k && k !== 'aavv') (out[k] = out[k] || []).push(parseSubjects_(subs));
-    });
+    String(t.values[i][ca] || '')
+      .split(/\s*[,;]\s*/)
+      .forEach((n) => {
+        const k = _personKey_(n);
+        if (k && k !== 'aavv') (out[k] = out[k] || []).push(parseSubjects_(subs));
+      });
   }
   return out;
 }
@@ -203,8 +301,15 @@ function authorSubjects_(author, byAuthor) {
   const theirs = byAuthor[_personKey_(first)] || [];
   if (theirs.length < 2) return [];
   const n = {};
-  theirs.forEach((list) => list.forEach((s) => { n[s] = (n[s] || 0) + 1; }));
-  return Object.keys(n).filter((s) => n[s] * 2 > theirs.length).sort((a, b) => n[b] - n[a]).slice(0, SUBJECTS_MAX);
+  theirs.forEach((list) =>
+    list.forEach((s) => {
+      n[s] = (n[s] || 0) + 1;
+    }),
+  );
+  return Object.keys(n)
+    .filter((s) => n[s] * 2 > theirs.length)
+    .sort((a, b) => n[b] - n[a])
+    .slice(0, SUBJECTS_MAX);
 }
 
 /**
@@ -221,7 +326,11 @@ function cleanSubjects() {
   try {
     const r = withLock_(() => cleanSubjects_(openLibrary_()), 30000); // api.gs
     Logger.log(`Argomenti: ${r.replaced} sostituiti, ${r.cleared} svuotati`);
-    try { SpreadsheetApp.getActive().toast(`${r.replaced} sostituiti, ${r.cleared} svuotati`, 'Argomenti', 6); } catch (e) { /* from the editor */ }
+    try {
+      SpreadsheetApp.getActive().toast(`${r.replaced} sostituiti, ${r.cleared} svuotati`, 'Argomenti', 6);
+    } catch (e) {
+      /* from the editor */
+    }
     return r;
   } finally {
     if (guard) guard.releaseLock();
@@ -231,13 +340,15 @@ function cleanSubjects() {
 function cleanSubjects_(ss) {
   const t = _booksTable_(ss); // api.gs
   const c = t.col('subjects');
-  let replaced = 0, cleared = 0;
+  let replaced = 0,
+    cleared = 0;
   if (c < 0 || t.values.length < 2) return { replaced, cleared };
   const out = t.values.slice(1).map((row) => {
     const raw = String(row[c] || '').trim();
     if (!raw || isClassified_(raw)) return [row[c]];
     const next = formatSubjects_(subjectsFor_({ words: [raw] }).concat(parseSubjects_(raw)));
-    if (next) replaced++; else cleared++;
+    if (next) replaced++;
+    else cleared++;
     return [next];
   });
   if (replaced || cleared) t.sheet.getRange(2, c + 1, out.length, 1).setValues(out);

@@ -107,7 +107,8 @@ function runEnrichmentBatch() {
 function _rowByIsbn_(sheet, isbn, blankTitle) {
   const values = sheet.getDataRange().getValues();
   const header = values[0].map(normalizeHeaderKey);
-  const iC = header.indexOf('isbn'), tC = header.indexOf('title');
+  const iC = header.indexOf('isbn'),
+    tC = header.indexOf('title');
   for (let r = 1; r < values.length; r++) {
     if (cleanIsbn_(values[r][iC]) !== isbn) continue;
     if (blankTitle && String(values[r][tC] || '').trim()) continue;
@@ -157,12 +158,13 @@ function moveNotFoundRowToToReview_(ss, booksSheet, rowNum, isbn) {
   const header = booksSheet.getRange(1, 1, 1, booksSheet.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
   const row = booksSheet.getRange(rowNum, 1, 1, header.length).getValues()[0];
   const get = (k) => (header.indexOf(k) >= 0 ? row[header.indexOf(k)] : '');
-  _appendToReview_(ss, { // api.gs
-    'ReviewStatus': 'Manca Titolo',
-    'ScanNote': notFoundNote_(),
-    'ISBN': isbn,
-    'Library': get('library'),
-    'Copies': get('copies') || 1,
+  _appendToReview_(ss, {
+    // api.gs
+    ReviewStatus: 'Manca Titolo',
+    ScanNote: notFoundNote_(),
+    ISBN: isbn,
+    Library: get('library'),
+    Copies: get('copies') || 1,
     'Scanned time': get('added') || get('scannedtime'),
   });
   booksSheet.deleteRow(rowNum);
@@ -238,7 +240,9 @@ function processToReviewBatch_(ss) {
       const row = _rowByIsbn_(sheet, isbn, true);
       if (row < 0) return; // typed in or dismissed from the app meanwhile
       const current = sheet.getRange(row, 1, 1, header.length).getValues()[0];
-      const setCell = (key, value) => { if (c(key) >= 0) sheet.getRange(row, c(key) + 1).setValue(cellText_(value)); };
+      const setCell = (key, value) => {
+        if (c(key) >= 0) sheet.getRange(row, c(key) + 1).setValue(cellText_(value));
+      };
       if (!info || !info.title) {
         setCell('reviewstatus', 'Manca Titolo');
         setCell('scannote', notFoundNote_());
@@ -273,7 +277,10 @@ function lookupIsbn_(isbn, opts) {
   let erred = false;
 
   let result = lookupSbn_(isbn);
-  if (result === undefined) { erred = true; result = null; }
+  if (result === undefined) {
+    erred = true;
+    result = null;
+  }
 
   if (!result) {
     Utilities.sleep(300);
@@ -285,7 +292,8 @@ function lookupIsbn_(isbn, opts) {
   if (result) {
     result.title = tidyTitle_(result.title); // api.gs: "Titolo. Sottotitolo"
     result.author = tidyAuthor_(result.author) || (isAuthorless_(result.title) ? NO_AUTHOR : null); // api.gs: "Nome Cognome, Nome Cognome", or AA.VV.
-    result.coverUrl = opts && opts.cover === false ? null : findCoverForBook_({ isbn, title: result.title, author: result.author }); // covers.gs
+    result.coverUrl =
+      opts && opts.cover === false ? null : findCoverForBook_({ isbn, title: result.title, author: result.author }); // covers.gs
     // No Dewey number or useful heading: Google Books' categories, when it answers.
     if (!result.subjects) result.subjects = formatSubjects_(subjectsFor_({ words: [googleCategories_(isbn)] })) || null;
     // SBN usually gives the language; Open Library (jscmd=data) never does.
@@ -327,12 +335,18 @@ function sbnRecord_(isbn) {
   const soggetti = [];
   for (const facet of data.facetRecords || []) {
     const values = facet.facetValues || [];
-    if (facet.facetName === 'lingua' && Array.isArray(values[0]) && values[0].length > 1) language = normalizeLanguage(String(values[0][1]));
-    if (facet.facetName === 'soggettof') values.forEach((v) => { if (Array.isArray(v) && v[0] && soggetti.indexOf(String(v[0]).trim()) < 0) soggetti.push(String(v[0]).trim()); });
+    if (facet.facetName === 'lingua' && Array.isArray(values[0]) && values[0].length > 1)
+      language = normalizeLanguage(String(values[0][1]));
+    if (facet.facetName === 'soggettof')
+      values.forEach((v) => {
+        if (Array.isArray(v) && v[0] && soggetti.indexOf(String(v[0]).trim()) < 0) soggetti.push(String(v[0]).trim());
+      });
   }
   let dewey = '';
   if (record.codiceIdentificativo) {
-    const full = fetchJson_('https://opac.sbn.it/opacmobilegw/full.json?bid=' + encodeURIComponent(record.codiceIdentificativo));
+    const full = fetchJson_(
+      'https://opac.sbn.it/opacmobilegw/full.json?bid=' + encodeURIComponent(record.codiceIdentificativo),
+    );
     if (full && full.classificazioneDewey) dewey = String(full.classificazioneDewey);
   }
   return { record, language, soggetti: soggetti.join('; '), dewey };
@@ -361,18 +375,29 @@ function lookupSbn_(isbn) {
 // Open Library's edition record: title, authors, publishers, date, and its
 // Dewey number and subjects when it has them. null / undefined as above.
 function openLibraryRecord_(isbn) {
-  const data = fetchJson_('https://openlibrary.org/api/books?bibkeys=ISBN:' + encodeURIComponent(isbn) + '&format=json&jscmd=data');
+  const data = fetchJson_(
+    'https://openlibrary.org/api/books?bibkeys=ISBN:' + encodeURIComponent(isbn) + '&format=json&jscmd=data',
+  );
   if (data === undefined) return undefined;
   const record = data && data['ISBN:' + isbn];
   if (!record || !record.title) return null;
   const classes = record.classifications || {};
   return {
     title: record.title,
-    authors: (record.authors || []).map((a) => a.name).filter(Boolean).join(', '),
-    publishers: (record.publishers || []).map((p) => p.name).filter(Boolean).join(', '),
+    authors: (record.authors || [])
+      .map((a) => a.name)
+      .filter(Boolean)
+      .join(', '),
+    publishers: (record.publishers || [])
+      .map((p) => p.name)
+      .filter(Boolean)
+      .join(', '),
     date: record.publish_date || '',
     dewey: String((classes.dewey_decimal_class || [])[0] || ''),
-    subjects: (record.subjects || []).map((x) => x.name || x).filter(Boolean).join('; '),
+    subjects: (record.subjects || [])
+      .map((x) => x.name || x)
+      .filter(Boolean)
+      .join('; '),
   };
 }
 
@@ -396,7 +421,8 @@ function lookupOpenLibrary_(isbn) {
 function formatAuthorName_(raw) {
   if (!raw) return raw;
   const formatted = [];
-  for (let part of dropAuthorBrackets_(raw).split(';')) { // api.gs
+  for (let part of dropAuthorBrackets_(raw).split(';')) {
+    // api.gs
     part = part.replace(/\s+/g, ' ').trim();
     if (!part) continue;
     const commaIdx = part.indexOf(',');
