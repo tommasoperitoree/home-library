@@ -50,7 +50,6 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 ### Code health
 
 - **M2b One cover search** [S]. The cover search is in both `js/covers.js` and `covers.gs`. *Done when:* one of them is gone or a test runs both on the same books.
-- **M5 Tests for the app's own logic** [S]. Sorting, search, author matching, `statusOf`, the shelf check (now in `state.js`, `libreria.js`, `check.js`).
 
 ## Timeline
 
@@ -227,6 +226,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 - `tests/` checks the script's and `sync.py`'s output against each other, and the script's rules. [#9]
 - A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read; the toolbar; the A–Z index's place at three screen sizes. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs. [#36] [#41] [#42]
+- The app's own logic tested directly (`tests/logic.browser.js`, in the browser on the demo, with a small library of its own): sorting by title, author and date, search (accents, word order, ISBN with dashes or as ISBN-10), the filters, a book's status, author matching (spellings, initials, typos) and the shelf check, now plain functions (`checkScan`, `checkReport`). They found a bug: a fully checked shelf never said "Tutto a posto" (the report tested a function's length since F1). [#65]
 - One set of rules, checked: the app's guess of a change (`js/rules.js`, out of `api.js` so Node can run it) and the script are run through the same 28 changes on the same library, and every book, loan and wish compared after each; new titles and authors are now tidied in the app too, so a book no longer changes on screen when the sheet answers; the starting lists (family, shelves, subjects, languages, formats, why a book left) are checked equal in all their copies. [#59]
 - Docs by audience: a short README, [docs/uso.md](docs/uso.md) for the family (in Italian), [docs/setup.md](docs/setup.md) for whoever runs the sheet and the script, [docs/development.md](docs/development.md) for the code. [#60]
 - `app.js` split by screen: `state.js`, `sync.js`, `chrome.js`, one file per tab, `book.js`, `add.js`, `add-scan.js`, `menu.js`, `check.js`, with `app.js` only starting them. Done by a script from the parser's scope analysis (imports and exports worked out, not typed), checked token by token against the old file; Prettier and ESLint (`npm run lint`, in CI) first. [#61] [#62]
@@ -330,3 +330,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#61]: https://github.com/tommasoperitoree/home-library/pull/61
 [#62]: https://github.com/tommasoperitoree/home-library/pull/62
 [#64]: https://github.com/tommasoperitoree/home-library/pull/64
+[#65]: https://github.com/tommasoperitoree/home-library/pull/65

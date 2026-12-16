@@ -20,7 +20,7 @@ import {
   modalBody,
   toast,
 } from './ui.js';
-import { S, setData, shelvesLabel, digitalOnly, notOurs, gone, away, shelvesAll } from './state.js';
+import { S, setData, shelvesLabel, digitalOnly, notOurs, gone, shelvesAll } from './state.js';
 import { refresh, act, withId, backgroundCovers } from './sync.js';
 import { rowHTML, renderAll } from './chrome.js';
 import { libList } from './libreria.js';
@@ -72,15 +72,57 @@ async function startCheck(shelf, fresh) {
       popMenu(anchor, [{ head: 'Per controllare un altro scaffale: chiudi, poi Controlla un altro scaffale' }]),
   });
 }
+// One scanned code during a check of ck.shelf, recorded in ck: { k: 'ok', book,
+// n (copies of it seen) } on its shelf; { k: 'away', book } one of ours from
+// elsewhere; { k: 'unknown' } not in the library.
+export function checkScan(ck, isbn, books = S.books) {
+  const list = books.filter((b) => isbnOf(b) === isbn);
+  const here = list.find((b) => b.shelves.includes(ck.shelf));
+  if (here) {
+    ck.seen[here.id] = (ck.seen[here.id] || 0) + 1;
+    return { k: 'ok', book: here, n: ck.seen[here.id] };
+  }
+  if (list.length) {
+    if (!ck.away.includes(list[0].id)) ck.away.push(list[0].id);
+    return { k: 'away', book: list[0] };
+  }
+  if (!ck.unknown.includes(isbn)) ck.unknown.push(isbn);
+  return { k: 'unknown' };
+}
+// What a check found, from ck and the library: the shelf's books (by author,
+// then title), those seen (scanned, or ticked by hand), those missing (with or
+// without a barcode), those not seen but out (lent, or in someone's hands),
+// those found here that belong elsewhere, the codes not in the library, and
+// whether all is well (nothing missing, misplaced or unknown).
+export function checkReport(ck, books = S.books) {
+  const shelf = ck.shelf;
+  const all = books
+    .filter((b) => b.shelves.includes(shelf))
+    .sort((a, b) => a._a.localeCompare(b._a) || a._t.localeCompare(b._t));
+  const byId = new Map(books.map((b) => [b.id, b]));
+  const found = (b) => ck.seen[b.id] || ck.here.includes(b.id);
+  const outside = (b) => !!(S.loanOf.get(b.id) || b.heldBy);
+  const missing = all.filter((b) => !found(b) && !outside(b));
+  const r = {
+    books: all,
+    ok: all.filter(found),
+    withCode: missing.filter(isbnOf),
+    noCode: missing.filter((b) => !isbnOf(b)),
+    out: all.filter((b) => !found(b) && outside(b)),
+    misplaced: ck.away.map((id) => byId.get(id)).filter((b) => b && !b.shelves.includes(shelf)),
+    unknown: ck.unknown.filter((i) => !books.some((b) => isbnOf(b) === i)),
+  };
+  r.allWell = !!all.length && !r.withCode.length && !r.noCode.length && !r.misplaced.length && !r.unknown.length;
+  return r;
+}
 function onCheckScan(isbn) {
   if (!CK) return;
-  const list = S.books.filter((b) => isbnOf(b) === isbn);
-  const here = list.find((b) => b.shelves.includes(CK.shelf));
-  if (here) {
-    CK.seen[here.id] = (CK.seen[here.id] || 0) + 1;
-    saveCheck();
-    scanner.beep(true);
-    const n = CK.seen[here.id];
+  const r = checkScan(CK, isbn);
+  saveCheck();
+  scanner.beep(r.k === 'ok');
+  if (r.k === 'ok') {
+    const here = r.book,
+      n = r.n;
     return scanner.log({
       k: 'ok',
       cover: coverHTML(here),
@@ -88,11 +130,8 @@ function onCheckScan(isbn) {
       sub: n > 1 ? `Al suo posto · ${n} copie` : 'Al suo posto',
     });
   }
-  scanner.beep(false);
-  if (list.length) {
-    const b = list[0];
-    if (!CK.away.includes(b.id)) CK.away.push(b.id);
-    saveCheck();
+  if (r.k === 'away') {
+    const b = r.book;
     return scanner.log({
       k: 'dup',
       cover: coverHTML(b),
@@ -106,26 +145,13 @@ function onCheckScan(isbn) {
             : 'In libreria senza scaffale di carta',
     });
   }
-  if (!CK.unknown.includes(isbn)) CK.unknown.push(isbn);
-  saveCheck();
   scanner.log({ k: 'nf', title: `ISBN ${isbn}`, sub: 'Non è in libreria: alla fine puoi aggiungerlo qui' });
 }
 export function openCheckReport() {
   if (!CK) return openShelves();
   const shelf = CK.shelf,
     short = shelfShort(shelf);
-  const books = S.books
-    .filter((b) => b.shelves.includes(shelf))
-    .sort((a, b) => a._a.localeCompare(b._a) || a._t.localeCompare(b._t));
-  const found = (b) => CK.seen[b.id] || CK.here.includes(b.id);
-  const outside = (b) => !!(S.loanOf.get(b.id) || b.heldBy);
-  const ok = books.filter(found);
-  const missing = books.filter((b) => !found(b) && !outside(b));
-  const withCode = missing.filter(isbnOf),
-    noCode = missing.filter((b) => !isbnOf(b));
-  const out = books.filter((b) => !found(b) && outside(b));
-  const misplaced = CK.away.map((id) => S.byId.get(id)).filter((b) => b && !b.shelves.includes(shelf));
-  const unknown = CK.unknown.filter((i) => !S.books.some((b) => isbnOf(b) === i));
+  const { books, ok, withCode, noCode, out, misplaced, unknown, allWell } = checkReport(CK);
   const elsewhere = (b) =>
     b.shelves.length > 1
       ? 'anche in ' +
@@ -203,7 +229,7 @@ export function openCheckReport() {
         '',
         out.map((b) => rowHTML(b, whereIs(b), { noBadges: true, noShelf: true })),
       )}
-      ${!withCode.length && !noCode.length && !away.length && !unknown.length && books.length ? `<p class="lead">Tutto a posto in ${esc(short)}.</p>` : ''}`,
+      ${allWell ? `<p class="lead">Tutto a posto in ${esc(short)}.</p>` : ''}`,
   });
   bindModalBooks(openCheckReport);
   const books_ = modalBody().onclick;

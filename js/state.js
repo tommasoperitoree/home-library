@@ -84,7 +84,7 @@ export function peopleAll() {
 // the same person, or null. The same letters ("Perez" / "Pérez", "J.K." /
 // "J. K."), initials of a full name ("T. T. Sutherland" / "Tui T.
 // Sutherland"), or a typo or two in a name long enough ("Tolkein").
-function knownAuthor(name, people = peopleAll()) {
+export function knownAuthor(name, people = peopleAll()) {
   const k = personKey(name);
   if (!k) return null;
   const same = people.get(k);

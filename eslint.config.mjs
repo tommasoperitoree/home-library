@@ -29,7 +29,7 @@ export default [
   },
   {
     // page.evaluate(() => …) runs in the page.
-    files: ['tests/app.browser.js'],
+    files: ['tests/*.browser.js'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
