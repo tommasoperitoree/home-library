@@ -7,9 +7,23 @@ For whoever changes the code. Setting up the sheet and the script is in [setup.m
 ```
 index.html               the page
 css/style.css            the look: iOS 26 style, Liquid Glass controls, light and dark
-js/app.js                state and every screen
+js/app.js                the entry: loads every screen and starts the app
+js/state.js              the state (S), sorting keys, what every screen reads from a book (status, shelves, authors)
+js/sync.js               loading from the sheet, the changes on their way (act), covers found on the way
+js/chrome.js             building blocks shared by the screens, the tabs
+js/libreria.js           the Libreria tab: search, filters, sorting, the A–Z index, books to complete
+js/io.js                 the Io tab; an author's and a series' page; the Autori and Serie lists
+js/prestiti.js           the Prestiti tab
+js/famiglia.js           the Famiglia tab
+js/wishlist.js           Da comprare
+js/book.js               a book's page
+js/add.js                adding books: shelf, ISBN search, the form, duplicates
+js/add-scan.js           adding by voice and with the camera
+js/menu.js               the ⋯ menu
+js/check.js              the shelf check
 js/api.js                talking to the sheet, the offline copy and queue, demo mode
 js/rules.js              the script's write rules in the browser (the guess shown at once, the demo's "server")
+js/tidy.js               how titles and authors are written: a word-for-word copy from api.gs, not formatted
 js/version.js            the app's version (0 here, stamped at deploy)
 js/covers.js             drawn covers, and finding real ones on the web
 js/scanner.js            barcodes from the camera or a photo
@@ -34,6 +48,7 @@ python3 -m http.server 8000      # then http://localhost:8000/?demo
 node --test                      # tests for the Apps Script code
 npm install && npx playwright install chromium   # once, for the browser test
 npm run test:app                 # the app in a headless browser
+npm run lint                     # ESLint and Prettier (npm run format fixes the layout)
 ```
 
 `npm run test:app` (`tests/app.browser.js`) opens the app on a phone-sized page and uses it like a person would: on `?demo`, open a book, lend it, return it and mark it read; then against the real script code (run by `tests/harness.js`) it goes offline, reads and lends a book and adds one, and checks that everything reaches the sheet once the connection is back. Without the downloaded Chromium it uses the Chrome installed on the computer. CI runs both on every pull request.
