@@ -434,8 +434,11 @@ const isMine = (b, st) => st.k === 'held' && b.heldBy === S.me;
 function cellHTML(b, cap, plain, framed) {
   const st = plain ? { k: '', short: '' } : statusOf(b);
   const caption = cap !== undefined ? cap : framed && isMine(b, st) ? '' : st.short;
-  const label = b.title + (b.author ? ', di ' + b.author : '') + (st.short ? ', ' + st.short : '');
-  return `<button type="button" class="cell${framed ? frameOf(b) : ''}${D.open?.id === b.id ? ' held' : ''}" data-id="${esc(b.id)}" aria-label="${esc(label)}"><span class="cbox">${coverHTML(b, digitalOnly(b))}</span><span class="ct">${esc(b.title)}</span><span class="ca">${esc(b.author || ' ')}</span>${caption ? `<span class="cs ${st.k}${st.late > 0 ? ' late' : ''}">${esc(caption)}</span>` : ''}</button>`;
+  // Its name is the text it shows (title, author, caption), so a screen reader and voice
+  // control say what's on screen; the drawn cover repeats the title and stays silent, and
+  // the status, when the caption doesn't show it, is read but not seen.
+  const unseen = st.short && st.short !== caption ? `<span class="vh">, ${esc(st.short)}</span>` : '';
+  return `<button type="button" class="cell${framed ? frameOf(b) : ''}${D.open?.id === b.id ? ' held' : ''}" data-id="${esc(b.id)}"><span class="cbox" aria-hidden="true">${coverHTML(b, digitalOnly(b))}</span><span class="ct">${esc(b.title)}</span><span class="ca">${b.author ? `<span class="vh">di </span>${esc(b.author)}` : ' '}</span>${caption ? `<span class="cs ${st.k}${st.late > 0 ? ' late' : ''}">${esc(caption)}</span>` : ''}${unseen}</button>`;
 }
 function badgesOf(b, st) {
   return [
@@ -788,7 +791,7 @@ function nowCardHTML(b) {
   const where = b.heldBy === S.me ? '' : whereIs(b);
   const meta = [since && since[0].toUpperCase() + since.slice(1), where].filter(Boolean).join(' · ');
   return `<article class="now">
-    <button type="button" class="now-cover" data-open="${esc(b.id)}" aria-label="Apri ${esc(b.title)}"><span class="cbox">${coverHTML(b)}</span></button>
+    <button type="button" class="now-cover" data-open="${esc(b.id)}" aria-label="Apri ${esc(b.title)}${b.author ? ' ' + esc(b.author) : ''}"><span class="cbox" aria-hidden="true">${coverHTML(b)}</span></button>
     <div class="now-b">
       <p class="now-k">Stai leggendo</p>
       <button type="button" class="now-t" data-open="${esc(b.id)}"><b>${esc(b.title)}</b><span>${esc(b.author || '')}</span></button>
@@ -801,7 +804,7 @@ function nowCardHTML(b) {
 // When nothing is open: the head of the Da leggere queue, one tap to start.
 function nextUpHTML(b) {
   return `<article class="now next">
-    <button type="button" class="now-cover" data-open="${esc(b.id)}" aria-label="Apri ${esc(b.title)}"><span class="cbox">${coverHTML(b)}</span></button>
+    <button type="button" class="now-cover" data-open="${esc(b.id)}" aria-label="Apri ${esc(b.title)}${b.author ? ' ' + esc(b.author) : ''}"><span class="cbox" aria-hidden="true">${coverHTML(b)}</span></button>
     <div class="now-b">
       <p class="now-k">Il prossimo della tua lista</p>
       <button type="button" class="now-t" data-open="${esc(b.id)}"><b>${esc(b.title)}</b><span>${esc(b.author || '')}</span></button>
@@ -1239,7 +1242,7 @@ const wishInLibrary = (w) => {
   return ours().filter((b) => (k ? scanner.normIsbn(b.isbn) === k : b._t === titleKey(w.title) && fold(b.author) === fold(w.author)));
 };
 function wishCellHTML(w, cap) {
-  return `<button type="button" class="cell" data-wish="${esc(w.id)}" aria-label="${esc(w.title + (w.author ? ', di ' + w.author : '') + (cap ? ', ' + cap : ''))}"><span class="cbox">${coverHTML(w)}</span><span class="ct">${esc(w.title)}</span><span class="ca">${esc(w.author || ' ')}</span>${cap ? `<span class="cs">${esc(cap)}</span>` : ''}</button>`;
+  return `<button type="button" class="cell" data-wish="${esc(w.id)}"><span class="cbox" aria-hidden="true">${coverHTML(w)}</span><span class="ct">${esc(w.title)}</span><span class="ca">${w.author ? `<span class="vh">di </span>${esc(w.author)}` : ' '}</span>${cap ? `<span class="cs">${esc(cap)}</span>` : ''}</button>`;
 }
 function wishRowHTML(w, sub) {
   return `<button type="button" class="row brow" data-wish="${esc(w.id)}"><span class="cbox">${coverHTML(w)}</span><span class="rt"><b>${esc(w.title)}</b><span>${esc(sub ?? (w.author || 'Autore non indicato'))}</span>${w.notes ? `<span class="note">${esc(w.notes)}</span>` : ''}</span>${ICON.chev}</button>`;

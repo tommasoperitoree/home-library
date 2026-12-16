@@ -36,7 +36,6 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 ### Screens and looks
 
 - **U1 Books higher up on Libreria** [S]. On a 320×640 phone the first book starts 73% down the screen. "Libri da completare" could become a badge on ⋯, and the toolbar tighter.
-- **U2 Accessibility** [S]. Secondary text below the 4.5:1 contrast minimum (about 70 elements on Libreria); sizes in px, so the iPhone's text-size setting does nothing (use rem); 62 cell labels that don't contain their visible text.
 - **U6 A computer layout** [M]. On a computer it's a stretched phone: a sidebar for the tabs above ~1000 px, the A–Z index next to the grid, a fuller book sheet.
 - **Shared-element transitions between tabs**. A fade today; View Transitions where supported. Polish: after the rest.
 
@@ -208,6 +207,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 ### Look and feel
 
+- Accessibility (WCAG AA, checked with axe on every tab, light and dark: no violations): grey and coloured text at 4.5:1 or more; text in rem from a root that follows the iPhone's text size (`-apple-system-body`), except the tab bar, the A–Z index and the drawn covers; a cover's screen-reader name is the text it shows, the drawn cover's own text silent. [#56]
 - Four tabs (Io, Libreria, Prestiti, Famiglia) in a floating Liquid Glass tab bar, plus a search button; ⋯ and + as glass toolbar buttons; your face beside them on every tab; light and dark; respects Reduce Motion, Reduce Transparency and Increase Contrast. [#9] [#26] [#41]
 - Fraunces (Google Fonts, kept offline by the service worker) for titles, authors, section headings and big numbers; buttons, menus and descriptions stay in the system font. [#27]
 - Home-screen icon in the iOS 26 Liquid Glass style, "Elle + ramo": a glass book on a lit glass shelf with the branch from the stairs leaning over it, on the wall's terracotta. The other designs considered were in `icons/proposals/`, removed in #55 (still in the git history). Android shortcuts Aggiungi / Cerca. [#16]
@@ -322,3 +322,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#53]: https://github.com/tommasoperitoree/home-library/pull/53
 [#54]: https://github.com/tommasoperitoree/home-library/pull/54
 [#55]: https://github.com/tommasoperitoree/home-library/pull/55
+[#56]: https://github.com/tommasoperitoree/home-library/pull/56
