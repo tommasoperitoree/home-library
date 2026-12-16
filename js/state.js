@@ -193,7 +193,7 @@ function prep(b) {
 }
 // A refresh that brings nothing the screens don't already show (including
 // what this device just saved, like a cover it found) doesn't redraw them.
-export const sigOf = (d) => JSON.stringify([d.books, d.loans, d.past, d.review, d.wish, d.settings]);
+export const sigOf = (d) => JSON.stringify([d.books, d.loans, d.past, d.review, d.wish, d.settings, d.apart]);
 export function setData(d) {
   S.settings = d.settings || null;
   applySettings(S.settings); // before prep: subjects and shelves as the sheet lists them
@@ -203,6 +203,7 @@ export function setData(d) {
   S.borrowers = d.borrowers || [];
   S.review = d.review || [];
   S.wish = d.wish || [];
+  S.apart = d.apart || [];
   S.updatedAt = d.updatedAt || S.updatedAt;
   applyFound(S.books);
   derive();
@@ -211,6 +212,15 @@ export function setData(d) {
 // title: the copy on the loan's shelf when there are several.
 export function derive() {
   S.byId = new Map(S.books.map((b) => [b.id, b]));
+  // Editions linked into a work (F8): main BookID → its editions, the main first, then by BookID.
+  S.works = new Map();
+  for (const b of S.books) {
+    const k = workOf(b);
+    (S.works.get(k) || S.works.set(k, []).get(k)).push(b);
+  }
+  for (const [k, list] of S.works)
+    if (list.length < 2) S.works.delete(k);
+    else list.sort((a, b) => (b.id === k) - (a.id === k) || bookNum(a.bookId) - bookNum(b.bookId));
   S.loanOf = new Map();
   for (const l of S.loans) {
     const free = (x) => !S.loanOf.has(x.id);
@@ -414,8 +424,80 @@ export const shelvesAll = () => {
 };
 export const seriesAll = () => {
   const m = new Map();
-  for (const b of S.books) if (b.series) (m.get(b.series) || m.set(b.series, []).get(b.series)).push(b);
+  for (const b of works(S.books)) if (b.series) (m.get(b.series) || m.set(b.series, []).get(b.series)).push(b);
   return [...m.entries()]
     .map(([name, list]) => ({ name, list: list.sort((a, b) => a._s.localeCompare(b._s) || a._t.localeCompare(b._t)) }))
     .sort((a, b) => fold(a.name).localeCompare(fold(b.name)));
 };
+
+/* ---------- editions of one book (F8) ---------- */
+// Each edition is a book of its own (its ISBN, cover, shelves, copies, loans);
+// editions in the same language a person linked are one work: Edition Of
+// (b.editionOf) holds the BookID of the work's main edition.
+const bookNum = (id) => {
+  const m = String(id || '').match(/^B(\d+)$/);
+  return m ? Number(m[1]) : Infinity;
+};
+/** The key of b's work: its main edition's id (its own when it has none). */
+export const workOf = (b) => (b.editionOf && b.editionOf !== b.id && S.byId?.has(b.editionOf) ? b.editionOf : b.id);
+/** Every edition of b's work, the main first, then by BookID; [b] when it has none. */
+export const editionsOf = (b) => S.works?.get(workOf(b)) || [b];
+/** The edition a work is shown as: its main, or, with the main no longer in the house, the first edition still here. */
+export const shownOf = (b) => {
+  const eds = editionsOf(b);
+  return (away(eds[0]) && eds.find((e) => !away(e))) || eds[0];
+};
+/** Each work once, in the order given: the first of its editions in `list`. */
+export const perWork = (list) => {
+  const seen = new Set();
+  return list.filter((b) => {
+    const k = workOf(b);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+};
+/** Each work among `list` once, as the edition it's shown as. */
+export const works = (list) => perWork(list).map(shownOf);
+// Reading is per work: read, reading or Da leggere in any of its editions.
+/** The edition of b's work that `m` has in `key` ('reading', 'toRead'), or undefined. */
+export const editionWith = (b, key, m = S.me) => (m ? editionsOf(b).find((e) => e[key] && m in e[key]) : undefined);
+/** Whether `m` read any edition of b's work. */
+export const workReadBy = (b, m = S.me) => !!m && editionsOf(b).some((e) => e.readBy.includes(m));
+/** The latest day `m` finished any edition of b's work ('yyyy-mm-dd' or ''). */
+export const workReadOn = (b, m) =>
+  editionsOf(b)
+    .map((e) => readOn(e, m))
+    .sort()
+    .pop() || '';
+/** Everyone who read any edition, in the order the editions list them. */
+export const workReaders = (b) => [...new Set(editionsOf(b).flatMap((e) => e.readBy))];
+/** Who has a copy of any edition off its shelf. */
+export const workHolders = (b) => [...new Set(editionsOf(b).flatMap(holders))];
+/** Pairs of our books that may be editions of one work, not yet linked and not said apart: [[a, b]]. */
+export function editionPairs() {
+  const apart = new Set((S.apart || []).map((x) => x.slice().sort().join('|')));
+  const by = new Map();
+  for (const b of S.books) {
+    const k = api.workKey(api.toCompact(b));
+    if (k) (by.get(k) || by.set(k, []).get(k)).push(b);
+  }
+  const out = [];
+  for (const list of by.values()) {
+    if (list.length < 2) continue;
+    const sorted = list.slice().sort((a, b) => bookNum(a.bookId) - bookNum(b.bookId));
+    for (let i = 0; i < sorted.length; i++)
+      for (let j = i + 1; j < sorted.length; j++) {
+        const [a, b] = [sorted[i], sorted[j]];
+        if (!a.bookId || !b.bookId || workOf(a) === workOf(b)) continue;
+        if (apart.has([a.bookId, b.bookId].sort().join('|'))) continue;
+        if (api.sameWork(api.toCompact(a), api.toCompact(b))) out.push([a, b]);
+      }
+  }
+  return out;
+}
+/** Books of ours that may be another edition of `x` (a book about to be added: { title, author, lang, isbn, seriesNo }), as the works they'd join. */
+export function sameWorkAs(x) {
+  const c = api.toCompact({ shelves: [], held: [], readBy: [], ...x });
+  return works(S.books.filter((b) => api.sameWork(c, api.toCompact(b))));
+}

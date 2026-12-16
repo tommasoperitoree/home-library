@@ -21,7 +21,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 ### Books and reading
 
 - **F7 A rating or a note with Letto; Consiglia a…** [S]. A one-line note or stars when finishing a book; **Consiglia a…** puts it on another person's Da leggere, saying who suggested it.
-- **F8 Missing volumes; other editions** [S]. "Hai 1, 2 e 4: manca il 3" on a series; "ce l'abbiamo in un'altra edizione" when scanning or adding a wish (same work, another ISBN).
+- **F8 Missing volumes** [S]. "Hai 1, 2 e 4: manca il 3" on a series. (Its other half, other editions, is done: [#81].)
 
 ### Loans
 
@@ -56,6 +56,7 @@ Nothing left from the December 2026 review.
 - **10 Dec** (#27–#31): Fraunces for titles and numbers, frames for books you have and have read; Letti by year; Da leggere in your own order; books lent to us.
 - **11 Dec** (#32–#37): Da comprare, the family's wishlist, with the iOS Shortcut; the Settings tab for shelves, family and subjects; changes made offline wait on the phone; the first browser test.
 - **14 Dec** (#38–#41): authors spelled one way, author pages, subjects by title, Controlla uno scaffale, AA.VV. for authorless books; changes shown at once while the sheet catches up, a faster Libreria, the new toolbar.
+- **16 Dec** (#81): editions of one book linked into a work: one tile in Libreria, the editions on the book's page, reading counted per work, the scanner and the add form asking.
 - **15 Dec** (#42–#50): the Filtri button and the A–Z gutter; cover photos from the phone, cropped by four corners and straightened; the review and its fixes: Drive trash, text kept as text in the sheet, the key out of URLs, waiting changes kept on a new key, enrichment every 15 minutes, ZXing checked by hash, writes done exactly once, copies that add up, and the family's names and faces out of the public code.
 
 ## At a glance
@@ -118,6 +119,7 @@ Nothing left from the December 2026 review.
 - Copies stepper (it sends +1/−1, so two people pressing at once add up [#49]); move shelf; copy on another shelf; change cover; edit; remove (refused while on loan; the second tap says whose reads and Da leggere go with it [#49]). [#6] [#9] [#15]
 - Da leggere / Sto leggendo / Letto toggles with a line saying since when. [#19] [#23]
 - Strips with the rest of the series and other books by the author ("Altri di …" per person, with Vedi tutti). [#9] [#39]
+- **Editions of one book (F8)**: each edition keeps its own row and BookID (ISBN, cover, publisher, year, shelves, copies, loans, holders); editions in the same language a person linked are one work (Books column **Edition Of**, `eo`: the main edition's BookID). Libreria shows a work once ("2 edizioni", " · 1 in prestito"; the main's cover; a filter or a search matches if any edition does; Titoli counts works, Copie every copy), and so do search, series, author pages and the Nuovo prestito picker. The book's page lists **Edizioni in casa** (cover, publisher, year, ISBN, shelves with copies, who has it or its loan, "Questa"); tapping one switches to it, and every action acts on that edition. Reading is per work: Letto, Sto leggendo and Da leggere show for the whole work, starting or finishing one takes the work off your Da leggere, undoing Letto takes away the reads of every edition, and Io, Famiglia and author pages count a work once. Linked by a person only: Libreria's "N libri forse in più edizioni" (Stessa opera: collegale / Sono libri diversi, kept in `EDITIONS_APART`), a scan ("Un'altra edizione di «…»?", `scanIsbn` status `otherEdition`), the add form, or Modifica → Altra edizione di… (Scollega da questa opera undoes it). A wish for a book we own says "Ce l'abbiamo già". Actions `linkEditions`, `unlinkEdition`, `keepApart`; the script keeps a work flat, refuses translations and books lent to us, and Rimuovi on the main makes the lowest BookID left the new one. [#81]
 
 ### Adding books
 
@@ -247,7 +249,8 @@ Nothing left from the December 2026 review.
 ## Rules we settled on
 
 - **One row per book, several shelves, copies counted per shelf.** Library lists the book's shelves ("A, B"); Copies is the total and never fewer than the shelves (the script, the app and `onEdit` all raise it); **Copies Per Shelf** ("1, 2", in Library's order) says how many are on each, and is left empty when Copies alone says it (one each, the extras on the first). The script and the app share one rule (shelfCounts / fitCounts): they always add up to Copies, more going on the first shelf and fewer coming off the first ones with two or more; typing Copies Per Shelf by hand sets Copies. Lending or holding never changes Library; moving one copy ("Cambia scaffale"), putting one back on another shelf than it left (it moves there), + and − (which ask the shelf when there are more) do. [#79] Returning a loan to a shelf also clears Held By, when the book has one copy. [#15] [#78]
-- **Same book** = same ISBN, or no ISBN and the same title and author. Another edition is another book. "Unisci i doppioni" merges the old one-row-per-shelf duplicates and lists the doubtful ones. [#15]
+- **Same book** = same ISBN, or no ISBN and the same title and author. Another edition is another book, with its own row and BookID; editions in the same language can be linked into a work (Edition Of), never translations. "Unisci i doppioni" merges the old one-row-per-shelf duplicates and lists the doubtful ones. [#15] [#81]
+- **Same work** (proposed, never linked by itself) = the same language, the same authors (one person however spelled), the same main title (before the first ". ", accents and a leading article aside) and two different ISBNs; never a book lent to us or one no longer in the house, never two different volume numbers of a series. `workKey_` / `sameWork_` in `editions.gs` and `workKey` / `sameWork` in `js/rules.js`, checked against each other. A work stays flat: Edition Of always names the main edition. A Gone edition stays linked (its reads count); with the main gone, the first edition still in the house is the one shown. [#81]
 - **Titles** are "Titolo. Sottotitolo" (`tidyTitle_`): applied to new rows, edits and catalogue lookups; `tidyTitles` (one-time) fixed the old ones. [#15]
 - **Loan beats hand:** a book on loan shows as lent even if someone at home is marked as holding it. [#8]
 - **ToReview** only holds scanned ISBNs no catalogue knows. Found books go straight to Books; a confirmed miss is retried at most once a day, and the app lists it as "da completare" until someone types it in. [#5] [#7] [#10]
@@ -267,6 +270,7 @@ Things weighed and settled, so they aren't reopened by accident.
 - **No separate backup (F9 dropped)**: the sheet's own version history is enough for the family (Dec 2026).
 - **Books no longer ours stay in Books** (Gone), so the reading history outlives the book; Rimuovi is only for mistakes. A book lent to us and given back is Gone = Restituito, not removed.
 - **Cover photos are straightened**, not just cropped: covers photographed at an angle are the usual case. [#45]
+- **Editions are linked, not merged** (Dec 2026): each edition keeps its own Books row and BookID (its ISBN, cover, publisher, year, shelves, copies, loans, holders). Editions of one book in the same language are linked into a work; translations are never linked (the script refuses: series and the Lingua filter are per language). Nothing is linked unless a person confirms it; a pair said to be different books isn't proposed again on any phone. [#81]
 - **Kept from the review as done well:** the Amazon fetch allows only Amazon's hosts and checks every redirect; every value put into HTML is escaped; cover links must be `https:`; uploads are checked for type and size.
 
 ## How changes are made
@@ -356,3 +360,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#78]: https://github.com/tommasoperitoree/home-library/pull/78
 [#79]: https://github.com/tommasoperitoree/home-library/pull/79
 [#80]: https://github.com/tommasoperitoree/home-library/pull/80
+[#81]: https://github.com/tommasoperitoree/home-library/pull/81

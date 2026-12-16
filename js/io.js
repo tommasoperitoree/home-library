@@ -48,6 +48,10 @@ import {
   holders,
   freeShelves,
   andList,
+  perWork,
+  works,
+  editionWith,
+  workReadBy,
 } from './state.js';
 import { act, queuedNow, humanError, withId } from './sync.js';
 import { cellHTML, rowHTML, stripHTML, notice, renderAll } from './chrome.js';
@@ -191,21 +195,20 @@ export function renderIo() {
   // Con te: every book off its shelf with you, the one you're reading too: all go back.
   const held = S.books.filter(heldByMe);
   const lent = S.loans.filter((l) => l.lentBy === S.me);
-  const read = S.books.filter((b) => b.readBy.includes(S.me));
+  // Each work once (F8), as the edition read last.
   const byFinish = (a, b) => readOn(b, S.me).localeCompare(readOn(a, S.me)) || a._t.localeCompare(b._t);
+  const read = perWork(S.books.filter((b) => b.readBy.includes(S.me)).sort(byFinish));
   const readYear = read.filter((b) => readOn(b, S.me).startsWith(YEAR)).sort(byFinish);
   // Leggendo ora: the one started last first.
-  const reading = S.books
-    .filter((b) => S.me in b.reading)
-    .sort((a, b) => startedOn(b, S.me).localeCompare(startedOn(a, S.me)) || a._t.localeCompare(b._t));
+  const reading = perWork(S.books.filter((b) => S.me in b.reading)).sort(
+    (a, b) => startedOn(b, S.me).localeCompare(startedOn(a, S.me)) || a._t.localeCompare(b._t),
+  );
   // Da leggere: the order you dragged them into, then the rest oldest wish first, like a queue.
   const place = (b) => b.toReadOrder?.[S.me] || Infinity;
-  const next = S.books
-    .filter((b) => S.me in b.toRead && !(S.me in b.reading))
-    .sort(
-      (a, b) =>
-        place(a) - place(b) || (a.toRead[S.me] || '').localeCompare(b.toRead[S.me] || '') || a._t.localeCompare(b._t),
-    );
+  const next = perWork(S.books.filter((b) => S.me in b.toRead && !editionWith(b, 'reading'))).sort(
+    (a, b) =>
+      place(a) - place(b) || (a.toRead[S.me] || '').localeCompare(b.toRead[S.me] || '') || a._t.localeCompare(b._t),
+  );
   const recent = ours()
     .filter((b) => b.added)
     .sort((a, b) => b.added.localeCompare(a.added))
@@ -497,13 +500,14 @@ export function openSeries(name, back) {
 }
 // rowHTML's options on the author's and series' lists: where the book stands
 // for you; "Stai leggendo" says you have it, so "Ce l'hai tu" goes.
-const meOpts = (b) => ({ tag: meTag(b), notHeld: !!S.me && S.me in b.reading });
+const meOpts = (b) => ({ tag: meTag(b), notHeld: !!editionWith(b, 'reading') });
 // Where a book stands for you, as a tag on the author's and series' lists.
 export function meTag(b) {
   if (!S.me) return '';
-  if (b.reading?.[S.me] !== undefined) return '<span class="badge held">Stai leggendo</span>';
-  if (b.readBy.includes(S.me)) return '<span class="badge read">Letto</span>';
-  if (b.toRead?.[S.me] !== undefined) return '<span class="badge">Da leggere</span>';
+  // Any edition of its work (F8).
+  if (editionWith(b, 'reading')) return '<span class="badge held">Stai leggendo</span>';
+  if (workReadBy(b)) return '<span class="badge read">Letto</span>';
+  if (editionWith(b, 'toRead')) return '<span class="badge">Da leggere</span>';
   return '';
 }
 // An author's page: every book of theirs we have (co-written ones too), who
@@ -512,13 +516,14 @@ export function openAuthor(name, back) {
   const k = personKey(name);
   const p = peopleAll().get(k);
   const shown = p ? p.name : name;
-  const list = S.books.filter(byPerson(k)).sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t));
+  // Each work once, as the edition it's shown as (F8).
+  const list = works(S.books.filter(byPerson(k))).sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t));
   const mine = list.filter((b) => !away(b)),
     lent = list.filter(notOurs),
     left = list.filter((b) => gone(b) && !notOurs(b));
   const wishes = S.wish.filter(byPerson(k));
   const readers = MEMBERS.map((m) => m.name)
-    .map((m) => [m, list.filter((b) => b.readBy.includes(m)).length])
+    .map((m) => [m, list.filter((b) => workReadBy(b, m)).length])
     .filter(([, n]) => n);
   const others = [...new Set(list.flatMap((b) => authorsOf(b.author)).filter((n) => personKey(n) !== k))];
   const sub = (b) =>
@@ -537,7 +542,7 @@ export function openAuthor(name, back) {
   openModal({
     title: '',
     left: back ? { label: 'Indietro', fn: back } : { label: 'Chiudi', fn: closeModal },
-    body: `<div class="hello wish"><b>${esc(shown)}</b><p>${[plural(mine.length, 'libro', 'libri') + ' in casa', S.me ? plural(list.filter((b) => b.readBy.includes(S.me)).length, 'letto', 'letti') + ' da te' : ''].filter(Boolean).join(' · ')}</p></div>
+    body: `<div class="hello wish"><b>${esc(shown)}</b><p>${[plural(mine.length, 'libro', 'libri') + ' in casa', S.me ? plural(list.filter((b) => workReadBy(b)).length, 'letto', 'letti') + ' da te' : ''].filter(Boolean).join(' · ')}</p></div>
       ${readers.length ? `<p class="gh">Chi l'ha letto</p><div class="group pad"><span class="faces-inl">${readers.map(([m, n]) => `${face(m, 22)}<span>${esc(m)} · ${n}</span>`).join('')}</span></div>` : ''}
       ${sec(
         'In casa',
@@ -579,12 +584,12 @@ export function openAuthor(name, back) {
 export function authorsAll() {
   const people = peopleAll(),
     count = new Map();
-  for (const b of ours())
+  for (const b of perWork(ours()))
     for (const n of new Set(authorsOf(b.author).map(personKey))) {
       if (!n || n === personKey(NO_AUTHOR)) continue;
       const c = count.get(n) || { n: 0, read: 0 };
       c.n++;
-      if (S.me && b.readBy.includes(S.me)) c.read++;
+      if (workReadBy(b)) c.read++;
       count.set(n, c);
     }
   return [...count]

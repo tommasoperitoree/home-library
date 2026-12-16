@@ -12,6 +12,7 @@
 //     subjects, notes, copies (when > 1), f: digital formats ("Kindle, Apple Books"),
 //     or "Da altri" for a book lent to us; bf: who lent it,
 //     g: why it's no longer in the house (Regalato, Venduto, Perso, Restituito),
+//     eo: the BookID of the main edition of its work (editions.gs),
 //     added: 'yyyy-mm-dd',
 //     rb: [read by, family order], rd: { reader: 'yyyy-mm-dd' finished },
 //     tr: { reader: 'yyyy-mm-dd' added to their Da leggere },
@@ -44,6 +45,7 @@ function _bookReader_(header, reads, toRead, reading, order) {
     'format',
     'borrowedfrom',
     'gone',
+    'editionof',
   ].forEach((k) => {
     idx[k] = header.indexOf(k);
   });
@@ -83,6 +85,7 @@ function _bookReader_(header, reads, toRead, reading, order) {
     put('f', joinShelves_(normalizeFormats_(str('format'))));
     put('bf', str('borrowedfrom'));
     put('g', str('gone'));
+    put('eo', str('editionof'));
     const added = raw('added');
     if (isDate_(added)) book.added = Utilities.formatDate(added, tz, 'yyyy-MM-dd');
     // Who read it: the ReadLog, plus the old ReadBy column until prepareSheet folds it in.
@@ -339,7 +342,22 @@ function handleAddBook(ss, p) {
   const isbn = String(p.isbn || '').trim();
   // An ISBN-only add lands with a blank Title; runEnrichmentBatch (enrich.gs) fills it in.
   if (!title && !isbn) return jsonResponse({ error: 'title or isbn is required' });
+  const editionOf = String(p.editionOf || '').trim();
   return withLock_(() => {
+    // Another edition of a book we have (a person said so): same language, not lent to us.
+    let main = '';
+    if (editionOf) {
+      const t = _booksTable_(ss),
+        k = _idIndex_(t, editionOf); // editions.gs
+      if (k < 0) return jsonResponse({ error: 'book not found: ' + editionOf });
+      const lang = normalizeLanguage(p.language || (title ? 'Italian' : '')) || 'Italian';
+      if (_langAt_(t, k) !== lang)
+        return jsonResponse({ error: 'Le traduzioni non si collegano: serve la stessa lingua' });
+      if (_lentToUsAt_(t, k) || normalizeFormats_(p.format).indexOf(NOT_OURS) >= 0)
+        return jsonResponse({ error: 'Un libro prestato da altri non si collega ad altre edizioni' });
+      main = _mainOf_(t, k);
+      _ensureColumn_(t, EDITION_OF);
+    }
     const row = _appendBooksRow_(ss, {
       title: title,
       author: p.author,
@@ -358,6 +376,7 @@ function handleAddBook(ss, p) {
       heldby: p.heldBy,
       format: joinShelves_(normalizeFormats_(p.format)),
       borrowedfrom: String(p.borrowedFrom || '').trim(),
+      editionof: main,
       added: new Date(),
     });
     // A book typed in for a scanned ISBN no catalogue knew: it's no longer waiting.
@@ -447,12 +466,17 @@ function handleDeleteBook(ss, p) {
     const i = _needBookIndex_(t, p);
     const id = t.col('bookid') >= 0 ? String(t.values[i][t.col('bookid')] || '').trim() : '';
     if (_onLoan_(ss, t, i)) return jsonResponse({ error: 'Il libro è in prestito: segna prima la restituzione' });
+    // The main edition of a work: the others get a new one first (editions.gs).
+    const rest = _beforeDeleteEdition_(t, i);
     t.sheet.deleteRow(i + 1);
     if (id) {
       _deleteReads_(ss, id, null);
       _deleteToRead_(ss, id, null);
     }
-    return jsonResponse({ ok: true, deletedRow: i + 1 });
+    if (!rest.length) return jsonResponse({ ok: true, deletedRow: i + 1 });
+    const after = _booksTable_(ss);
+    const books = rest.map((x) => _bookAt_(ss, _idIndex_(after, x) + 1));
+    return jsonResponse({ ok: true, deletedRow: i + 1, books });
   });
 }
 

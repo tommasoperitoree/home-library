@@ -177,11 +177,85 @@ test('parity: every write gives the same library through the script and through 
       'saveWish',
       () => ({ title: 'Il Gattopardo', author: 'Giuseppe Tomasi di Lampedusa', requestedBy: 'Sara' }),
     ],
+    // Editions (F8): linked when added or later, reading per work, translations refused, the main removed.
+    [
+      'another edition, linked as it is added',
+      'addBook',
+      () => ({
+        title: 'Lessico famigliare',
+        author: 'Natalia Ginzburg',
+        shelf: shelfB,
+        isbn: '9788804668237',
+        publisher: 'Mondadori',
+        editionOf: added.lessico,
+      }),
+      { name: 'lessico2' },
+    ],
+    [
+      'a third edition, added on its own',
+      'addBook',
+      () => ({
+        title: 'Lessico famigliare : romanzo',
+        author: 'Natalia Ginzburg',
+        shelf: shelfA,
+        isbn: '9788806180010',
+      }),
+      { name: 'lessico3' },
+    ],
+    [
+      'a translation',
+      'addBook',
+      () => ({ title: 'Lessico famigliare', author: 'Natalia Ginzburg', language: 'English', isbn: '9781681370088' }),
+      { name: 'lexicon' },
+    ],
+    [
+      'a translation added as an edition: refused',
+      'addBook',
+      () => ({ title: 'Family Lexicon', language: 'English', isbn: '9781681370089', editionOf: added.lessico }),
+      { refused: true },
+    ],
+    ['linked from the tip', 'linkEditions', () => ({ main: added.lessico, other: added.lessico3 })],
+    [
+      'a translation linked: refused',
+      'linkEditions',
+      () => ({ main: added.lessico, other: added.lexicon }),
+      { refused: true },
+    ],
+    [
+      'a book with itself: refused',
+      'linkEditions',
+      () => ({ main: added.lessico, other: added.lessico }),
+      { refused: true },
+    ],
+    [
+      'one lent to us',
+      'addBook',
+      () => ({ title: 'Lessico famigliare', author: 'Natalia Ginzburg', isbn: '9788806224127', format: 'Da altri' }),
+      { name: 'lent' },
+    ],
+    [
+      'a book lent to us: refused',
+      'linkEditions',
+      () => ({ main: added.lessico, other: added.lent }),
+      { refused: true },
+    ],
+    ['Sara wants one edition', 'setToRead', () => ({ id: added.lessico2, member: 'Sara' })],
+    ['and another one: nothing added', 'setToRead', () => ({ id: added.lessico3, member: 'Sara' })],
+    ['Sara starts a third', 'setReading', () => ({ id: added.lessico, member: 'Sara', date: '2026-12-02' })],
+    ['Marco wants one', 'setToRead', () => ({ id: added.lessico3, member: 'Marco' })],
+    ['and reads another', 'setRead', () => ({ id: added.lessico2, member: 'Marco', date: '2026-12-05' })],
+    ['and again on a third', 'setRead', () => ({ id: added.lessico, member: 'Marco', date: '2026-12-06' })],
+    ['Letto undone on the work', 'setRead', () => ({ id: added.lessico3, member: 'Marco', read: false })],
+    ['the main unlinked: a new main', 'unlinkEdition', () => ({ id: added.lessico })],
+    ['linked back, to the other main', 'linkEditions', () => ({ main: added.lessico, other: added.lessico2 })],
+    ['one edition given away stays linked', 'markGone', () => ({ id: added.lessico3, reason: 'Regalato' })],
+    ['two books said apart', 'keepApart', () => ({ a: added.lessico, b: added.lexicon })],
     ['removed by mistake', 'deleteBook', () => ({ id: added.lessico, title: 'Lessico famigliare' })],
+    ['the last two unlinked', 'unlinkEdition', () => ({ id: added.lessico3 })],
   ];
 
   const diffs = [];
-  for (const [what, action, make] of steps) {
+  for (const [what, action, make, opt = {}] of steps) {
     const p = make();
     const s = R.post({ action, token: T, ...p });
     let l;
@@ -190,13 +264,20 @@ test('parity: every write gives the same library through the script and through 
     } catch (e) {
       l = { error: e.message };
     }
+    if (opt.refused) {
+      if (!s.error || !l.error || s.error !== l.error)
+        diffs.push(`${what}: script ${s.error || 'ok'}, app ${l.error || 'ok'}`);
+      continue;
+    }
     if (s.error || l.error) {
       diffs.push(`${what}: script ${s.error || 'ok'}, app ${l.error || 'ok'}`);
       continue;
     }
     if (action === 'addBook') {
       added = added || {};
-      added[{ 'Lessico famigliare': 'lessico', Stoner: 'stoner', 'Il nome della rosa': 'rosa' }[p.title]] = s.book.id;
+      const name =
+        opt.name || { 'Lessico famigliare': 'lessico', Stoner: 'stoner', 'Il nome della rosa': 'rosa' }[p.title];
+      if (name) added[name] = s.book.id;
     }
     if (action === 'lendBook') loan = s.loanId;
     if (action === 'updateBook' && p.id === id && s.book) t = s.book.t;
@@ -217,13 +298,59 @@ test('parity: every write gives the same library through the script and through 
       ...differences('loan', loansOf(app.loans), loansOf(now.loans), 'id'),
       ...differences('returned loan', loansOf(app.past || []), loansOf(now.past || []), 'id'),
       ...differences('wish', wishesOf(app.wish), wishesOf(now.wish || []), 'w'),
+      ...(same(app.apart || [], now.apart || [])
+        ? []
+        : [`apart: app ${JSON.stringify(app.apart)}, script ${JSON.stringify(now.apart)}`]),
     ];
+    // What the answer says changed: the same books on both sides (the app merges them).
+    const ids = (r) => [r.book?.id, ...(r.books || []).map((b) => b.id)].filter(Boolean).sort();
+    if (!same(ids(s), ids(l))) d.push(`answer's books: app ${ids(l)}, script ${ids(s)}`);
     if (d.length) {
       diffs.push(`${what} (${action}):\n  ${d.join('\n  ')}`);
       break;
     } // the next steps would only repeat it
   }
   assert.deepEqual(diffs, [], diffs.join('\n\n'));
+});
+
+test('parity: the same-work key (F8) gives the same answer in the app and in the script', async () => {
+  const { sameWork, workKey } = await import('../js/rules.js');
+  const R = makeRuntime();
+  const base = { t: 'Lessico famigliare', a: 'Natalia Ginzburg', isbn: '9788806219505' };
+  const other = { ...base, isbn: '9788804668237' };
+  // [what, a, b, are they editions of one work?]
+  const cases = [
+    ['same title and author, another ISBN', base, other, true],
+    ['a subtitle', base, { ...other, t: 'Lessico famigliare. Romanzo' }, true],
+    ['a leading article and accents', { ...base, t: "L'isola del tesoro" }, { ...other, t: 'Isola del tesòro' }, true],
+    ['the author spelled another way', base, { ...other, a: 'NATALIA  Ginzburg' }, true],
+    [
+      'two authors in another order',
+      { ...base, a: 'Carlo Fruttero, Franco Lucentini' },
+      { ...other, a: 'Franco Lucentini; Carlo Fruttero' },
+      true,
+    ],
+    ['a volume number on one only', { ...base, sn: 'Opere', so: '2' }, other, true],
+    ['a translation', base, { ...other, lang: 'English' }, false],
+    ['two translations in the same language', { ...base, lang: 'English' }, { ...other, lang: 'English' }, true],
+    ['the same ISBN: the same book', base, { ...base }, false],
+    ['an ISBN-10 and its ISBN-13', { ...base, isbn: '8806219502' }, { ...base, isbn: '9788806219505' }, false],
+    ['no ISBN on one', base, { ...other, isbn: '' }, false],
+    ['a book lent to us', base, { ...other, f: 'Da altri' }, false],
+    ['a book no longer in the house', base, { ...other, g: 'Regalato' }, false],
+    ['two volumes of a series', { ...base, so: '1' }, { ...other, so: '2' }, false],
+    ['another title', base, { ...other, t: 'Le voci della sera' }, false],
+    ['another author', base, { ...other, a: 'Cesare Pavese' }, false],
+    ['no author', { ...base, a: '' }, { ...other, a: '' }, false],
+  ];
+  const out = [];
+  for (const [what, a, b, want] of cases) {
+    const app = sameWork(a, b),
+      script = R.ctx.sameWork_(a, b);
+    if (app !== want || script !== want) out.push(`${what}: want ${want}, app ${app}, script ${script}`);
+    if (workKey(a) !== R.ctx.workKey_(a)) out.push(`${what}: key app ${workKey(a)}, script ${R.ctx.workKey_(a)}`);
+  }
+  assert.deepEqual(out, [], out.join('\n'));
 });
 
 test('parity: the tidy rules in js/tidy.js are the same text as in apps-script/tidy.gs', () => {

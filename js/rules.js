@@ -90,6 +90,58 @@ const fold = (s) =>
 const todayISO = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+// An ISBN-10 or 13 as its ISBN-13 digits ('' for none), like isbnKey_ in apps-script/shelves.gs.
+export function isbn13(s) {
+  const d = String(s ?? '')
+    .replace(/[^0-9X]/gi, '')
+    .toUpperCase();
+  if (d.length !== 10) return d;
+  const c = '978' + d.slice(0, 9);
+  let t = 0;
+  for (let i = 0; i < 12; i++) t += +c[i] * (i % 2 ? 3 : 1);
+  return c + ((10 - (t % 10)) % 10);
+}
+// Editions of one book (F8). Two books (compact format) that may be editions
+// of one work: the same language, the same authors (one person, however
+// spelled), the same main title (before the first ". ", accents and a leading
+// article aside) and different ISBNs; never a book lent to us or one no longer
+// in the house, and never two different volume numbers of a series. Like
+// workKey_ / sameWork_ in apps-script/editions.gs: keep the two the same.
+export function workKey(b) {
+  if (!b || b.g || splitShelves(b.f).includes(NOT_OURS)) return '';
+  const fold = (s) =>
+    String(s ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  const main = fold(String(b.t || '').split('. ')[0])
+    .replace(/^(il|lo|la|i|gli|le|un|uno|una|the|a|an|el|los|las)\s+|^(l|un|dell|nell|all)['’]\s*/, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const who = String(b.a || '')
+    .split(/\s*[,;]\s*/)
+    .map((n) => fold(n).replace(/[^a-z0-9]/g, ''))
+    .filter(Boolean)
+    .sort()
+    .join('+');
+  if (!main || !who) return '';
+  return (b.lang || 'Italian') + '|' + who + '|' + main;
+}
+export function sameWork(a, b) {
+  const k = workKey(a);
+  if (!k || k !== workKey(b)) return false;
+  const ia = isbn13(a.isbn),
+    ib = isbn13(b.isbn);
+  if (!ia || !ib || ia === ib) return false;
+  const sa = String(a.so ?? '').trim(),
+    sb = String(b.so ?? '').trim();
+  return !(sa && sb && sa !== sb);
+}
+const bookNum = (id) => {
+  const m = String(id || '').match(/^B(\d+)$/);
+  return m ? Number(m[1]) : Infinity;
+};
+
 import { tidyTitle_, tidyAuthor_, isAuthorless_, NO_AUTHOR } from './tidy.js';
 export const tidyTitle = tidyTitle_;
 export const tidyAuthor = tidyAuthor_;
@@ -195,6 +247,53 @@ export function localScript(look = {}) {
     const d = key(s).toUpperCase();
     return d.length === 10 ? to13(d) : d;
   };
+  // Editions (apps-script/editions.gs): the main edition of b's work, the work's books (the main first).
+  const mainOf = (b) => {
+    let id = b.id,
+      eo = b.eo;
+    for (let n = 0; eo && eo !== id && n < 5; n++) {
+      const x = db.books.find((y) => y.id === eo);
+      if (!x) break;
+      id = eo;
+      eo = x.eo;
+    }
+    return id;
+  };
+  const work = (main) => {
+    const list = db.books.filter((x) => x.id !== main && mainOf(x) === main);
+    const m = db.books.find((x) => x.id === main);
+    return m ? [m, ...list] : list;
+  };
+  const workOf = (b) => work(mainOf(b));
+  const others = (b) => (workOf(b).length > 1 ? workOf(b).filter((x) => x !== b) : []);
+  const withOthers = (b, extra) => {
+    const o = others(b);
+    return ok(b, { ...extra, ...(o.length ? { books: o.map(clone) } : {}) });
+  };
+  const langOf = (b) => b.lang || 'Italian';
+  const lentToUs = (b) => splitShelves(b.f).includes(NOT_OURS);
+  const setEo = (b, v) => {
+    if (v) b.eo = v;
+    else delete b.eo;
+  };
+  // The editions left: the lowest BookID is the main, the others point at it; one alone is no work.
+  const repoint = (rest) => {
+    const sorted = rest.slice().sort((a, b) => bookNum(a.id) - bookNum(b.id) || a.r - b.r);
+    sorted.forEach((x, n) => setEo(x, n && sorted.length > 1 ? sorted[0].id : ''));
+  };
+  const cantLink = (a, b) =>
+    a === b
+      ? "Un libro non può essere un'edizione di sé stesso"
+      : lentToUs(a) || lentToUs(b)
+        ? 'Un libro prestato da altri non si collega ad altre edizioni'
+        : langOf(a) !== langOf(b)
+          ? 'Le traduzioni non si collegano: serve la stessa lingua'
+          : '';
+  const dropFrom = (x, k, m) => {
+    if (!x[k]) return;
+    delete x[k][m];
+    if (!Object.keys(x[k]).length) delete x[k];
+  };
   const dropWishes = (wishId, isbn) => {
     const k = isbnKey(isbn),
       gone = db.wish.filter((w) => w.w === wishId || (k && isbnKey(w.isbn) === k)).map((w) => w.w);
@@ -212,6 +311,17 @@ export function localScript(look = {}) {
     },
     run(a, p) {
       if (a === 'addBook') {
+        // Another edition of a book we have, said by a person: same language, not lent to us.
+        let main = '';
+        if (p.editionOf) {
+          const of = db.books.find((x) => x.id === p.editionOf);
+          if (!of) throw new Error('book not found: ' + p.editionOf);
+          if (langOf(of) !== (p.language || (p.title ? 'Italian' : '') || 'Italian'))
+            throw new Error('Le traduzioni non si collegano: serve la stessa lingua');
+          if (lentToUs(of) || splitShelves(p.format).includes(NOT_OURS))
+            throw new Error('Un libro prestato da altri non si collega ad altre edizioni');
+          main = mainOf(of);
+        }
         // Like _appendBooksRow_: tidied, and "AA.VV." for a dictionary or a songbook without an author.
         const t = tidyTitle_(p.title),
           au = p.author ? tidyAuthor_(p.author) : isAuthorless_(t) ? NO_AUTHOR : '';
@@ -229,6 +339,7 @@ export function localScript(look = {}) {
           ['subjects', p.subjects],
           ['f', p.format],
           ['bf', splitShelves(p.format).includes(NOT_OURS) ? p.borrowedFrom : ''],
+          ['eo', main],
         ])
           if (v) b[k] = v;
         ownedNow(b);
@@ -344,17 +455,26 @@ export function localScript(look = {}) {
         }
         b.rb = rb;
         b.rd = rd;
-        if (p.read !== false)
-          for (const k of ['tr', 'tp', 'rn'])
-            if (b[k]) {
-              delete b[k][p.member];
-              if (!Object.keys(b[k]).length) delete b[k];
-            }
-        return ok(b, { readBy: rb });
+        if (p.read !== false) {
+          for (const k of ['tr', 'tp', 'rn']) dropFrom(b, k, p.member);
+          // Reading is per work: off their Da leggere on every edition.
+          for (const x of others(b)) for (const k of ['tr', 'tp']) dropFrom(x, k, p.member);
+        } else
+          for (const x of others(b)) {
+            // "Letto" undone: their finished reads of every edition go.
+            x.rb = (x.rb || []).filter((m) => m !== p.member);
+            dropFrom(x, 'rd', p.member);
+            if (!x.rb.length) delete x.rb;
+          }
+        if (!b.rb.length) delete b.rb;
+        if (!Object.keys(b.rd).length) delete b.rd;
+        return withOthers(b, { readBy: rb });
       }
       if (a === 'setToRead') {
-        const b = need(p),
-          tr = { ...(b.tr || {}) };
+        const b = need(p);
+        // Already on their list as another edition of the same work: nothing to add.
+        if (p.on !== false && others(b).some((x) => x.tr && p.member in x.tr)) return ok(b);
+        const tr = { ...(b.tr || {}) };
         delete tr[p.member];
         if (p.on !== false) tr[p.member] = todayISO();
         if (Object.keys(tr).length) b.tr = tr;
@@ -386,15 +506,12 @@ export function localScript(look = {}) {
         delete rn[p.member];
         if (p.on !== false) {
           rn[p.member] = p.date || todayISO();
-          for (const k of ['tr', 'tp'])
-            if (b[k]) {
-              delete b[k][p.member];
-              if (!Object.keys(b[k]).length) delete b[k];
-            }
+          // Off their Da leggere, whichever edition of the work is on it.
+          for (const x of workOf(b)) for (const k of ['tr', 'tp']) dropFrom(x, k, p.member);
         }
         if (Object.keys(rn).length) b.rn = rn;
         else delete b.rn;
-        return ok(b);
+        return p.on === false ? ok(b) : withOthers(b);
       }
       if (a === 'setCover') {
         const b = need(p);
@@ -461,8 +578,46 @@ export function localScript(look = {}) {
       }
       if (a === 'deleteBook') {
         const b = need(p);
+        if (db.loans.some((l) => (l.bookId ? l.bookId === b.id : l.book === b.t)))
+          throw new Error('Il libro è in prestito: segna prima la restituzione');
+        // The main edition of a work: the others get a new one first.
+        const rest = workOf(b).filter((x) => x !== b);
+        repoint(rest);
         db.books = db.books.filter((x) => x !== b);
-        return { ok: true };
+        return { ok: true, ...(rest.length ? { books: rest.map(clone) } : {}) };
+      }
+      if (a === 'linkEditions') {
+        const x = db.books.find((y) => y.id === p.main),
+          y = db.books.find((z) => z.id === p.other);
+        if (!x || !y) throw new Error('book not found: ' + (x ? p.other : p.main));
+        const why = cantLink(x, y);
+        if (why) throw new Error(why);
+        const main = mainOf(x),
+          from = mainOf(y);
+        if (main !== from) {
+          for (const z of work(from)) setEo(z, main);
+          setEo(
+            db.books.find((z) => z.id === main),
+            '',
+          );
+        }
+        const books = work(main).map(clone);
+        return { ok: true, row: books[0].r, book: books[0], books };
+      }
+      if (a === 'unlinkEdition') {
+        const b = db.books.find((x) => x.id === p.id);
+        if (!b) throw new Error('book not found: ' + p.id);
+        const rest = workOf(b).filter((x) => x !== b);
+        setEo(b, '');
+        repoint(rest);
+        return ok(b, { books: rest.map(clone) });
+      }
+      if (a === 'keepApart') {
+        const pair = [String(p.a || ''), String(p.b || '')].sort();
+        if (!pair[0] || pair[0] === pair[1]) throw new Error('two BookIDs are needed');
+        db.apart = db.apart || [];
+        if (!db.apart.some((x) => x[0] === pair[0] && x[1] === pair[1])) db.apart.push(pair);
+        return { ok: true, apart: clone(db.apart) };
       }
       if (a === 'lendBook') {
         const l = {
@@ -502,6 +657,23 @@ export function localScript(look = {}) {
         const ex = db.books.filter((b) => key(b.isbn) === key(p.isbn));
         if (ex.length) return { ok: true, status: 'duplicate', isbn: p.isbn };
         const m = look[p.isbn];
+        // Another edition of a book we have: the app asks a person (editions: true).
+        if (m && p.editions) {
+          const found = { t: tidyTitle_(m.title), a: m.author ? tidyAuthor_(m.author) : '', isbn: p.isbn };
+          if (m.language && m.language !== 'Italian') found.lang = m.language;
+          const hit = db.books.find((x) => sameWork(found, x));
+          if (hit) {
+            const w = db.books.find((x) => x.id === mainOf(hit)) || hit;
+            return {
+              ok: true,
+              status: 'otherEdition',
+              isbn: p.isbn,
+              library: p.library || '',
+              work: clone(w),
+              found: m,
+            };
+          }
+        }
         if (!m) {
           db.review.push({ isbn: p.isbn, library: p.library || '', status: 'Manca Titolo', added: todayISO() });
           return { ok: true, status: 'notFound', isbn: p.isbn };

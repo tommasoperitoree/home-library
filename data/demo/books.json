@@ -8,7 +8,7 @@
   "year": "1840",
   "subjects": "Narrativa",
   "copies": 2,
-  "added": "2025-11-04"
+  "added": "2025-11-11"
  },
  {
   "r": 3,
@@ -18,7 +18,7 @@
   "l": "Libreria legno - soggiorno",
   "year": "1980",
   "subjects": "Narrativa",
-  "added": "2025-11-10",
+  "added": "2025-11-17",
   "rb": [
    "Papà"
   ],
@@ -26,7 +26,7 @@
    "Papà": "2026-02-12"
   },
   "rn": {
-   "Marco": "2026-11-27"
+   "Marco": "2026-12-04"
   },
   "h": "Marco"
  },
@@ -40,7 +40,7 @@
   "subjects": "Narrativa",
   "sn": "I nostri antenati",
   "so": "1",
-  "added": "2025-11-16",
+  "added": "2025-11-23",
   "rb": [
    "Marco"
   ],
@@ -58,7 +58,7 @@
   "subjects": "Narrativa",
   "sn": "I nostri antenati",
   "so": "2",
-  "added": "2025-11-22",
+  "added": "2025-11-29",
   "rb": [
    "Marco"
   ],
@@ -76,9 +76,9 @@
   "subjects": "Narrativa",
   "sn": "I nostri antenati",
   "so": "3",
-  "added": "2025-11-28",
+  "added": "2025-12-05",
   "tr": {
-   "Marco": "2026-09-10"
+   "Marco": "2026-09-17"
   }
  },
  {
@@ -89,7 +89,7 @@
   "l": "Libreria bianca - soggiorno",
   "year": "1947",
   "subjects": "Narrativa",
-  "added": "2025-12-04",
+  "added": "2025-12-11",
   "h": "Marco"
  },
  {
@@ -100,7 +100,7 @@
   "l": "Libreria legno - soggiorno",
   "year": "1923",
   "subjects": "Narrativa",
-  "added": "2025-12-10"
+  "added": "2025-12-17"
  },
  {
   "r": 9,
@@ -110,7 +110,9 @@
   "l": "Libreria legno - soggiorno",
   "year": "1904",
   "subjects": "Narrativa",
-  "added": "2025-12-16"
+  "isbn": "9788807142819",
+  "pub": "Feltrinelli",
+  "added": "2025-12-23"
  },
  {
   "r": 10,
@@ -120,7 +122,7 @@
   "l": "Libreria legno - soggiorno",
   "year": "1926",
   "subjects": "Narrativa",
-  "added": "2025-12-22"
+  "added": "2025-12-29"
  },
  {
   "r": 11,
@@ -130,7 +132,7 @@
   "l": "Libreria - ingresso",
   "year": "1881",
   "subjects": "Narrativa",
-  "added": "2025-12-28"
+  "added": "2026-01-04"
  },
  {
   "r": 12,
@@ -140,7 +142,7 @@
   "l": "Libreria legno - soggiorno",
   "year": "1958",
   "subjects": "Narrativa",
-  "added": "2026-01-03",
+  "added": "2026-01-10",
   "rb": [
    "Papà"
   ],
@@ -156,7 +158,7 @@
   "l": "Libreria legno - soggiorno",
   "year": "1950",
   "subjects": "Narrativa",
-  "added": "2026-01-09"
+  "added": "2026-01-16"
  },
  {
   "r": 14,
@@ -167,7 +169,7 @@
   "year": "1947",
   "subjects": "Storia, Biografie",
   "f": "Kindle",
-  "added": "2026-01-15",
+  "added": "2026-01-22",
   "rb": [
    "Marco"
   ],
@@ -183,7 +185,7 @@
   "l": "Libreria bianca - soggiorno",
   "year": "1963",
   "subjects": "Storia, Biografie",
-  "added": "2026-01-21"
+  "added": "2026-01-28"
  },
  {
   "r": 16,
@@ -193,7 +195,7 @@
   "l": "Cubotti - camera",
   "year": "1947",
   "subjects": "Storia, Biografie",
-  "added": "2026-01-27"
+  "added": "2026-02-03"
  },
  {
   "r": 17,
@@ -203,7 +205,7 @@
   "l": "Mensola - camera",
   "year": "1813",
   "subjects": "Narrativa",
-  "added": "2026-02-02",
+  "added": "2026-02-09",
   "rb": [
    "Mamma"
   ],
@@ -219,7 +221,7 @@
   "l": "Cubotti - soggiorno",
   "year": "1866",
   "subjects": "Narrativa",
-  "added": "2026-02-08",
+  "added": "2026-02-15",
   "rb": [
    "Marco"
   ],
@@ -235,9 +237,9 @@
   "l": "Cubotti - soggiorno",
   "year": "1880",
   "subjects": "Narrativa",
-  "added": "2026-02-14",
+  "added": "2026-02-21",
   "rn": {
-   "Mamma": "2026-11-09"
+   "Mamma": "2026-11-16"
   },
   "h": "Mamma"
  },
@@ -249,7 +251,7 @@
   "l": "Cubotti - soggiorno",
   "year": "1877",
   "subjects": "Narrativa",
-  "added": "2026-02-20",
+  "added": "2026-02-27",
   "rb": [
    "Mamma"
   ],
@@ -265,9 +267,9 @@
   "l": "Cubotti - soggiorno",
   "year": "1869",
   "subjects": "Narrativa",
-  "added": "2026-02-26",
+  "added": "2026-03-05",
   "tr": {
-   "Papà": "2026-10-10"
+   "Papà": "2026-10-17"
   }
  },
  {
@@ -278,7 +280,9 @@
   "l": "Libreria legno - soggiorno",
   "year": "1851",
   "subjects": "Narrativa",
-  "added": "2026-03-04",
+  "isbn": "9788804203216",
+  "pub": "Mondadori",
+  "added": "2026-03-11",
   "rb": [
    "Papà"
   ],
@@ -294,7 +298,7 @@
   "l": "Mensola - camera",
   "year": "1925",
   "subjects": "Narrativa",
-  "added": "2026-03-10"
+  "added": "2026-03-17"
  },
  {
   "r": 24,
@@ -305,7 +309,7 @@
   "year": "1949",
   "subjects": "Narrativa",
   "f": "Kindle",
-  "added": "2026-03-16",
+  "added": "2026-03-23",
   "rb": [
    "Marco"
   ],
@@ -321,7 +325,7 @@
   "l": "Libreria bianca - soggiorno",
   "year": "1945",
   "subjects": "Narrativa",
-  "added": "2026-03-22",
+  "added": "2026-03-29",
   "rb": [
    "Marco"
   ],
@@ -337,7 +341,7 @@
   "l": "Mensola - camera",
   "year": "1952",
   "subjects": "Narrativa",
-  "added": "2026-03-28"
+  "added": "2026-04-04"
  },
  {
   "r": 27,
@@ -347,9 +351,9 @@
   "l": "Libreria legno - soggiorno",
   "year": "1967",
   "subjects": "Narrativa",
-  "added": "2026-04-03",
+  "added": "2026-04-10",
   "tr": {
-   "Marco": "2026-10-30"
+   "Marco": "2026-11-06"
   }
  },
  {
@@ -360,7 +364,7 @@
   "l": "Libreria bianca - studio, Cubotti - camera",
   "year": "1943",
   "subjects": "Ragazzi",
-  "added": "2026-04-09",
+  "added": "2026-04-16",
   "rb": [
    "Luca"
   ],
@@ -376,7 +380,7 @@
   "l": "Cubotti - camera",
   "year": "1937",
   "subjects": "Narrativa, Ragazzi",
-  "added": "2026-04-15",
+  "added": "2026-04-22",
   "rb": [
    "Marco"
   ],
@@ -392,7 +396,7 @@
   "l": "Cubotti - camera",
   "year": "1954",
   "subjects": "Narrativa",
-  "added": "2026-04-21",
+  "added": "2026-04-28",
   "rb": [
    "Marco"
   ],
@@ -410,7 +414,7 @@
   "subjects": "Ragazzi",
   "sn": "Harry Potter",
   "so": "1",
-  "added": "2026-04-27",
+  "added": "2026-05-04",
   "rb": [
    "Giulia"
   ],
@@ -428,7 +432,7 @@
   "subjects": "Ragazzi",
   "sn": "Harry Potter",
   "so": "2",
-  "added": "2026-05-03",
+  "added": "2026-05-10",
   "rb": [
    "Giulia"
   ],
@@ -446,9 +450,9 @@
   "subjects": "Ragazzi",
   "sn": "Harry Potter",
   "so": "3",
-  "added": "2026-05-09",
+  "added": "2026-05-16",
   "rn": {
-   "Giulia": "2026-12-04"
+   "Giulia": "2026-12-11"
   },
   "h": "Giulia"
  },
@@ -462,7 +466,7 @@
   "subjects": "Ragazzi",
   "sn": "Le cronache di Narnia",
   "so": "2",
-  "added": "2026-05-15"
+  "added": "2026-05-22"
  },
  {
   "r": 35,
@@ -474,7 +478,7 @@
   "subjects": "Ragazzi",
   "sn": "Le cronache di Narnia",
   "so": "1",
-  "added": "2026-05-21"
+  "added": "2026-05-28"
  },
  {
   "r": 36,
@@ -484,7 +488,7 @@
   "l": "Libreria bianca - studio",
   "year": "1883",
   "subjects": "Ragazzi",
-  "added": "2026-05-27",
+  "added": "2026-06-03",
   "rb": [
    "Elena"
   ],
@@ -500,7 +504,7 @@
   "l": "Libreria bianca - studio",
   "year": "1886",
   "subjects": "Ragazzi",
-  "added": "2026-06-02",
+  "added": "2026-06-09",
   "rb": [
    "Pietro"
   ],
@@ -516,7 +520,7 @@
   "l": "Cubotti - camera",
   "year": "1868",
   "subjects": "Ragazzi",
-  "added": "2026-06-08",
+  "added": "2026-06-15",
   "rb": [
    "Mamma"
   ],
@@ -532,7 +536,7 @@
   "l": "Cubotti - camera",
   "year": "1883",
   "subjects": "Ragazzi",
-  "added": "2026-06-14"
+  "added": "2026-06-21"
  },
  {
   "r": 40,
@@ -542,7 +546,7 @@
   "l": "Cubotti - camera",
   "year": "1870",
   "subjects": "Ragazzi",
-  "added": "2026-06-20"
+  "added": "2026-06-27"
  },
  {
   "r": 41,
@@ -552,7 +556,7 @@
   "l": "Cubotti - camera",
   "year": "1873",
   "subjects": "Ragazzi",
-  "added": "2026-06-26"
+  "added": "2026-07-03"
  },
  {
   "r": 42,
@@ -562,7 +566,7 @@
   "l": "Libreria legno - soggiorno",
   "year": "1719",
   "subjects": "Narrativa",
-  "added": "2026-07-02"
+  "added": "2026-07-09"
  },
  {
   "r": 43,
@@ -572,7 +576,7 @@
   "l": "Libreria legno - soggiorno",
   "year": "1605",
   "subjects": "Narrativa",
-  "added": "2026-07-08"
+  "added": "2026-07-15"
  },
  {
   "r": 44,
@@ -583,7 +587,7 @@
   "year": "1960",
   "subjects": "Narrativa",
   "lang": "English",
-  "added": "2026-07-14"
+  "added": "2026-07-21"
  },
  {
   "r": 45,
@@ -594,7 +598,7 @@
   "year": "1951",
   "subjects": "Narrativa",
   "lang": "English",
-  "added": "2026-07-20"
+  "added": "2026-07-27"
  },
  {
   "r": 46,
@@ -605,7 +609,7 @@
   "year": "1321",
   "subjects": "Poesia",
   "copies": 3,
-  "added": "2026-07-26"
+  "added": "2026-08-02"
  },
  {
   "r": 47,
@@ -615,7 +619,7 @@
   "l": "Libreria - ingresso",
   "year": "1835",
   "subjects": "Poesia",
-  "added": "2026-08-01"
+  "added": "2026-08-08"
  },
  {
   "r": 48,
@@ -625,7 +629,7 @@
   "l": "Libreria - ingresso",
   "year": "1925",
   "subjects": "Poesia",
-  "added": "2026-08-07"
+  "added": "2026-08-14"
  },
  {
   "r": 49,
@@ -634,7 +638,7 @@
   "a": "Omero",
   "l": "Libreria - ingresso",
   "subjects": "Poesia, Letteratura",
-  "added": "2026-08-13"
+  "added": "2026-08-20"
  },
  {
   "r": 50,
@@ -643,7 +647,7 @@
   "a": "Omero",
   "l": "Libreria - ingresso",
   "subjects": "Poesia, Letteratura",
-  "added": "2026-08-19"
+  "added": "2026-08-26"
  },
  {
   "r": 51,
@@ -653,7 +657,7 @@
   "l": "Cubotti - soggiorno",
   "year": "1603",
   "subjects": "Teatro",
-  "added": "2026-08-25"
+  "added": "2026-09-01"
  },
  {
   "r": 52,
@@ -663,7 +667,7 @@
   "l": "Cubotti - soggiorno",
   "year": "1921",
   "subjects": "Teatro",
-  "added": "2026-08-31"
+  "added": "2026-09-07"
  },
  {
   "r": 53,
@@ -673,7 +677,7 @@
   "l": "Libreria - ingresso",
   "year": "400",
   "subjects": "Spiritualità",
-  "added": "2026-09-06"
+  "added": "2026-09-13"
  },
  {
   "r": 54,
@@ -683,7 +687,7 @@
   "l": "Libreria - ingresso",
   "year": "1390",
   "subjects": "Spiritualità",
-  "added": "2026-09-12"
+  "added": "2026-09-19"
  },
  {
   "r": 55,
@@ -693,7 +697,7 @@
   "l": "Libreria - ingresso",
   "year": "1670",
   "subjects": "Filosofia",
-  "added": "2026-09-18"
+  "added": "2026-09-25"
  },
  {
   "r": 56,
@@ -702,7 +706,7 @@
   "a": "Platone",
   "l": "Libreria - ingresso",
   "subjects": "Filosofia",
-  "added": "2026-09-24"
+  "added": "2026-10-01"
  },
  {
   "r": 57,
@@ -712,7 +716,7 @@
   "l": "Libreria - ingresso",
   "year": "1532",
   "subjects": "Società e politica",
-  "added": "2026-09-30"
+  "added": "2026-10-07"
  },
  {
   "r": 58,
@@ -722,7 +726,7 @@
   "l": "Cubotti - soggiorno",
   "year": "1859",
   "subjects": "Scienze",
-  "added": "2026-10-06"
+  "added": "2026-10-13"
  },
  {
   "r": 59,
@@ -732,7 +736,7 @@
   "l": "Libreria - ingresso",
   "year": "1891",
   "subjects": "Cucina",
-  "added": "2026-10-12"
+  "added": "2026-10-19"
  },
  {
   "r": 60,
@@ -742,7 +746,7 @@
   "l": "Libreria - ingresso",
   "year": "1550",
   "subjects": "Arte, Biografie",
-  "added": "2026-10-18"
+  "added": "2026-10-25"
  },
  {
   "r": 61,
@@ -753,7 +757,7 @@
   "subjects": "Narrativa",
   "f": "Kindle",
   "lang": "English",
-  "added": "2026-10-24",
+  "added": "2026-10-31",
   "rb": [
    "Marco"
   ],
@@ -769,9 +773,9 @@
   "year": "1897",
   "subjects": "Narrativa",
   "f": "Apple Books",
-  "added": "2026-10-30",
+  "added": "2026-11-06",
   "tr": {
-   "Marco": "2026-11-29"
+   "Marco": "2026-12-06"
   }
  },
  {
@@ -782,6 +786,41 @@
   "year": "1890",
   "subjects": "Narrativa",
   "f": "eBook",
-  "added": "2026-11-05"
+  "added": "2026-11-12"
+ },
+ {
+  "r": 64,
+  "id": "B0063",
+  "t": "Il fu Mattia Pascal",
+  "a": "Luigi Pirandello",
+  "l": "Libreria - ingresso, Libreria bianca - studio",
+  "year": "1993",
+  "subjects": "Narrativa",
+  "isbn": "9788804439127",
+  "pub": "Mondadori",
+  "copies": 3,
+  "pc": "2, 1",
+  "added": "2026-11-18",
+  "rb": [
+   "Mamma"
+  ],
+  "rd": {
+   "Mamma": "2026-08-12"
+  }
+ },
+ {
+  "r": 65,
+  "id": "B0064",
+  "t": "Moby Dick",
+  "a": "Herman Melville",
+  "l": "Mensola - camera",
+  "year": "2012",
+  "subjects": "Narrativa",
+  "isbn": "9780141198002",
+  "pub": "Penguin",
+  "lang": "English",
+  "sn": "Penguin English Library",
+  "so": "1",
+  "added": "2026-11-24"
  }
 ]

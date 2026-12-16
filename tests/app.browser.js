@@ -1564,3 +1564,116 @@ test('no field under 16px, even with a smaller text size: Safari would zoom in o
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test(
+  'editions (F8): link a pair from the tip; one tile; the editions with their copies; switch, take, read',
+  { timeout: 90000 },
+  async () => {
+    const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
+    const [main, other] = books.filter((b) => b.t === 'Il fu Mattia Pascal').map((b) => b.id);
+    const ctx = await phoneCtx();
+    const { page, errors } = await phone(ctx);
+    await page.goto(base + '/?demo');
+    const tiles = page.locator('#libBody .cell', { hasText: 'Il fu Mattia Pascal' });
+    await tiles.first().waitFor();
+    assert.equal(await tiles.count(), 2, 'two books until someone links them');
+    // The tip: the same title and author, two ISBNs. The English Moby Dick (a translation) is never proposed.
+    const tip = page.locator('#edTip');
+    await tip.waitFor();
+    assert.match(await tip.innerText(), /1 libro forse in più edizioni/);
+    await tip.click();
+    await page.locator('#mBody .edpair').first().waitFor();
+    assert.equal(await page.locator('#mBody .edpair').count(), 1);
+    assert.doesNotMatch(await page.locator('#mBody').innerText(), /Moby Dick/);
+    await page.locator('#mBody [data-link="0"]').click();
+    await toast(page, '2 edizioni');
+    await page.locator('#modal').waitFor({ state: 'hidden' });
+    // One tile for the work, "2 edizioni" under it; the tip is gone.
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll('#libBody .cell')].filter((c) => /Il fu Mattia Pascal/.test(c.textContent))
+          .length === 1,
+    );
+    assert.equal(await tiles.locator('.cs').innerText(), '2 edizioni');
+    assert.equal(await tip.count(), 0);
+    // Titoli counts works, not editions.
+    await page.locator('[data-tab="famiglia"]').click();
+    await page.locator('#v-famiglia .stats').waitFor();
+    assert.equal(
+      Number(await page.locator('#v-famiglia .stat', { hasText: 'Titoli' }).locator('b').innerText()),
+      books.length - 1,
+    );
+    // The work's page: its editions, each with its shelves and copies; "Questa" on the one shown.
+    await page.locator('[data-tab="libreria"]').click();
+    await tiles.first().click();
+    const eds = page.locator('#dInfo .editions [data-edition]');
+    await eds.first().waitFor();
+    assert.equal(await eds.count(), 2);
+    assert.equal(await page.locator('#dInfo .editions .this').getAttribute('data-edition'), main);
+    assert.match(
+      await page.locator(`#dInfo [data-edition="${other}"]`).innerText(),
+      /Libreria · Ingresso \(2\), Bianca · Studio/,
+    );
+    // Another edition: the page switches to it, and taking a copy takes one of that edition.
+    await page.locator(`#dInfo [data-edition="${other}"]`).click();
+    await page.locator(`#dInfo .editions .this[data-edition="${other}"]`).waitFor();
+    await page.locator('#dInfo [data-act="take"]').click();
+    await page.locator('#dInfo [data-act="takeFrom"]').first().click();
+    await toast(page, "Ce l'hai tu");
+    await page.locator(`#dInfo [data-edition="${other}"]`, { hasText: 'con Marco' }).waitFor();
+    assert.doesNotMatch(await page.locator(`#dInfo [data-edition="${main}"]`).innerText(), /Marco/);
+    // Read in this edition: the work is read, whichever edition is open.
+    await page.locator('#dInfo [data-act="read"]').click();
+    await page.locator('#readF .fill').click();
+    await toast(page, 'Segnato come letto');
+    await page.locator(`#dInfo [data-edition="${main}"]`).click();
+    await page.locator(`#dInfo .editions .this[data-edition="${main}"]`).waitFor();
+    assert.equal(await page.locator('#dInfo [data-act="read"]').getAttribute('aria-pressed'), 'true');
+    assert.match(await page.locator('#dInfo .rnote').innerText(), /Letto da te \(Mondadori 1993\)/);
+    await closeBook(page);
+    // The tile: yours to hold (the frame says so).
+    assert.match(await tiles.first().getAttribute('class'), /fr-held/);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  },
+);
+
+test(
+  'editions (F8): the add form asks "Un\'altra edizione di…?"; a wish for a book we own says so',
+  { timeout: 90000 },
+  async () => {
+    const ctx = await phoneCtx();
+    const { page, errors } = await phone(ctx);
+    await page.goto(base + '/?demo');
+    await page.locator('#libBody .cell').first().waitFor();
+    // By hand: the same title and author as a book we have, another ISBN. Asked before anything is added.
+    await page.locator('#addBtn').click();
+    await page.locator('#goManual').click();
+    await page.fill('#revF [name="title"]', 'Il fu Mattia Pascal');
+    await page.fill('#revF [name="author"]', 'Luigi Pirandello');
+    await page.fill('#revF [name="isbn"]', '9788806222000');
+    await page.locator('#revF button.fill').click();
+    const ask = page.locator('#edAsk', { hasText: "Un'altra edizione di «Il fu Mattia Pascal»?" });
+    await ask.waitFor();
+    await page.locator('#edAsk .bt.fill').click();
+    await page.locator('#edAsk', { hasText: "un'altra edizione" }).waitFor();
+    await page.locator('#revF button.fill').click();
+    await toast(page, "un'altra edizione");
+    await page.locator('#modal [data-act], #goScan').first().waitFor(); // back to Aggiungi libri
+    await page.locator('#mLeft').click();
+    await page.fill('#q', 'Mattia');
+    await page.locator('#libBody .cell .cs', { hasText: '2 edizioni' }).waitFor();
+    // Da comprare: a book we have (here the Italian Moby Dick) is said, then added if asked.
+    await page.locator('#addBtn').click();
+    await page.locator('#goWish').click();
+    await page.locator('#wishManual').click();
+    await page.fill('#wishForm [name="title"]', 'Moby Dick');
+    await page.fill('#wishForm [name="author"]', 'Herman Melville');
+    await page.locator('#wishForm button.fill').click();
+    await page.locator('#wishFErr', { hasText: "Ce l'abbiamo già: «Moby Dick»" }).waitFor();
+    await page.locator('#wishAnyway').click();
+    await toast(page, 'tra i libri da comprare');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  },
+);

@@ -7,20 +7,25 @@
 // The app picks a shelf, then sends each barcode:
 //   already in Books         -> { status: 'duplicate', matches }, nothing written
 //   waiting in ToReview      -> { status: 'pendingReview' }
+//   another edition of a book we have (the app asks with editions: true)
+//                            -> { status: 'otherEdition', work, found }, nothing
+//                               written: a person says whether to link it (addBook)
 //   found in the catalogues  -> Books row, { status: 'added', book }
 //   confirmed not found      -> ToReview "Manca Titolo", { status: 'notFound' }
 //   lookup failed (network)  -> Books row with blank Title for runEnrichmentBatch
 //                               to retry, { status: 'queued' }
 
 function handleScanIsbn(ss, p) {
-  const r = scanIsbn_(ss, p.isbn, p.library);
+  const r = scanIsbn_(ss, p.isbn, p.library, { editions: !!p.editions });
   if (r.error) return jsonResponse(r);
   if (r.status === 'added') return _bookResponse_(ss, r.row, r);
   return jsonResponse(r);
 }
 
 // The scan itself, shared by the app and the iOS Shortcut. Plain object out.
-function scanIsbn_(ss, rawIsbn, rawLibrary) {
+// opts.editions: say so when the book found may be another edition of one we
+// have (the app asks; the Shortcut and older apps add it as a book of its own).
+function scanIsbn_(ss, rawIsbn, rawLibrary, opts) {
   const isbn = String(rawIsbn || '')
     .replace(/[^0-9Xx]/g, '')
     .toUpperCase();
@@ -34,6 +39,10 @@ function scanIsbn_(ss, rawIsbn, rawLibrary) {
     return { ok: true, status: 'pendingReview', isbn, library: pending.library, reviewStatus: pending.status };
 
   const info = lookupIsbn_(isbn); // slow (several fetches): before taking the lock
+  if (info && opts && opts.editions) {
+    const work = otherEditionOf_(ss, isbn, info); // editions.gs
+    if (work) return { ok: true, status: 'otherEdition', isbn, library, work, found: info };
+  }
 
   return withLock_(() => {
     const again = _findBooksByIsbn_(ss, isbn); // the same book scanned twice in a row

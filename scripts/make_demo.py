@@ -41,7 +41,7 @@ BOOKS = [
     ('Il cavaliere inesistente', 'Italo Calvino', '1959', 'Narrativa', BIANCA, {'sn': 'I nostri antenati', 'so': '3'}),
     ('Il sentiero dei nidi di ragno', 'Italo Calvino', '1947', 'Narrativa', BIANCA, {}),
     ('La coscienza di Zeno', 'Italo Svevo', '1923', 'Narrativa', LEGNO, {}),
-    ('Il fu Mattia Pascal', 'Luigi Pirandello', '1904', 'Narrativa', LEGNO, {}),
+    ('Il fu Mattia Pascal', 'Luigi Pirandello', '1904', 'Narrativa', LEGNO, {'isbn': '9788807142819', 'pub': 'Feltrinelli'}),
     ('Uno, nessuno e centomila', 'Luigi Pirandello', '1926', 'Narrativa', LEGNO, {}),
     ('I Malavoglia', 'Giovanni Verga', '1881', 'Narrativa', SCALA, {}),
     ('Il Gattopardo', 'Giuseppe Tomasi di Lampedusa', '1958', 'Narrativa', LEGNO, {}),
@@ -54,7 +54,7 @@ BOOKS = [
     ('I fratelli Karamazov', 'Fëdor Dostoevskij', '1880', 'Narrativa', CUBOTTI, {}),
     ('Anna Karenina', 'Lev Tolstoj', '1877', 'Narrativa', CUBOTTI, {}),
     ('Guerra e pace', 'Lev Tolstoj', '1869', 'Narrativa', CUBOTTI, {}),
-    ('Moby Dick', 'Herman Melville', '1851', 'Narrativa', LEGNO, {}),
+    ('Moby Dick', 'Herman Melville', '1851', 'Narrativa', LEGNO, {'isbn': '9788804203216', 'pub': 'Mondadori'}),
     ('Il grande Gatsby', 'Francis Scott Fitzgerald', '1925', 'Narrativa', MENSOLA, {}),
     ('1984', 'George Orwell', '1949', 'Narrativa', BIANCA, {'f': 'Kindle'}),
     ('La fattoria degli animali', 'George Orwell', '1945', 'Narrativa', BIANCA, {}),
@@ -96,6 +96,14 @@ BOOKS = [
     ('Frankenstein', 'Mary Shelley', '1818', 'Narrativa', '', {'f': 'Kindle', 'lang': 'English'}),
     ('Dracula', 'Bram Stoker', '1897', 'Narrativa', '', {'f': 'Apple Books'}),
     ('Il ritratto di Dorian Gray', 'Oscar Wilde', '1890', 'Narrativa', '', {'f': 'eBook'}),
+    # Editions (F8), added at the end so the BookIDs above stay as they are. Another Italian
+    # edition of a book we have, not linked yet: Libreria proposes the pair ("forse in più
+    # edizioni"). A translation, in its own series: never proposed, series are per language.
+    ('Il fu Mattia Pascal', 'Luigi Pirandello', '1993', 'Narrativa', f'{SCALA}, {PICCOLI}',
+     {'isbn': '9788804439127', 'pub': 'Mondadori', 'copies': 3, 'pc': '2, 1', 'key': 'Il fu Mattia Pascal (Mondadori)'}),
+    ('Moby Dick', 'Herman Melville', '2012', 'Narrativa', MENSOLA,
+     {'isbn': '9780141198002', 'pub': 'Penguin', 'lang': 'English', 'sn': 'Penguin English Library', 'so': '1',
+      'key': 'Moby Dick (English)'}),
 ]
 
 # Who read what, and when: (title, reader, finished)
@@ -107,6 +115,7 @@ READS = [
     ('Lo Hobbit', 'Marco', '2019-06-15'), ('Il Signore degli Anelli', 'Marco', '2020-01-30'), ('Frankenstein', 'Marco', '2024-11-02'),
     ('Harry Potter e la pietra filosofale', 'Giulia', in_year(3)), ('Harry Potter e la camera dei segreti', 'Giulia', in_year(7)),
     ('Il piccolo principe', 'Luca', in_year(4)), ('Le avventure di Pinocchio', 'Elena', in_year(2)), ('Cuore', 'Pietro', '2025-03-10'),
+    ('Il fu Mattia Pascal (Mondadori)', 'Mamma', in_year(8)),
 ]
 READING = [('Il nome della rosa', 'Marco', ago(12)), ('I fratelli Karamazov', 'Mamma', ago(30)), ('Harry Potter e il prigioniero di Azkaban', 'Giulia', ago(5))]
 TO_READ = [('Il cavaliere inesistente', 'Marco', ago(90)), ('Cent\'anni di solitudine', 'Marco', ago(40)), ('Dracula', 'Marco', ago(10)),
@@ -132,10 +141,11 @@ def main():
         if year:
             b['year'] = year
         b['subjects'] = subjects
+        key = extra.pop('key', title)  # a second edition of a title has a name of its own here
         b.update(extra)
         b['added'] = ago(400 - i * 6)
         books.append(b)
-        by_title[title] = b
+        by_title[key] = b
     for title, who, day in READS:
         b = by_title[title]
         b.setdefault('rb', []).append(who)

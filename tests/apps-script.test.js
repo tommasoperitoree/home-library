@@ -2292,3 +2292,185 @@ t('copies per shelf: Copies Per Shelf when Copies alone does not say it; moves, 
   assert.equal(String(sh.getRange(row, col('Copies Per Shelf')).getValue()), '3, 3');
   assert.deepEqual(see(RP.get({ action: 'books' }).books.find((b) => b.id === id)), [`${M}, ${B}`, 6, '3, 3']);
 });
+
+// ─────────────────────────────────────────────────────────────────────────
+// F8: editions of one book, linked into a work (editions.gs)
+// ─────────────────────────────────────────────────────────────────────────
+
+// A fresh library and three free books (Italian, ours, not on loan) plus an English one.
+function editionsRuntime(opts) {
+  const RE = makeRuntime(opts);
+  RE.prepare();
+  const start = RE.get({ action: 'books' });
+  const free = (b) => !b.f && !b.g && !start.loans.some((l) => l.bookId === b.id);
+  const it = start.books.filter((b) => free(b) && !b.lang);
+  const en = start.books.find((b) => free(b) && b.lang === 'English');
+  const post = (a, p) => RE.post({ action: a, token: T, ...p });
+  const book = (id) => RE.get({ action: 'books' }).books.find((b) => b.id === id);
+  return { RE, it, en, post, book };
+}
+
+t(
+  'editions: linked into a work, kept flat, never across languages; a new main after Rimuovi; a Gone edition stays',
+  () => {
+    const { RE, it, en, post, book } = editionsRuntime();
+    const [x, y, z, w] = it.map((b) => b.id);
+    assert.ok(!head('Books', RE).includes('Edition Of'), 'no column until it is needed');
+    let r = post('linkEditions', { main: x, other: y });
+    assert.ok(head('Books', RE).includes('Edition Of'), 'the column, added when first needed');
+    assert.deepEqual(
+      r.books.map((b) => [b.id, b.eo || '']),
+      [
+        [x, ''],
+        [y, x],
+      ],
+    );
+    // Pointing at a linked edition means its main: the work stays flat.
+    r = post('linkEditions', { main: y, other: z });
+    assert.equal(book(z).eo, x);
+    assert.equal(r.books.length, 3);
+    // A work joining another: all of its editions follow.
+    post('linkEditions', { main: w, other: it[4].id });
+    r = post('linkEditions', { main: x, other: it[4].id });
+    assert.deepEqual(r.books.map((b) => b.id).sort(), [x, y, z, w, it[4].id].sort());
+    assert.ok(r.books.every((b) => (b.id === x ? !b.eo : b.eo === x)));
+    // Refused: itself, a translation, a book lent to us.
+    assert.match(post('linkEditions', { main: x, other: x }).error, /sé stesso/);
+    assert.match(post('linkEditions', { main: x, other: en.id }).error, /traduzioni/);
+    assert.match(
+      post('addBook', { title: 'X', language: 'English', isbn: '9780000000001', editionOf: y }).error,
+      /traduzioni/,
+    );
+    const lent = post('addBook', { title: 'Prestato', author: 'Qualcuno', format: 'Da altri' }).book;
+    assert.match(post('linkEditions', { main: x, other: lent.id }).error, /prestato da altri/);
+    // Added as an edition (pointing at a linked one): its main.
+    const added = post('addBook', {
+      title: it[0].t,
+      author: it[0].a,
+      isbn: '9780000099999',
+      shelf: 'X',
+      editionOf: z,
+    }).book;
+    assert.equal(added.eo, x);
+    // A Gone edition stays linked, with its reads.
+    post('setRead', { id: y, member: 'Marco', date: '2026-12-01' });
+    post('markGone', { id: y, reason: 'Regalato' });
+    assert.equal(book(y).eo, x);
+    assert.deepEqual(book(y).rb, ['Marco']);
+    // Rimuovi on the main: the lowest BookID left is the main, the others point at it.
+    r = post('deleteBook', { id: x });
+    const left = [y, z, w, it[4].id, added.id].sort();
+    assert.deepEqual(r.books.map((b) => b.id).sort(), left);
+    const now = left.map(book);
+    assert.equal(now[0].eo, undefined, 'the lowest BookID is the new main');
+    assert.ok(now.slice(1).every((b) => b.eo === left[0]));
+    // Unlinked: the main leaves, another one takes over; the last one alone is no work.
+    r = post('unlinkEdition', { id: left[0] });
+    assert.equal(r.book.eo, undefined);
+    assert.ok(r.books.every((b) => (b.id === left[1] ? !b.eo : b.eo === left[1])));
+    post('unlinkEdition', { id: left[2] });
+    post('unlinkEdition', { id: left[3] });
+    post('unlinkEdition', { id: left[4] });
+    assert.ok(
+      left.map(book).every((b) => !b.eo),
+      'nothing linked any more',
+    );
+  },
+);
+
+t('editions: reading is per work (Da leggere, Sto leggendo, Letto across editions)', () => {
+  const { RE, it, post, book } = editionsRuntime();
+  const [x, y, z] = it.map((b) => b.id);
+  post('linkEditions', { main: x, other: y });
+  post('linkEditions', { main: x, other: z });
+  const toRead = () =>
+    RE.sheets.ToRead._data()
+      .slice(1)
+      .filter((r) => r[1] === 'Marco')
+      .map((r) => r[0]);
+  post('setToRead', { id: y, member: 'Marco' });
+  // Another edition already on the list: nothing added.
+  let r = post('setToRead', { id: z, member: 'Marco' });
+  assert.equal(r.book.tr, undefined);
+  assert.deepEqual(toRead(), [y]);
+  // Starting one takes the work off the list, whichever edition was on it.
+  r = post('setReading', { id: x, member: 'Marco', date: '2026-12-01' });
+  assert.deepEqual(toRead(), []);
+  assert.ok(
+    r.books.some((b) => b.id === y && !b.tr),
+    'the other editions come back with the answer',
+  );
+  // Finishing one: off the list on every edition.
+  post('setToRead', { id: y, member: 'Marco' });
+  r = post('setRead', { id: x, member: 'Marco', date: '2026-12-10' });
+  assert.deepEqual(toRead(), []);
+  assert.equal(r.book.rd.Marco, '2026-12-10');
+  // Read again in another edition; "Letto" undone on a third takes away every finished read.
+  post('setRead', { id: z, member: 'Marco', date: '2026-12-12' });
+  post('setReading', { id: y, member: 'Marco', date: '2026-12-13' });
+  r = post('setRead', { id: y, member: 'Marco', read: false });
+  assert.equal(r.books.length, 2, 'the other editions with the answer');
+  assert.ok(
+    [x, y, z].map(book).every((b) => !(b.rb || []).includes('Marco')),
+    'no finished read left',
+  );
+  assert.equal(book(y).rn.Marco, '2026-12-13', 'a reading in progress stays');
+  // Another person's reads are theirs.
+  post('setRead', { id: x, member: 'Mamma', date: '2026-12-02' });
+  post('setRead', { id: y, member: 'Marco', read: false });
+  assert.deepEqual(book(x).rb, ['Mamma']);
+});
+
+t('editions: "Sono libri diversi" is kept in EDITIONS_APART and sent with the library', () => {
+  const { RE, it, post } = editionsRuntime();
+  const [x, y] = it.map((b) => b.id);
+  assert.deepEqual(RE.get({ action: 'books' }).apart, []);
+  let r = post('keepApart', { a: y, b: x });
+  assert.deepEqual(r.apart, [[x, y].sort()]);
+  r = post('keepApart', { a: x, b: y });
+  assert.equal(r.apart.length, 1, 'once');
+  assert.deepEqual(JSON.parse(RE.props.EDITIONS_APART), [[x, y].sort()]);
+  assert.deepEqual(RE.get({ action: 'books' }).apart, [[x, y].sort()]);
+  assert.ok(post('keepApart', { a: x, b: x }).error);
+});
+
+t('editions: the same-work key on the library: another edition yes, another volume or a translation never', () => {
+  const { RE } = editionsRuntime();
+  const all = RE.get({ action: 'books' }).books;
+  const named = (t) => all.filter((b) => b.t === t || b.t.startsWith(t + '. '));
+  const [a, b] = named('Titolo 25');
+  assert.equal(RE.ctx.sameWork_(a, b), true, 'the same title and author, two ISBNs');
+  const vols = named('Titolo 63');
+  assert.ok(vols.length >= 2 && vols.every((v) => v.so));
+  assert.equal(RE.ctx.sameWork_(vols[0], vols[1]), false, 'two volumes of a series');
+  assert.equal(RE.ctx.sameWork_(a, { ...b, lang: 'English' }), false, 'a translation');
+});
+
+t("scanIsbn: another edition of a book we have is asked about ('otherEdition'), nothing written", () => {
+  const { RE, post } = editionsRuntime({ fetch: (url) => sbn(url) || { code: 404 } });
+  const have = post('addBook', {
+    title: 'Il nome della rosa',
+    author: 'Umberto Eco',
+    isbn: '9788804000001',
+    shelf: 'Libreria - ingresso',
+  }).book;
+  const rows = RE.sheets.Books.getLastRow();
+  let r = post('scanIsbn', { isbn: '9788845292613', library: 'Cubotti - soggiorno', editions: true });
+  assert.equal(r.status, 'otherEdition');
+  assert.equal(r.work.id, have.id);
+  assert.equal(r.found.title, 'Il nome della rosa');
+  assert.equal(RE.sheets.Books.getLastRow(), rows, 'nothing written');
+  // "Sì, aggiungila come edizione": addBook with the found fields.
+  r = post('addBook', { title: r.found.title, author: r.found.author, isbn: '9788845292613', editionOf: have.id });
+  assert.equal(r.book.eo, have.id);
+  // An ISBN we have is still a duplicate, for that edition.
+  assert.equal(post('scanIsbn', { isbn: '9788845292613', editions: true }).status, 'duplicate');
+  // The iOS Shortcut (and an app that doesn't ask): a book of its own, as before.
+  const { post: post2 } = editionsRuntime({ fetch: (url) => sbn(url) || { code: 404 } });
+  post2('addBook', { title: 'Il nome della rosa', author: 'Umberto Eco', isbn: '9788804000001', shelf: 'A' });
+  assert.equal(post2('scanIsbn', { isbn: '9788845292613', library: 'B' }).status, 'added');
+  // A translation is never proposed.
+  const { post: post3 } = editionsRuntime({ fetch: (url) => sbn(url) || { code: 404 } });
+  post3('addBook', { title: 'Il nome della rosa', author: 'Umberto Eco', isbn: '9780156001311', language: 'English' });
+  assert.equal(post3('scanIsbn', { isbn: '9788845292613', library: 'B', editions: true }).status, 'added');
+});

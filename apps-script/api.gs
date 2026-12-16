@@ -6,6 +6,7 @@
 //   books.gs     reading the library; writing a book's row; BookIDs
 //   readlog.gs   ReadLog and ToRead: read, reading, Da leggere
 //   shelves.gs   shelves and copies
+//   editions.gs  editions of one book linked into a work (Edition Of)
 //   loans.gs     lending and returning
 //   scanner.gs   the app's scanner, and ToReview
 //   rows.gs      rows and small helpers every file uses
@@ -21,8 +22,8 @@
 // summary tabs. Columns are found by header name, so their order is free.
 //   Books     BookID, Title, Author, Library, Copies, ISBN, Publisher, Year,
 //             Language, Held By, Subjects, Notes, Cover URL (or Cover), Added,
-//             SeriesName, SeriesOrder, Format, BorrowedFrom, Gone
-//             One row per book (per edition): Library lists every shelf it
+//             SeriesName, SeriesOrder, Format, BorrowedFrom, Gone, Edition Of
+//             One row per edition: Library lists every shelf it
 //             is on ("A, B"), Copies counts them all and is never fewer than
 //             the shelves. Format lists the digital copies we own (Kindle,
 //             Apple Books, eBook, Audiolibro); a book with a Format and no
@@ -34,6 +35,9 @@
 //             Perso; Restituito for a book lent to us). The row stays with
 //             its reads and Da leggere, with no shelf and no copies; a shelf
 //             or a digital copy of ours makes it ours again and Gone goes.
+//             Edition Of: the BookID of the main edition of the work this
+//             edition belongs to (same language only, linked by a person);
+//             empty for the main one and a book not linked (editions.gs).
 //   Loans     LoanID, BookID, Book Title, Library, Lent By (family member),
 //             Borrowed By (external), Date Lent, Expected Return,
 //             Date Returned, Notes
@@ -56,6 +60,7 @@
 //   GOOGLE_BOOKS_API_KEY optional, makes Google Books lookups reliable
 //   APP_URL              optional, where the app is published (default below)
 //   COVER_FOLDER_ID      set by the script: the Drive folder of cover photos (covers.gs)
+//   EDITIONS_APART       set by the script: pairs a person said aren't editions of one book (editions.gs)
 
 // The number of commits on main when this script was deployed, written by
 // .github/workflows/deploy.yml (0 when pasted by hand: the app then never
@@ -82,6 +87,7 @@ function _libraryPayload_(ss) {
     ...loansAndBorrowers_(ss.getSheetByName('Loans')),
     review: parseReview_(ss),
     wish: parseWishlist_(ss), // wishlist.gs
+    apart: _apartPairs_(), // editions.gs: pairs not to propose as editions again
     updatedAt: new Date().toISOString(),
   };
 }
@@ -164,6 +170,9 @@ const ACTIONS = {
   dismissReview: handleDismissReview,
   saveWish: handleSaveWish, // wishlist.gs
   removeWish: handleRemoveWish,
+  linkEditions: handleLinkEditions, // editions.gs
+  unlinkEdition: handleUnlinkEdition,
+  keepApart: handleKeepApart,
 };
 
 function doPost(e) {

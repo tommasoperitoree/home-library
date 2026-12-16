@@ -276,6 +276,7 @@ def parse_books(workbook):
             'notes': text(cell('notes')),
             'bf': text(cell('borrowedfrom')),
             'g': text(cell('gone')),  # no longer in the house: Regalato, Venduto, Perso, Restituito
+            'eo': text(cell('editionof')),  # the main edition of its work (F8)
             # "Added" was called "Scanned time" before prepareSheet.
             'added': iso_date(cell('added') if 'added' in idx else cell('scannedtime')),
         }
