@@ -457,7 +457,9 @@ function stripHTML(id, title, items, cap) {
   if (!items.length) return '';
   return `<section class="shelf-s" id="${id}"><div class="shelf-h"><h2>${esc(title)}</h2></div><div class="strip">${items.map((x) => cellHTML(x.b || x, cap ? cap(x) : undefined)).join('')}</div></section>`;
 }
-const notice = () => (api.demo
+// A newer app is out (api.onNewerVersion): said on every tab until it reloads.
+const newerHTML = () => (S.newer ? '<p class="warn">C\'è una versione nuova dell\'app: si aggiorna quando la riapri. <button type="button" class="tb strong" data-reload>Aggiorna ora</button></p>' : '');
+const notice = () => newerHTML() + (api.demo
   ? '<p class="warn">Modalità prova: stai guardando una copia della libreria e le modifiche non vengono salvate.</p>'
   : api.pending() && S.offline ? `<p class="warn">${S.offline ? 'Sei offline o il foglio non risponde. ' : ''}${plural(api.pending(), 'modifica salvata', 'modifiche salvate')} sul telefono: ${api.pending() === 1 ? 'la invio' : 'le invio'} al foglio appena torna la connessione.</p>`
   : S.offline ? '<p class="warn">Sei offline o il foglio non risponde: vedi l\'ultima copia salvata.</p>' : '');
@@ -2627,7 +2629,10 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !api.demo)
 // sent are kept on the phone and survive the reload.
 api.onNewerVersion(() => {
   navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
+  S.newer = true;
+  renderAll();
   toast('C\'è una versione nuova dell\'app: si aggiorna quando la riapri', 4200);
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-reload]')) location.reload(); });
   document.addEventListener('visibilitychange', function again() {
     if (document.visibilityState !== 'visible') return;
     document.removeEventListener('visibilitychange', again);
