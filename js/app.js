@@ -859,7 +859,6 @@ function renderIo() {
   const place = (b) => b.toReadOrder?.[S.me] || Infinity;
   const next = S.books.filter((b) => S.me in b.toRead && !(S.me in b.reading)).sort((a, b) => place(a) - place(b) || (a.toRead[S.me] || '').localeCompare(b.toRead[S.me] || '') || a._t.localeCompare(b._t));
   const recent = ours().filter((b) => b.added).sort((a, b) => b.added.localeCompare(a.added)).slice(0, 18);
-  const series = seriesAll().filter((s) => s.list.length > 1);
   // Lent: the late ones first, then the longest out.
   const lentSorted = lent.slice().sort((a, b) => lateBy(b) - lateBy(a) || (a.date || '').localeCompare(b.date || ''));
   // One strip of equal columns, number over label: four always fit on a phone.
@@ -883,8 +882,7 @@ function renderIo() {
     ${lent.length ? `<section class="shelf-s" id="s-lent"><div class="shelf-h"><h2>Hai prestato</h2><span class="cnt">${lent.length}</span></div><div class="strip">${lentSorted.map((l) => cellHTML(bookOfLoan(l), `a ${l.borrowedBy}${lateBy(l) > 0 ? ' · in ritardo' : l.date ? ' · ' + sinceLabel(l.date) : ''}`)).join('')}</div></section>` : ''}
     ${read.length ? readHTML(read.slice().sort(byFinish)) : ''}
     ${nothing ? '<p class="hint">Qui compariranno il libro che stai leggendo, quelli che vuoi leggere, quelli che hai in mano o hai prestato e quelli che hai letto: apri un libro dalla Libreria e scegli Da leggere, Sto leggendo o Letto.</p>' : ''}
-    ${stripHTML('s-recent', 'Aggiunti di recente', recent, (b) => (b.added ? fmtDay(b.added) : ''))}
-    ${series.length ? `<section class="shelf-s"><div class="shelf-h"><h2>Serie</h2></div><div class="strip">${series.map((s) => `<button type="button" class="cell" data-series="${esc(s.name)}"><span class="cbox">${coverHTML(s.list[0])}</span><span class="ct">${esc(s.name)}</span><span class="ca sysf">${plural(s.list.length, 'volume', 'volumi')}</span></button>`).join('')}</div></section>` : ''}`;
+    ${stripHTML('s-recent', 'Aggiunti di recente', recent, (b) => (b.added ? fmtDay(b.added) : ''))}`;
   if (!setHTML(v, html)) return; // the same as on screen: its covers stay as they are
   const go = (id) => $('#' + id)?.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' });
   $$('[data-go]', v).forEach((s) => (s.onclick = () => {
@@ -906,7 +904,6 @@ function renderIo() {
   $$('[data-done]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'done'); if (b) act('setRead', withId(b, { member: S.me, read: true, date: todayISO() }), `Finito: ${b.title}`).catch(() => {}); }));
   $$('[data-stop]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'stop'); if (b) act('setReading', withId(b, { member: S.me, on: false }), 'Tolto da Sto leggendo').catch(() => {}); }));
   $$('[data-start]', v).forEach((s) => (s.onclick = () => { const b = book(s, 'start'); if (b) act('setReading', withId(b, { member: S.me, on: true }), 'Buona lettura!').catch(() => {}); }));
-  $$('[data-series]', v).forEach((s) => (s.onclick = () => openSeries(s.dataset.series)));
   bindWishes(v);
   $('[data-wishall]', v)?.addEventListener('click', () => openWishList());
   const ns = $('#nextStrip', v);
@@ -1007,15 +1004,15 @@ function whereIs(b) {
   return b.shelf ? shelfShort(b.shelf) : '';
 }
 
-function openSeries(name) {
+function openSeries(name, back) {
   const s = seriesAll().find((x) => x.name === name);
   if (!s) return;
-  openModal({ title: name, left: { label: 'Chiudi', fn: closeModal }, body: `<p class="lead">${plural(s.list.length, 'volume', 'volumi')} in casa</p><div class="group">${s.list.map((b) => rowHTML(b, `${b.seriesNo ? 'Volume ' + b.seriesNo + ' · ' : ''}${b.author || ''}`, { noBadges: false })).join('')}</div>` });
+  openModal({ title: name, left: back ? { label: 'Indietro', fn: back } : { label: 'Chiudi', fn: closeModal }, body: `<p class="lead">${plural(s.list.length, 'volume', 'volumi')} in casa</p><div class="group">${s.list.map((b) => rowHTML(b, `${b.seriesNo ? 'Volume ' + b.seriesNo + ' · ' : ''}${b.author || ''}`, { noBadges: false })).join('')}</div>` });
   bindModalBooks();
 }
 // An author's page: every book of theirs we have (co-written ones too), who
 // has read them, and the ones we'd like to buy.
-function openAuthor(name) {
+function openAuthor(name, back) {
   const k = personKey(name);
   const p = peopleAll().get(k);
   const shown = p ? p.name : name;
@@ -1027,7 +1024,7 @@ function openAuthor(name) {
   const sub = (b) => [authorsOf(b.author).length > 1 ? 'con ' + authorsOf(b.author).filter((n) => personKey(n) !== k).join(', ') : '', b.year].filter(Boolean).join(' · ');
   const sec = (t, rows) => (rows.length ? `<p class="gh">${t}</p><div class="group">${rows.join('')}</div>` : '');
   openModal({
-    title: '', left: { label: 'Chiudi', fn: closeModal },
+    title: '', left: back ? { label: 'Indietro', fn: back } : { label: 'Chiudi', fn: closeModal },
     body: `<div class="hello wish"><b>${esc(shown)}</b><p>${[plural(mine.length, 'libro', 'libri') + ' in casa', S.me ? plural(list.filter((b) => b.readBy.includes(S.me)).length, 'letto', 'letti') + ' da te' : ''].filter(Boolean).join(' · ')}</p></div>
       ${readers.length ? `<p class="gh">Chi l'ha letto</p><div class="group pad"><span class="faces-inl">${readers.map(([m, n]) => `${face(m, 22)}<span>${esc(m)} · ${n}</span>`).join('')}</span></div>` : ''}
       ${sec('In casa', mine.map((b) => rowHTML(b, sub(b))))}
@@ -1037,14 +1034,73 @@ function openAuthor(name) {
       ${others.length ? `<p class="gh">Ha scritto anche con</p><div class="chips wrap">${others.slice(0, 12).map((n) => `<button type="button" class="chip t" data-author="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
       <div class="group"><button type="button" class="row" data-asearch>Cerca "${esc(surname(shown))}" in Libreria</button></div>`,
   });
-  bindModalBooks(() => openAuthor(name));
+  bindModalBooks(() => openAuthor(name, back));
   const books = modalBody().onclick;
   modalBody().onclick = (e) => {
     const au = e.target.closest('[data-author]');
-    if (au) return openAuthor(au.dataset.author);
+    if (au) return openAuthor(au.dataset.author, () => openAuthor(name, back));
     if (e.target.closest('[data-asearch]')) return closeModal().then(() => searchFor(surname(shown)));
     return books(e);
   };
+}
+// Every author of a book of ours (AA.VV. aside), the library's spelling of
+// each: [{ name, k, n: books, read: read by you }], by surname.
+function authorsAll() {
+  const people = peopleAll(), count = new Map();
+  for (const b of ours()) for (const n of new Set(authorsOf(b.author).map(personKey))) {
+    if (!n || n === personKey(NO_AUTHOR)) continue;
+    const c = count.get(n) || { n: 0, read: 0 };
+    c.n++;
+    if (S.me && b.readBy.includes(S.me)) c.read++;
+    count.set(n, c);
+  }
+  return [...count].map(([k, c]) => ({ k, name: people.get(k)?.name || k, ...c }))
+    .sort((a, b) => fold(surname(a.name)).localeCompare(fold(surname(b.name))) || fold(a.name).localeCompare(fold(b.name)));
+}
+const initialOf = (t) => { const c = fold(t).replace(/[^a-z0-9]/g, '').charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
+// A list page with a search field and A–Z sections: rows(filter text) → [[letter, html]].
+function openIndex(title, placeholder, sections, bind) {
+  openModal({
+    title, left: { label: 'Chiudi', fn: closeModal },
+    body: `<div class="group isbn"><input id="ixQ" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></div><div class="az" id="ixAz"></div><div id="ixList"></div>`,
+  });
+  const draw = () => {
+    const q = $('#ixQ')?.value || '';
+    const secs = sections(q);
+    $('#ixList').innerHTML = secs.length ? secs.map(([L, rows]) => `<p class="gh" id="ix-${L === '#' ? 'n' : L}">${L}</p><div class="group">${rows.join('')}</div>`).join('') : '<p class="foot">Nessun risultato.</p>';
+    $('#ixAz').innerHTML = q ? '' : secs.map(([L]) => `<button type="button" class="chip t" data-ix="${L === '#' ? 'n' : L}">${L}</button>`).join('');
+  };
+  draw();
+  $('#ixQ').addEventListener('input', draw);
+  modalBody().onclick = (e) => {
+    const L = e.target.closest('[data-ix]');
+    if (L) return $('#ix-' + L.dataset.ix)?.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' });
+    bind(e);
+  };
+}
+const groupBy = (list, letter, row) => {
+  const m = new Map();
+  for (const x of list) { const L = letter(x); (m.get(L) || m.set(L, []).get(L)).push(row(x)); }
+  return [...m];
+};
+function openAuthors() {
+  const all = authorsAll();
+  const me = () => openAuthors();
+  openIndex('Autori', 'Cerca un autore', (q) => {
+    const t = fold(q).trim();
+    const list = t ? all.filter((a) => fold(a.name).includes(t)) : all;
+    return groupBy(list, (a) => initialOf(surname(a.name)), (a) => `<button type="button" class="row plain go" data-author="${esc(a.name)}"><span>${esc(a.name)}</span><span class="rv">${plural(a.n, 'libro', 'libri')}${a.read ? ` · ${a.read} ${a.read === 1 ? 'letto' : 'letti'}` : ''}</span>${ICON.chev}</button>`);
+  }, (e) => { const a = e.target.closest('[data-author]'); if (a) openAuthor(a.dataset.author, me); });
+}
+function openSeriesList() {
+  // By name, articles aside: "I nostri antenati" under N.
+  const all = seriesAll().sort((a, b) => fold(a.name.replace(ART, '')).localeCompare(fold(b.name.replace(ART, ''))));
+  const me = () => openSeriesList();
+  openIndex('Serie', 'Cerca una serie', (q) => {
+    const t = fold(q).trim();
+    const list = t ? all.filter((s) => fold(s.name).includes(t) || s.list.some((b) => fold(b.author).includes(t))) : all;
+    return groupBy(list, (s) => initialOf(s.name.replace(ART, '')), (s) => `<button type="button" class="row brow" data-series="${esc(s.name)}"><span class="cbox">${coverHTML(s.list[0])}</span><span class="rt"><b>${esc(s.name)}</b><span>${esc([plural(s.list.length, 'volume', 'volumi'), authorsOf(s.list[0].author)[0]].filter(Boolean).join(' · '))}</span></span>${ICON.chev}</button>`);
+  }, (e) => { const x = e.target.closest('[data-series]'); if (x) openSeries(x.dataset.series, me); });
 }
 function bindModalBooks(back) {
   modalBody().onclick = (e) => {
@@ -1120,7 +1176,7 @@ function renderFamily() {
   const digital = S.books.filter((b) => ownFormats(b).length).length;
   const others = S.books.filter(notOurs).length;
   const left = S.books.filter((b) => onShelf(b, GONE)).length;
-  const authors = new Set(mine.flatMap((b) => String(b.author).split(/\s*[,;]\s*/)).map((a) => fold(a).trim()).filter(Boolean)).size;
+  const authors = authorsAll().length;
   const series = seriesAll().length;
   const shelves = shelvesAll().map((s) => ({ s, n: S.books.filter((b) => onShelf(b, s)).length })).filter((x) => x.n);
   const noShelf = S.books.filter((b) => onShelf(b, '—')).length;
@@ -1135,7 +1191,7 @@ function renderFamily() {
     <h2 class="sect">La biblioteca</h2>
     <div class="stats four">
       <div class="stat"><b>${mine.length}</b><span>Titoli</span></div><div class="stat"><b>${copies}</b><span>Copie</span></div>
-      <div class="stat"><b>${authors}</b><span>Autori</span></div><div class="stat"><b>${series}</b><span>Serie</span></div>
+      <button type="button" class="stat" data-list="authors"><b>${authors}</b><span>Autori ›</span></button><button type="button" class="stat" data-list="series"><b>${series}</b><span>Serie ›</span></button>
     </div>
     <h2 class="sect">Scaffali</h2>
     <div class="group">${shelves.map(({ s, n }) => `<button type="button" class="row plain go" data-shelf="${esc(s)}"><span>${esc(s)}</span><span class="rv">${n}</span>${ICON.chev}</button>`).join('')}${formatsAll().map((f) => `<button type="button" class="row plain go" data-shelf="fmt:${esc(f)}"><span>Digitale · ${esc(f)}</span><span class="rv">${S.books.filter((b) => onShelf(b, 'fmt:' + f)).length}</span>${ICON.chev}</button>`).join('')}${noShelf ? `<button type="button" class="row plain go" data-shelf="—"><span>Senza scaffale</span><span class="rv">${noShelf}</span>${ICON.chev}</button>` : ''}${others ? `<button type="button" class="row plain go" data-shelf="${OTHERS}"><span>Da altri · letti, non nostri</span><span class="rv">${others}</span>${ICON.chev}</button>` : ''}${left ? `<button type="button" class="row plain go" data-shelf="${GONE}"><span>Non più in casa</span><span class="rv">${left}</span>${ICON.chev}</button>` : ''}</div>
@@ -1145,6 +1201,8 @@ function renderFamily() {
   if (!setHTML(v, html)) return; // the same as on screen: its covers stay as they are
   $$('[data-m]', v).forEach((b) => (b.onclick = () => openMember(b.dataset.m)));
   $('#wishList', v).onclick = () => (S.wish.length ? openWishList() : openWishAdd());
+  $('[data-list="authors"]', v).onclick = () => openAuthors();
+  $('[data-list="series"]', v).onclick = () => openSeriesList();
   $$('[data-shelf]', v).forEach((b) => (b.onclick = () => { S.shelfF = b.dataset.shelf; S.q = ''; const q = $('#q'); if (q) q.value = ''; setTab('libreria'); }));
 }
 function openMember(m) {
@@ -1264,7 +1322,8 @@ function openWishAdd(text = '', back, run = !!text) {
         // The whole text goes: when Amazon won't show the page, its title is in the words before the link.
         const r = await api.amazon(/https?:\/\//i.test(q) ? q : url);
         const i = r.info || {};
-        const cover = safeCover(i.coverUrl) || (r.isbn ? await findCover({ isbn: r.isbn, title: i.title || '' }).catch(() => '') : '');
+        // A Kindle edition has no ISBN: its cover is looked for by title and author.
+        const cover = safeCover(i.coverUrl) || (r.isbn || i.title ? await findCover({ isbn: r.isbn || '', title: i.title || '', author: i.author || '' }).catch(() => '') : '');
         return openWishForm({ title: i.title || '', author: i.author || '', isbn: r.isbn || '', cover, link: r.link }, r.info ? 'found' : r.isbn ? 'notfound' : 'kindle', { back: me });
       } catch (e) {
         res.innerHTML = '';
@@ -1307,7 +1366,7 @@ function openWishForm(base, how, opts = {}) {
   const note = {
     found: 'Ho trovato questi dati: controllali prima di aggiungerlo.',
     notfound: 'Ho il codice del libro ma nessun catalogo lo conosce: scrivi titolo e autore.',
-    kindle: 'È un libro solo digitale o Amazon non mi lascia leggere la pagina: scrivi titolo e autore (il link resta).',
+    kindle: 'È un libro solo digitale e il link non dice il titolo: scrivilo con l\'autore (il link resta). Condividendolo dall\'app di Amazon il titolo arriva da solo.',
     search: 'Controlla i dati prima di aggiungerlo.',
   }[how];
   const have = wishInLibrary({ title: '', author: '', ...base });

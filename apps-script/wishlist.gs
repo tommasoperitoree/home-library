@@ -308,9 +308,27 @@ function amazonLookup_(raw) {
     const info = lookupIsbn_(isbn); // enrich.gs
     if (info) return { ok: true, link, asin, isbn, info };
   }
-  // No ISBN (a Kindle edition) or no catalogue knows it: the title Amazon wrote in the shared text, if any.
+  // No ISBN (a Kindle edition) or no catalogue knows it: the title Amazon wrote in the shared text, if any,
+  // with the author and cover the catalogues give for that title.
   const said = titleFromShared_(raw);
-  return { ok: true, link, asin, isbn, info: said ? { title: said.title, author: said.author, coverUrl: '' } : null };
+  return { ok: true, link, asin, isbn, info: said ? _completeByTitle_(said) : null };
+}
+
+// { title, author } from the shared text → { title, author, coverUrl }: the
+// author from a Google Books title search when the text had none, the cover
+// from the usual searches (findCoverForBook_, covers.gs). Best effort: what
+// can't be found stays empty.
+function _completeByTitle_(said) {
+  let author = said.author || '';
+  if (!author) {
+    const title = String(said.title).split(/[.:;(]/)[0].trim();
+    const g = parseJson_(fetchAllSafe_([{ url: googleBooksUrl_('intitle:' + title, 'items(volumeInfo(title,authors))'), muteHttpExceptions: true }])[0]);
+    const hit = ((g && g.items) || []).map((it) => it.volumeInfo || {}).find((v) => (v.authors || []).length && sameBook_({ title: said.title }, v.title, v.authors));
+    if (hit) author = tidyAuthor_(hit.authors.join(', '));
+  }
+  let coverUrl = '';
+  try { coverUrl = findCoverForBook_({ title: said.title, author }) || ''; } catch (e) { coverUrl = ''; }
+  return { title: said.title, author, coverUrl };
 }
 
 // ─────────────────────────────────────────────────────────────────────────

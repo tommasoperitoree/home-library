@@ -1136,7 +1136,8 @@ t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
     'https://amzn.eu/d/evil': { code: 301, headers: { Location: 'https://example.com/dp/8845292614' } },
     'https://www.amazon.it/dp/B0CKINDLE1': { code: 200, body: '<span id="productTitle" class="a"> Un libro : solo Kindle </span>' },
   };
-  const R = makeRuntime({ fetch: (url) => pages[url] || { code: 404 } });
+  let route = (url) => pages[url] || { code: 404 };
+  const R = makeRuntime({ fetch: (url) => route(url) });
   const { ctx } = R;
   assert.equal(ctx.asinOf_('https://www.amazon.it/Nome-della-rosa/dp/8845292614/ref=sr_1_1'), '8845292614');
   assert.equal(ctx.asinOf_('https://www.amazon.com/gp/product/B0CKINDLE1?psc=1'), 'B0CKINDLE1');
@@ -1160,6 +1161,17 @@ t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
   r = R.get({ action: 'amazon', url: 'Un libro : Rossi, Mario: Amazon.it: Kindle Store https://www.amazon.it/dp/B0CKINDLE1' });
   assert.deepEqual({ ...r.info }, { title: 'Un libro', author: 'Mario Rossi', coverUrl: '' });
   assert.ok(!R.fetched.slice(before).some((u) => u.includes('/dp/')), 'no product page fetched');
+  // Only a title in the shared words: the author and the cover come from a search by title.
+  pages['https://covers.example/kindle.jpg'] = img(jpeg(600, 900));
+  const search = (url) => (url.includes('googleapis.com/books') ? { code: 200, body: JSON.stringify({ items: [{ volumeInfo: { title: 'Un libro di prova', authors: ['Mario Rossi'], imageLinks: {} } }] }) }
+    : url.includes('openlibrary.org/search') ? { code: 200, body: JSON.stringify({ docs: [] }) }
+    : url.includes('itunes.apple.com') ? { code: 200, body: JSON.stringify({ results: [{ trackName: 'Un libro di prova', artistName: 'Mario Rossi', artworkUrl100: 'https://covers.example/kindle.jpg' }] }) } : null);
+  route = (url) => search(url) || pages[url] || { code: 404 };
+  r = R.get({ action: 'amazon', url: 'Un libro di prova https://www.amazon.it/dp/B0CKINDLE1' });
+  assert.equal(r.info.title, 'Un libro di prova');
+  assert.equal(r.info.author, 'Mario Rossi');
+  assert.equal(r.info.coverUrl, 'https://covers.example/kindle.jpg');
+  route = (url) => pages[url] || { code: 404 };
   before = R.fetched.length;
   assert.match(R.get({ action: 'amazon', url: 'https://amzn.eu/d/evil' }).error, /prodotto/);
   assert.ok(!R.fetched.slice(before).some((u) => u.includes('example.com')), 'never fetched off Amazon');

@@ -615,3 +615,6 @@ a.bt { text-decoration: none; }
 .hello .who { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .hello .note { font-style: italic; }
 .wgh { display: flex; align-items: center; gap: 8px; }
+/* Autori, Serie: a row of letters that jumps to each section */
+.az { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+.az .chip { min-width: 34px; justify-content: center; padding-inline: 8px; }
