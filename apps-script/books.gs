@@ -132,6 +132,20 @@ function _activeLoans_(values) {
   }
   return loans;
 }
+// Returned loans (F2), the most recent row first: each with dateReturned.
+function _pastLoans_(values) {
+  const header = values[0].map(normalizeHeaderKey);
+  const c = header.indexOf('datereturned');
+  const past = [];
+  for (let r = values.length - 1; r >= 1; r--) {
+    const loan = _loanFromRow_(header, values[r]);
+    if (!loan || !loan._returned) continue;
+    delete loan._returned;
+    loan.dateReturned = formatDateDMY(values[r][c]);
+    past.push(loan);
+  }
+  return past;
+}
 
 // Everyone a book was ever lent to, returned loans too, the latest first: the
 // lend form suggests them.
@@ -150,11 +164,12 @@ function _borrowers_(values) {
   return names;
 }
 
-// The library's loans and borrowers from one read of Loans.
+// The library's loans, returned ones and borrowers from one read of Loans.
 function loansAndBorrowers_(sheet) {
-  if (!sheet) return { loans: [], borrowers: [] };
+  if (!sheet) return { loans: [], past: [], borrowers: [] };
   const values = sheet.getDataRange().getValues();
-  return { loans: _activeLoans_(values), borrowers: values.length < 2 ? [] : _borrowers_(values) };
+  if (values.length < 2) return { loans: [], past: [], borrowers: [] };
+  return { loans: _activeLoans_(values), past: _pastLoans_(values), borrowers: _borrowers_(values) };
 }
 
 function _loanFromRow_(header, row) {

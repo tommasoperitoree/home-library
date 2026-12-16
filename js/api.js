@@ -141,6 +141,8 @@ function loanFromApi(l) {
     notes: String(l.notes || ''),
   };
 }
+// A returned loan (F2): the same, and the day it came back.
+const pastFromApi = (l) => ({ ...loanFromApi(l), returned: toISO(l.dateReturned) });
 // Scanned ISBNs no catalogue knew, waiting in the ToReview sheet for someone to type the book in.
 function reviewFromApi(r) {
   return {
@@ -184,6 +186,7 @@ export function normalize(raw) {
   return {
     books: (raw.books || []).map(fromApi),
     loans: (raw.loans || []).map(loanFromApi),
+    past: (raw.past || []).map(pastFromApi), // returned loans, the latest first
     borrowers: Array.isArray(raw.borrowers) ? raw.borrowers.map(String) : [], // everyone ever lent a book, the latest first
     review: (raw.review || []).map(reviewFromApi),
     wish: (raw.wish || []).map(wishFromApi),
@@ -433,21 +436,23 @@ export function flush() {
   return flushing;
 }
 
+const loanToApi = (l) => ({
+  id: l.id,
+  bookId: l.bookId,
+  book: l.title,
+  library: l.shelf,
+  lentBy: l.lentBy,
+  borrowedBy: l.borrowedBy,
+  dateLent: l.date,
+  expectedReturn: l.due,
+  notes: l.notes,
+});
 // The state back in the script's format.
 function rawOf(state) {
   return {
     books: state.books.filter((b) => !b.stub).map(toApi),
-    loans: state.loans.map((l) => ({
-      id: l.id,
-      bookId: l.bookId,
-      book: l.title,
-      library: l.shelf,
-      lentBy: l.lentBy,
-      borrowedBy: l.borrowedBy,
-      dateLent: l.date,
-      expectedReturn: l.due,
-      notes: l.notes,
-    })),
+    loans: state.loans.map(loanToApi),
+    past: (state.past || []).map((l) => ({ ...loanToApi(l), dateReturned: l.returned })),
     borrowers: state.borrowers || [],
     review: (state.review || []).map((x) => ({
       isbn: x.isbn,
@@ -527,10 +532,15 @@ const demoServer = (() => {
       fetch(u)
         .then((r) => r.json())
         .catch(() => []);
-    const [books, loans] = await Promise.all([get('data/demo/books.json'), get('data/demo/loans.json')]);
+    const [books, loans, past] = await Promise.all([
+      get('data/demo/books.json'),
+      get('data/demo/loans.json'),
+      get('data/demo/past.json'),
+    ]);
     db = {
       books: books.map((b, i) => ({ ...b, r: b.r || i + 2, id: b.id || bid(i + 1) })),
       loans,
+      past,
       review: [{ isbn: '9791255022077', library: 'Libreria - ingresso', status: 'Manca Titolo', added: todayISO() }],
       wish: [
         {

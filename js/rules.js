@@ -352,6 +352,9 @@ export function localScript(look = {}) {
         const l = db.loans.find((x) => x.id === p.loanId);
         if (!l) throw new Error('loan not found');
         db.loans = db.loans.filter((x) => x !== l);
+        // Kept, with the day it came back (the sheet fills DateReturned).
+        const d = todayISO().split('-');
+        db.past = [{ ...l, dateReturned: `${d[2]}/${d[1]}/${d[0]}` }, ...(db.past || [])];
         if (p.library === undefined) return { ok: true };
         let b = find({ id: p.id || l.bookId, title: p.title });
         if (!b) {

@@ -2160,3 +2160,31 @@ t('B1: each request reads each tab once, deletions batched', () => {
   const d = R.get({ action: 'books' });
   assert.ok(!d.books.some((x) => x.id === a.id));
 });
+
+// F2: returned loans reach the app, the latest first, with the day they came back.
+t('F2: returned loans come with the library, with their return date', () => {
+  const R = makeRuntime();
+  R.prepare();
+  const all = R.get({ action: 'books' });
+  const before = all.past.length;
+  const free = all.books.filter((x) => x.l && !x.l.includes(',') && !all.loans.some((l) => l.bookId === x.id));
+  const lend = (b, who) =>
+    R.post({ action: 'lendBook', token: T, id: b.id, title: b.t, borrowedBy: who, lentBy: 'Marco', library: b.l });
+  const a = lend(free[0], 'Sara B.'),
+    b = lend(free[1], 'Sara B.');
+  R.post({ action: 'returnBook', token: T, loanId: a.loanId, id: free[0].id, title: free[0].t, library: free[0].l });
+  let d = R.get({ action: 'books' });
+  assert.equal(d.past.length, before + 1);
+  const p = d.past.find((x) => x.id === a.loanId);
+  assert.equal(p.bookId, free[0].id);
+  assert.equal(p.borrowedBy, 'Sara B.');
+  assert.match(p.dateReturned, /^\d{2}\/\d{2}\/\d{4}$/);
+  assert.ok(!d.loans.some((x) => x.id === a.loanId), 'no longer out');
+  assert.ok(
+    d.loans.some((x) => x.id === b.loanId),
+    'the other still out',
+  );
+  R.post({ action: 'returnBook', token: T, loanId: b.loanId, id: free[1].id, title: free[1].t, library: free[1].l });
+  d = R.get({ action: 'books' });
+  assert.equal(d.past[0].id, b.loanId, 'the latest first');
+});

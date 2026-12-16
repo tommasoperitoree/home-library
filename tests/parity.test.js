@@ -57,7 +57,13 @@ test('parity: every write gives the same library through the script and through 
   R.prepare();
   const start = R.get({ action: 'books' });
   const L = localScript().use(
-    clone({ books: start.books, loans: start.loans, review: start.review || [], wish: start.wish || [] }),
+    clone({
+      books: start.books,
+      loans: start.loans,
+      past: start.past || [],
+      review: start.review || [],
+      wish: start.wish || [],
+    }),
   );
 
   const shelfA = 'Cubotti - soggiorno',
@@ -181,6 +187,7 @@ test('parity: every write gives the same library through the script and through 
     const d = [
       ...differences('book', booksOf(app.books), booksOf(now.books), 'id'),
       ...differences('loan', loansOf(app.loans), loansOf(now.loans), 'id'),
+      ...differences('returned loan', loansOf(app.past || []), loansOf(now.past || []), 'id'),
       ...differences('wish', wishesOf(app.wish), wishesOf(now.wish || []), 'w'),
     ];
     if (d.length) {

@@ -1,0 +1,74 @@
+[
+ {
+  "id": "L906",
+  "bookId": "B0003",
+  "book": "Il visconte dimezzato",
+  "library": "Libreria bianca - soggiorno",
+  "lentBy": "Giulia",
+  "borrowedBy": "Luca R.",
+  "dateLent": "01/09/2026",
+  "expectedReturn": "",
+  "notes": "",
+  "dateReturned": "15/10/2026"
+ },
+ {
+  "id": "L904",
+  "bookId": "B0028",
+  "book": "Lo Hobbit",
+  "library": "Cubotti - camera",
+  "lentBy": "Papà",
+  "borrowedBy": "Luca R.",
+  "dateLent": "05/07/2026",
+  "expectedReturn": "",
+  "notes": "",
+  "dateReturned": "30/08/2026"
+ },
+ {
+  "id": "L902",
+  "bookId": "B0019",
+  "book": "Anna Karenina",
+  "library": "Cubotti - soggiorno",
+  "lentBy": "Mamma",
+  "borrowedBy": "Sara B.",
+  "dateLent": "10/04/2026",
+  "expectedReturn": "",
+  "notes": "",
+  "dateReturned": "29/06/2026"
+ },
+ {
+  "id": "L901",
+  "bookId": "B0011",
+  "book": "Il Gattopardo",
+  "library": "Libreria legno - soggiorno",
+  "lentBy": "Marco",
+  "borrowedBy": "Sara B.",
+  "dateLent": "02/02/2026",
+  "expectedReturn": "",
+  "notes": "",
+  "dateReturned": "20/03/2026"
+ },
+ {
+  "id": "L905",
+  "bookId": "B0021",
+  "book": "Moby Dick",
+  "library": "Libreria legno - soggiorno",
+  "lentBy": "Papà",
+  "borrowedBy": "famiglia Rossi",
+  "dateLent": "14/03/2025",
+  "expectedReturn": "",
+  "notes": "",
+  "dateReturned": "18/05/2025"
+ },
+ {
+  "id": "L903",
+  "bookId": "B0007",
+  "book": "La coscienza di Zeno",
+  "library": "Libreria legno - soggiorno",
+  "lentBy": "Marco",
+  "borrowedBy": "Sara B.",
+  "dateLent": "12/01/2025",
+  "expectedReturn": "",
+  "notes": "",
+  "dateReturned": "01/03/2025"
+ }
+]

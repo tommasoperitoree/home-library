@@ -23,6 +23,7 @@ const OLD_TAB = { catalogo: 'libreria', io: 'io', prestiti: 'prestiti', famiglia
 export const S = {
   books: [],
   loans: [],
+  past: [], // returned loans (F2), the latest first
   review: [],
   wish: [],
   byId: new Map(),
@@ -192,12 +193,13 @@ function prep(b) {
 }
 // A refresh that brings nothing the screens don't already show (including
 // what this device just saved, like a cover it found) doesn't redraw them.
-export const sigOf = (d) => JSON.stringify([d.books, d.loans, d.review, d.wish, d.settings]);
+export const sigOf = (d) => JSON.stringify([d.books, d.loans, d.past, d.review, d.wish, d.settings]);
 export function setData(d) {
   S.settings = d.settings || null;
   applySettings(S.settings); // before prep: subjects and shelves as the sheet lists them
   S.books = d.books.map(prep);
   S.loans = d.loans;
+  S.past = d.past || [];
   S.borrowers = d.borrowers || [];
   S.review = d.review || [];
   S.wish = d.wish || [];
@@ -272,6 +274,10 @@ export const stubBook = (l) =>
     stub: true,
   });
 export const bookOfLoan = (l) => S.byId.get(l.key) || stubBook(l);
+// Returned loans (F2): a book's, and the book of one (by BookID, else title; a stub if it's gone).
+export const pastOf = (b) => (S.past || []).filter((l) => (l.bookId ? l.bookId === b.bookId : l.title === b.title));
+export const bookOfPast = (l) =>
+  S.books.find((x) => (l.bookId ? x.bookId === l.bookId : x.title === l.title)) || stubBook(l);
 // How the script finds a book: its BookID, else the row it was on and its title.
 export const ref = (b) => ({ id: b.bookId || undefined, row: b.row, title: b.title });
 export const YEAR = String(new Date().getFullYear());

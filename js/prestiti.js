@@ -3,7 +3,8 @@
 
 import { MEMBERS } from './family.js';
 import { $, $$, esc, fold, plural, isPhone, ICON, face, fmtDay, openModal, closeModal } from './ui.js';
-import { S, bookOfLoan, lateBy, paperless } from './state.js';
+import { S, bookOfLoan, bookOfPast, lateBy, paperless } from './state.js';
+import { bindModalBooks } from './io.js';
 import { rowHTML, notice } from './chrome.js';
 import { setHTML } from './libreria.js';
 import { openDetail } from './book.js';
@@ -34,10 +35,12 @@ export function renderLoans() {
       extra: `<span class="who">${face(l.lentBy, 20)}<span>${esc(l.lentBy || '—')}</span><span class="arrow">→</span><span>${esc(l.borrowedBy)}</span></span><span>${when}</span>${d > 0 ? `<span class="badges"><span class="badge late">In ritardo di ${plural(d, 'giorno', 'giorni')}</span></span>` : ''}${l.notes ? `<span class="note">${esc(l.notes)}</span>` : ''}`,
     });
   };
+  const people = borrowersAll();
   const html = `<h1 class="large">Prestiti</h1><p class="sub">${S.loans.length ? `${plural(S.loans.length, 'libro fuori casa', 'libri fuori casa')}${late.length ? ` · ${late.length} in ritardo` : ''}` : 'Nessun libro in prestito'}</p>${notice()}
     <div class="btns left"><button type="button" class="bt tinted sm" id="newLoan">${ICON.plus}Nuovo prestito</button></div>
     ${lenders.length > 1 ? `<div class="chips"><button type="button" class="chip${!S.loanF ? ' on' : ''}" data-f="">Tutti</button>${lenders.map((n) => `<button type="button" class="chip${S.loanF === n ? ' on' : ''}" data-f="${esc(n)}">${face(n, 22)}${esc(n)}</button>`).join('')}</div>` : ''}
-    ${shown.length ? `<div class="group">${shown.map(lrow).join('')}</div>` : S.loans.length ? '' : '<div class="empty"><b>Tutto in casa</b>Quando presti un libro a qualcuno fuori casa lo trovi qui, con la data di rientro.</div>'}`;
+    ${shown.length ? `<div class="group">${shown.map(lrow).join('')}</div>` : S.loans.length ? '' : '<div class="empty"><b>Tutto in casa</b>Quando presti un libro a qualcuno fuori casa lo trovi qui, con la data di rientro.</div>'}
+    ${people.length ? `<p class="gh">Chi ha avuto i nostri libri</p><div class="group">${people.map(personRow).join('')}</div>` : ''}`;
   if (!setHTML(v, html)) return; // the same as on screen: its covers stay as they are
   $$('.chip', v).forEach(
     (b) =>
@@ -47,6 +50,70 @@ export function renderLoans() {
       }),
   );
   $('#newLoan').onclick = openLoanPicker;
+  $$('[data-borrower]', v).forEach((x) => (x.onclick = () => openBorrower(x.dataset.borrower)));
+}
+
+// Everyone outside the house who has had a book of ours (F2), those who have
+// one now first, then the most recent: [{ name, now: [loans], past: [returned] }].
+// The same name typed with other capitals or accents is the same person.
+export function borrowersAll() {
+  const by = new Map();
+  const add = (l, k) => {
+    const n = String(l.borrowedBy || '').trim();
+    if (!n) return;
+    const p = by.get(fold(n)) || { name: n, now: [], past: [], last: '' };
+    p[k].push(l);
+    const d = l.returned || l.date || '';
+    if (d > p.last) [p.last, p.name] = [d, n]; // the latest spelling
+    by.set(fold(n), p);
+  };
+  S.loans.forEach((l) => add(l, 'now'));
+  (S.past || []).forEach((l) => add(l, 'past'));
+  return [...by.values()].sort((a, b) => (b.now.length > 0) - (a.now.length > 0) || b.last.localeCompare(a.last));
+}
+const personRow = (p) =>
+  `<button type="button" class="row brow" data-borrower="${esc(p.name)}"><span class="rt"><b>${esc(p.name)}</b><span>${[
+    p.now.length ? plural(p.now.length, 'libro', 'libri') + ' ora' : '',
+    plural(p.now.length + p.past.length, 'prestito', 'prestiti') + ' in tutto',
+  ]
+    .filter(Boolean)
+    .join(' · ')}</span></span>${ICON.chev}</button>`;
+
+// What one person outside the house has had: what they have now, then what
+// they gave back, the latest first. A book opened here comes back here.
+export function openBorrower(name, back) {
+  const p = borrowersAll().find((x) => fold(x.name) === fold(name));
+  if (!p) return;
+  const row = (l, b) => {
+    const d = l.returned ? 0 : lateBy(l);
+    const when = l.returned
+      ? `${fmtDay(l.date) || '—'} → ${fmtDay(l.returned)}`
+      : `dal ${fmtDay(l.date) || '—'}${l.due ? ` · rientro ${fmtDay(l.due)}` : ''}`;
+    return rowHTML(b, '', {
+      loan: l.returned ? undefined : l.id,
+      noBadges: true,
+      noShelf: true,
+      extra: `<span class="who">${face(l.lentBy, 20)}<span>da ${esc(l.lentBy || '—')}</span></span><span>${esc(when)}</span>${d > 0 ? `<span class="badges"><span class="badge late">In ritardo di ${plural(d, 'giorno', 'giorni')}</span></span>` : ''}`,
+    });
+  };
+  const sec = (t, rows) => (rows.length ? `<p class="gh">${t}</p><div class="group">${rows.join('')}</div>` : '');
+  openModal({
+    title: '',
+    left: back ? { label: 'Indietro', fn: back } : { label: 'Chiudi', fn: closeModal },
+    body: `<div class="hello wish"><b>${esc(p.name)}</b><p>${[
+      p.now.length ? plural(p.now.length, 'libro', 'libri') + ' ora' : 'Nessun libro ora',
+      plural(p.now.length + p.past.length, 'prestito', 'prestiti') + ' in tutto',
+    ].join(' · ')}</p></div>
+      ${sec(
+        "Ce l'ha ora",
+        p.now.map((l) => row(l, bookOfLoan(l))),
+      )}
+      ${sec(
+        'Cosa ha avuto',
+        p.past.map((l) => row(l, bookOfPast(l))),
+      )}`,
+  });
+  bindModalBooks(() => openBorrower(name, back));
 }
 function openLoanPicker() {
   const draw = (q) => {
