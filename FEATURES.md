@@ -1,7 +1,7 @@
 # Features and decisions
 
 What's left to do, what the app does today and how it got there, and the rules it follows.
-The README explains how to set things up; this file is the roadmap and the record.
+[docs/setup.md](docs/setup.md) explains how to set things up and [docs/uso.md](docs/uso.md) how to use the app; this file is the roadmap and the record.
 Each feature links to the pull requests that built it.
 
 - [What's left, by topic](#whats-left-by-topic)
@@ -52,7 +52,6 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 - **M2b One cover search** [S]. The cover search is in both `js/covers.js` and `covers.gs`. *Done when:* one of them is gone or a test runs both on the same books.
 - **M1 `app.js` split by screen, Prettier and ESLint** [M]. 2,500 lines, many over 300 characters, no linter. One formatting PR, then one PR per screen (`libreria.js`, `io.js`, `prestiti.js`, `famiglia.js`, `detail.js`, `add.js`, `check.js`).
 - **M5 Tests for the app's own logic** [S]. Sorting, search, author matching, `statusOf`, the shelf check (after M1 moves them out of `app.js`).
-- **M4 Docs by audience** [S]. Family (Italian, how to use it), owner (setup) and developer docs apart; a short README.
 
 ## Timeline
 
@@ -169,7 +168,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 - A **Wishlist** sheet (WishID, Title, Author, ISBN, Cover URL, Link, RequestedBy, Added, Notes), one shared list where each book says who asked for it. Add from + → "Un libro che vorremmo": paste an Amazon link (amzn.eu short links too; pasting one in the ISBN field works as well), type an ISBN, or search by title and author (Google Books and Open Library). Amazon has no free API, so the script reads the link's ASIN (for a printed book, its ISBN-10) and the usual catalogues fill in the rest; a Kindle-only ASIN takes the title from the words Amazon shares, then the author (when missing) and the cover from a search by that title (`_completeByTitle_`), or opens the form with the link kept; product pages are never read (against Amazon's terms) [#53] [#54] (`amazon` lookup, `saveWish`, `removeWish`). [#32]
 - Shown as a strip in Io (yours first), in Famiglia (Da comprare, grouped by person) and on each person's page (Vorrebbe). A wish opens on Amazon (or an Amazon search when there's no link), and "L'abbiamo comprato" opens the add form: once the book is in Books, by that form or by scanning its ISBN onto a shelf, it leaves the list. [#32]
-- Share → Da comprare: an iOS Shortcut in the share sheet sends the shared Amazon link and who wants it to the script (`action: 'wish'` with the Shortcut's secret), which adds the wish as the app would and answers with a notification. Recipe in the README. [#33] [#34]
+- Share → Da comprare: an iOS Shortcut in the share sheet sends the shared Amazon link and who wants it to the script (`action: 'wish'` with the Shortcut's secret), which adds the wish as the app would and answers with a notification. Recipe in [docs/setup.md](docs/setup.md#share--da-comprare). [#33] [#34]
 - For a Kindle edition, the title and author come from the words Amazon shares before the link (`titleFromShared_`, also for a link pasted in the app); with none, "Da Amazon (ASIN)" with the link kept, and sharing the same link again with a title fills that row in. [#37]
 
 ### Covers
@@ -202,7 +201,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 - A Content Security Policy (`index.html`): scripts only from the app itself and ZXing's pinned file, no inline scripts or `onload`/`onerror` attributes (cover images report through listeners on the document); images and catalogue requests to any https address, since covers come from many sites. Every browser test fails on a blocked request. [#55]
 - `showConnectLink` (sheet menu) and `rotateWriteToken`. [#9] The key never goes in a URL: every request is a POST. A replaced key drops the device's copy of the library but not the changes waiting to be sent: the lock screen says how many, and the new link sends them; Scollega deletes them too.
 - Demo on an invented library (`data/demo/`, `scripts/make_demo.py`), with no library data in the repo; `?demo` mode on the bundled data. [#24]
-- ZXing, the only code loaded from another site, is checked against the published file's hash (`integrity`); the workflows' actions are pinned to commits; the README explains what the deploy account can reach and how to move to one made only for the library. [#48]
+- ZXing, the only code loaded from another site, is checked against the published file's hash (`integrity`); the workflows' actions are pinned to commits; docs/setup.md explains what the deploy account can reach and how to move to one made only for the library. [#48]
 
 ### Look and feel
 
@@ -230,6 +229,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 - `tests/` checks the script's and `sync.py`'s output against each other, and the script's rules. [#9]
 - A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read; the toolbar; the A–Z index's place at three screen sizes. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs. [#36] [#41] [#42]
 - One set of rules, checked: the app's guess of a change (`js/rules.js`, out of `api.js` so Node can run it) and the script are run through the same 28 changes on the same library, and every book, loan and wish compared after each; new titles and authors are now tidied in the app too, so a book no longer changes on screen when the sheet answers; the starting lists (family, shelves, subjects, languages, formats, why a book left) are checked equal in all their copies. [#59]
+- Docs by audience: a short README, [docs/uso.md](docs/uso.md) for the family (in Italian), [docs/setup.md](docs/setup.md) for whoever runs the sheet and the script, [docs/development.md](docs/development.md) for the code. [#60]
 - The app published by `.github/workflows/pages.yml`: `scripts/stamp.mjs` builds the site from the app's own files only and stamps its version (the number of commits on `main`) into the offline cache's name, its file list (every file under `js/` and `css/`) and `js/version.js`; the script is stamped the same way and sends `v` with every answer, so an app older than the script says so once and reloads the next time it comes back to the screen. [#57]
 - Apps Script deployed by `.github/workflows/deploy.yml` (clasp) on merge, one at a time: a deploy still waiting is replaced by the next merge's, which carries the same code and more. No backup yet beyond the sheet's version history (F9). [#24]
 - The December 2026 review (code, security, UX), its fixes and this roadmap. [#44] [#47] [#48] [#49] [#50] [#51]
@@ -250,7 +250,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 Things weighed and settled, so they aren't reopened by accident.
 
-- **Deploys run as the owner's main Google account**, with two-step verification on it and on GitHub (Dec 2026). The README's "Which account" explains the alternative. [#48]
+- **Deploys run as the owner's main Google account**, with two-step verification on it and on GitHub (Dec 2026). [docs/setup.md](docs/setup.md)'s "Which account" explains the alternative. [#48]
 - **The git history was not rewritten** when the family's names and faces left the code: older commits still show them. [#50]
 - **One shared key** for the family's phones; per-device keys only if the link ever goes beyond them. [#24] [#48]
 - **Returning a loan whose book isn't in Books adds a row** with its title: a lent title never catalogued gets catalogued on return. [#49]
@@ -325,3 +325,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#56]: https://github.com/tommasoperitoree/home-library/pull/56
 [#57]: https://github.com/tommasoperitoree/home-library/pull/57
 [#59]: https://github.com/tommasoperitoree/home-library/pull/59
+[#60]: https://github.com/tommasoperitoree/home-library/pull/60
