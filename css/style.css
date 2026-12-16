@@ -143,6 +143,13 @@ body.has-index .filters { margin-right: 0; padding-right: 0; }
 .warn { margin: 0 0 18px; padding: 12px 16px; border-radius: 14px; background: var(--bg2); font-size: 0.8824rem; color: var(--label2); }
 .sect { display: flex; align-items: baseline; gap: 10px; font: 650 1.2941rem/1.2 var(--display); margin: 30px 0 12px; }
 .sect small { font: 400 0.8824rem var(--sys); font-weight: 400; color: var(--label2); }
+/* A heading that opens something: its title and a chevron (Famiglia's Da
+   comprare, and Scaffali, whose chevron turns down when the list is open). */
+.sect-go { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.sect-go .chev { width: 9px; height: 15px; stroke: var(--label2); transition: rotate .2s; }
+.sect-go.open .chev { rotate: 90deg; }
+.foot.updated { margin-top: 28px; }
+@media (prefers-reduced-motion: reduce) { .sect-go .chev { transition: none; } }
 .foot { margin: -12px 16px 22px; font-size: 0.7647rem; color: var(--label2); }
 .foot.up { margin-top: -14px; }
 .gh { margin: 0 0 7px 16px; font-size: 0.7647rem; color: var(--label2); text-transform: uppercase; letter-spacing: .02em; }
@@ -209,7 +216,7 @@ svg.dn { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-wid
 
 /* ---------- grid of books ---------- */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(104px, 11vw, 140px), 1fr)); gap: 30px 22px; }
-.cell { display: flex; flex-direction: column; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; border-radius: 6px; scroll-margin-top: calc(76px + var(--top)); }
+.cell { position: relative; display: flex; flex-direction: column; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; border-radius: 6px; scroll-margin-top: calc(76px + var(--top)); }
 .cell:active .cv { transform: scale(.96); }
 /* Hover grows the cover a little from its centre (frames grow with it); it used to
    rise 3px, and a scrolling strip, which clips vertically too, cut its top off. */
@@ -632,4 +639,6 @@ a.bt { text-decoration: none; }
 /* Not connected yet (renderLocked): the lock screen alone */
 body.is-locked .dock, body.is-locked .bar-r, body.is-locked #barMe, body.is-locked .bar-t, body.is-locked .index { display: none; }
 /* read by screen readers, not shown */
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Read aloud, not shown. Pinned to the corner of its box (a .cell): left where
+   it fell, the last cover's label in a strip stretched the page sideways. */
+.vh { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

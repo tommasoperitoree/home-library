@@ -80,6 +80,43 @@ test('the page does not zoom with a pinch: bigger text comes from the text-size 
   await ctx.close();
 });
 
+test('no tab is wider than the phone: nothing to pan sideways', { timeout: 60000 }, async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx, 'io');
+  await page.goto(base + '/?demo');
+  await page.locator('#v-io .strip .cell').first().waitFor();
+  for (const tab of ['io', 'libreria', 'prestiti', 'famiglia']) {
+    await page.locator(`[data-tab="${tab}"]`).click();
+    await page.waitForTimeout(400);
+    const [w, sw] = await page.evaluate(() => [
+      document.documentElement.clientWidth,
+      document.documentElement.scrollWidth,
+    ]);
+    assert.equal(sw, w, `${tab}: the page is ${sw}px wide on a ${w}px screen`);
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Famiglia: Da comprare opens the list from its heading; Scaffali opens downward', { timeout: 60000 }, async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx, 'famiglia');
+  await page.goto(base + '/?demo');
+  const toggle = page.locator('#shelvesToggle');
+  await toggle.waitFor();
+  await page.waitForTimeout(800); // the library loads and Famiglia is drawn again
+  assert.equal(await page.locator('#v-famiglia [data-shelf]').first().isVisible(), false, 'shelves closed at first');
+  await toggle.click();
+  await page.locator('#v-famiglia [data-shelf]').first().waitFor();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  await toggle.click();
+  await page.locator('#v-famiglia [data-shelf]').first().waitFor({ state: 'hidden' });
+  await page.locator('#wishList').click();
+  await page.locator('#mBody [data-wish]').first().waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('demo: open a book, lend it, return it, mark it read', { timeout: 90000 }, async () => {
   const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
   const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/loans.json'), 'utf8'));
