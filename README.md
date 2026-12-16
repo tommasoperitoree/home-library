@@ -188,7 +188,13 @@ The sheet keeps its own history (File → Version history), so there is no night
 
 ## Updating
 
-The app updates itself as soon as GitHub Pages publishes the repository. The script too, once automatic deploys are set up.
+The app updates itself as soon as GitHub Pages publishes it. The script too, once automatic deploys are set up.
+
+### Publishing the app
+
+`.github/workflows/pages.yml` runs on every merge to `main`: it runs the script tests, builds the site with `scripts/stamp.mjs` (only the app's own files: the page, `js/`, `css/`, `icons/` and the demo library; not the script, tests or docs) and publishes it to GitHub Pages. Its version is the number of commits on `main`: it goes into the offline cache's name and file list in `sw.js` and into `js/version.js`, so nothing is bumped by hand. The script is stamped with the same number (`SCRIPT_VERSION`, by `deploy.yml`) and says it in every answer: an app older than the script shows "C'è una versione nuova dell'app" and reloads itself the next time it comes back to the screen. The repository's own copies say `libreria-dev` and `0`, for a local server and the tests.
+
+Setup, once: Settings → Pages → Build and deployment → Source: **GitHub Actions**.
 
 ### Automatic deploys
 

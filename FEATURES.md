@@ -51,7 +51,6 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 - **M2 One source for each rule** [M]. Every write rule in `apps-script/api.gs` has a copy in `localScript` (`js/api.js`), and the cover search is in both `js/covers.js` and `covers.gs`. The default family is in `js/family.js`, `FAMILY_MEMBERS` (`api.gs`) and `scripts/sync.py`; subjects and formats are in two places each. `localScript` also skips `tidyTitle_` / `tidyAuthor_`, so a new title looks untidy until the sheet answers. *Done when:* a parity test runs every action through both on the same library and compares the books, and the defaults have one source.
 - **M1 `app.js` split by screen, Prettier and ESLint** [M]. 2,500 lines, many over 300 characters, no linter. One formatting PR, then one PR per screen (`libreria.js`, `io.js`, `prestiti.js`, `famiglia.js`, `detail.js`, `add.js`, `check.js`).
-- **M3 Version stamped by a script** [S]. The cache name (`libreria-v37`) and file list in `sw.js` are kept by hand, and the app and the script deploy separately. *Done when:* CI stamps the version, the app sends it, and the script answers `upgrade` to one too old.
 - **M5 Tests for the app's own logic** [S]. Sorting, search, author matching, `statusOf`, the shelf check (after M1 moves them out of `app.js`).
 - **M4 Docs by audience** [S]. Family (Italian, how to use it), owner (setup) and developer docs apart; a short README.
 
@@ -230,6 +229,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 - `tests/` checks the script's and `sync.py`'s output against each other, and the script's rules. [#9]
 - A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read; the toolbar; the A–Z index's place at three screen sizes. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs. [#36] [#41] [#42]
+- The app published by `.github/workflows/pages.yml`: `scripts/stamp.mjs` builds the site from the app's own files only and stamps its version (the number of commits on `main`) into the offline cache's name, its file list (every file under `js/` and `css/`) and `js/version.js`; the script is stamped the same way and sends `v` with every answer, so an app older than the script says so once and reloads the next time it comes back to the screen. [#57]
 - Apps Script deployed by `.github/workflows/deploy.yml` (clasp) on merge, one at a time: a deploy still waiting is replaced by the next merge's, which carries the same code and more. No backup yet beyond the sheet's version history (F9). [#24]
 - The December 2026 review (code, security, UX), its fixes and this roadmap. [#44] [#47] [#48] [#49] [#50] [#51]
 
@@ -263,7 +263,6 @@ Things weighed and settled, so they aren't reopened by accident.
 - One pull request per topic, on a branch (`fix/…`, `feat/…`, `docs/…`). **Never push to `main`:** a merge to `main` deploys `apps-script/` to the family's live sheet. Stacked pull requests: move the next one onto `main` before deleting the branch below it, or GitHub closes it.
 - Every fix comes with a test: the script's behaviour in `tests/apps-script.test.js` (through `tests/harness.js`), the app's in `tests/app.browser.js`. Run `node --test` and `npm run test:app` first.
 - A write rule changed in `apps-script/*.gs` is changed in `localScript` (`js/api.js`) too, until M2.
-- A change to the app's files bumps the cache name in `sw.js`, until M3.
 - No real family names, faces or rooms in the code, tests, docs or screenshots: use the invented ones in `js/family.js`.
 - When something is done: its line leaves [What's left](#whats-left-by-topic), a line goes under its topic in [Features](#features), and the timeline gets the date.
 
@@ -323,3 +322,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#54]: https://github.com/tommasoperitoree/home-library/pull/54
 [#55]: https://github.com/tommasoperitoree/home-library/pull/55
 [#56]: https://github.com/tommasoperitoree/home-library/pull/56
+[#57]: https://github.com/tommasoperitoree/home-library/pull/57

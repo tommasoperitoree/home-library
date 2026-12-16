@@ -237,6 +237,35 @@ test('demo: an author\'s page, the library\'s spelling of a name, a book without
   await ctx.close();
 });
 
+test('a script newer than the app: the app says so once, and reloads the next time it comes back to the screen', { timeout: 60000 }, async () => {
+  const R = makeRuntime();
+  R.prepare();
+  const ctx = await phoneCtx();
+  // This copy of the app is version 40; the script answers as version 41.
+  await ctx.route('**/js/version.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'export const VERSION = 40;' }));
+  await ctx.route(/^https:\/\/script\.google(usercontent)?\.com\//, async (route) => {
+    const out = JSON.parse(R.ctx.doPost({ parameter: {}, postData: { contents: route.request().postData() || '{}' } }).s);
+    if ('v' in out) out.v = 41;
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(out) });
+  });
+  const { page, errors } = await phone(ctx);
+  const code = Buffer.from(JSON.stringify({ t: 'tok' })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  await page.goto(base + '/#connect=' + code);
+  await toast(page, 'versione nuova');
+  // Away and back: the app reloads itself.
+  const reloaded = page.waitForEvent('load');
+  await page.evaluate(() => {
+    for (const v of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+  });
+  await reloaded;
+  await page.locator('#v-libreria .cell').first().waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('offline: changes wait on the phone and reach the sheet when the connection is back', { timeout: 120000 }, async () => {
   const R = makeRuntime();
   R.prepare();

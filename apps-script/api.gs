@@ -50,6 +50,10 @@
 //   APP_URL              optional, where the app is published (default below)
 //   COVER_FOLDER_ID      set by the script: the Drive folder of cover photos (covers.gs)
 
+// The number of commits on main when this script was deployed, written by
+// .github/workflows/deploy.yml (0 when pasted by hand: the app then never
+// asks to update). The app's own version is stamped the same way.
+const SCRIPT_VERSION = 0;
 const SPREADSHEET_ID = '1HoeEFx_-alYJg6KtL9UUmmDZQZsMwSTY_biIoeSZoUw';
 const DEFAULT_APP_URL = 'https://tommasoperitoree.github.io/home-library/';
 
@@ -211,8 +215,12 @@ function checkToken(token) {
   return !!expected && token === expected;
 }
 
+// Every answer says which deploy of this script wrote it (`v`): the app,
+// stamped the same way, knows from it that a newer version of itself is out.
 function jsonResponse(data) {
-  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
+  // Not on errors: they stay exactly { error } (doPost's rid cache recognises them by that).
+  const out = data && typeof data === 'object' && !Array.isArray(data) && !('error' in data) ? Object.assign({}, data, { v: SCRIPT_VERSION }) : data;
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
 // Runs fn holding the script lock (every write handler does).

@@ -2621,6 +2621,19 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('online', () => refresh(true));
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !api.demo) navigator.serviceWorker.register('sw.js').catch(() => {});
+// The script is newer than this copy of the app (a cached one on the home
+// screen): fetch the new app now, and switch to it the next time the app comes
+// back to the screen, not in the middle of something. Changes waiting to be
+// sent are kept on the phone and survive the reload.
+api.onNewerVersion(() => {
+  navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
+  toast('C\'è una versione nuova dell\'app: si aggiorna quando la riapri', 4200);
+  document.addEventListener('visibilitychange', function again() {
+    if (document.visibilityState !== 'visible') return;
+    document.removeEventListener('visibilitychange', again);
+    location.reload();
+  });
+});
 
 function boot() {
   // The previous version's keys: their values are already in S, keep them under the new names.

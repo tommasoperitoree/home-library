@@ -24,3 +24,6 @@ apps-script/appsscript.json
 
 # Browser test tooling (npm install)
 node_modules/
+
+# the site scripts/stamp.mjs builds for GitHub Pages
+_site/
