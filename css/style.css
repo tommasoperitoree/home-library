@@ -143,8 +143,6 @@ body.has-index .filters { margin-right: 0; padding-right: 0; }
 .warn { margin: 0 0 18px; padding: 12px 16px; border-radius: 14px; background: var(--bg2); font-size: 0.8824rem; color: var(--label2); }
 .sect { display: flex; align-items: baseline; gap: 10px; font: 650 1.2941rem/1.2 var(--display); margin: 30px 0 12px; }
 .sect small { font: 400 0.8824rem var(--sys); font-weight: 400; color: var(--label2); }
-/* A heading that opens something (Famiglia's Da comprare), its count beside it on one baseline. */
-.sect-go { display: inline-flex; align-items: baseline; gap: 10px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .foot { margin: -12px 16px 22px; font-size: 0.7647rem; color: var(--label2); }
 .foot.up { margin-top: -14px; }
 .gh { margin: 0 0 7px 16px; font-size: 0.7647rem; color: var(--label2); text-transform: uppercase; letter-spacing: .02em; }
@@ -301,6 +299,9 @@ img.av { background: var(--fill); }
 div.stat { cursor: default; }
 .stat b { display: block; font: 650 1.6471rem/1.1 var(--display); font-variant-numeric: tabular-nums; }
 .stat span { font-size: 0.8235rem; color: var(--label2); }
+/* Da comprare: a present by its count */
+.wishstat b { display: flex; align-items: center; gap: 8px; }
+.wishstat b svg.i { width: 24px; height: 24px; margin: -6px 0; color: var(--tint); } /* no taller than the number */
 
 /* ---------- floating tab bar ---------- */
 .dock { position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; align-items: center; gap: 10px; padding: 0 16px calc(var(--bot) * .55 + 10px); pointer-events: none; }
