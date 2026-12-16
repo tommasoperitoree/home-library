@@ -181,6 +181,7 @@ function statusOf(b) {
   const l = S.loanOf.get(b.id) || (b.stub ? S.loans.find((x) => 'stub:' + x.id === b.id) : null);
   if (l) return { k: 'loan', text: `Prestato a ${l.borrowedBy}`, short: `Prestato a ${l.borrowedBy}`, late: lateBy(l), l };
   if (b.heldBy) { const t = b.heldBy === S.me ? 'Ce l\'hai tu' : `Ce l'ha ${b.heldBy}`; return { k: 'held', text: t, short: t }; }
+  if (gone(b)) return { k: 'gone', text: goneText(b), short: b.gone };
   if (notOurs(b)) return { k: 'other', text: b.borrowedFrom ? `Prestato da ${b.borrowedFrom}` : 'Non è nostro', short: 'Da altri' };
   if (digitalOnly(b)) return { k: 'digital', text: `Su ${ownFormats(b).join(' e ')}`, short: ownFormats(b).join(', ') };
   return { k: 'shelf', text: b.shelves.length ? `In libreria · ${shelvesLabel(b)}` : 'In libreria', short: '' };
@@ -194,14 +195,22 @@ const ownFormats = (b) => (b.formats || []).filter((f) => f !== NOT_OURS);
 const digitalOnly = (b) => !b.shelves.length && ownFormats(b).length > 0;
 // Lent to us: read here, not ours. Out of the library's counts and lists.
 const notOurs = (b) => !b.shelves.length && !ownFormats(b).length && !!b.formats?.includes(NOT_OURS);
+// No longer in the house (F1): given away, sold, lost, or given back to whoever lent it.
+// The row stays with its reads; out of the library like a book lent to us.
+const GONE = 'gone';
+const gone = (b) => !!b.gone;
+const goneText = (b) => (b.gone === api.GIVEN_BACK ? `Restituito${b.borrowedFrom ? ' a ' + b.borrowedFrom : ''}` : `Non più in casa · ${b.gone.toLowerCase()}`);
+// Not part of our library: lent to us, or gone. Out of its counts and lists.
+const away = (b) => notOurs(b) || gone(b);
 // No paper copy of ours in the house: can't be taken, lent or counted.
-const paperless = (b) => digitalOnly(b) || notOurs(b);
-const ours = () => S.books.filter((b) => !notOurs(b));
-// A shelf, '—' (no shelf, not digital) or 'fmt:Kindle' (a digital format, or fmt:Da altri).
-const onShelf = (b, s) => (s === '—' ? !b.shelves.length && !b.formats?.length : s.startsWith('fmt:') ? !!b.formats?.includes(s.slice(4)) : b.shelves.includes(s));
-const shelfName = (s) => (s === '—' ? 'Senza scaffale' : s.startsWith('fmt:') ? s.slice(4) : shelfShort(s));
-// Section heading for a place: a shelf, 'Digitale · Kindle', 'Da altri'.
-const placeTitle = (s) => (s === '—' ? 'Senza scaffale' : s === OTHERS ? 'Da altri · letti, non nostri' : s.startsWith('fmt:') ? 'Digitale · ' + s.slice(4) : s);
+const paperless = (b) => digitalOnly(b) || away(b);
+const ours = () => S.books.filter((b) => !away(b));
+// A shelf, '—' (no shelf, not digital), 'fmt:Kindle' (a digital format, or fmt:Da altri, given back or not)
+// or 'gone' (ours once, no longer in the house).
+const onShelf = (b, s) => (s === GONE ? gone(b) && !notOurs(b) : s === '—' ? !b.shelves.length && !b.formats?.length && !gone(b) : s.startsWith('fmt:') ? !!b.formats?.includes(s.slice(4)) : b.shelves.includes(s));
+const shelfName = (s) => (s === GONE ? 'Non più in casa' : s === '—' ? 'Senza scaffale' : s.startsWith('fmt:') ? s.slice(4) : shelfShort(s));
+// Section heading for a place: a shelf, 'Digitale · Kindle', 'Da altri', 'Non più in casa'.
+const placeTitle = (s) => (s === GONE ? 'Non più in casa' : s === '—' ? 'Senza scaffale' : s === OTHERS ? 'Da altri · letti, non nostri' : s.startsWith('fmt:') ? 'Digitale · ' + s.slice(4) : s);
 // Digital formats we own something on (not "Da altri").
 const formatsAll = () => api.FORMATS.filter((f) => S.books.some((b) => b.formats?.includes(f))).concat([...new Set(S.books.flatMap(ownFormats))].filter((f) => !api.FORMATS.includes(f)).sort());
 const minCopies = (b) => Math.max(1, b.shelves.length);
@@ -293,7 +302,7 @@ function queuedNow() {
   if (navigator.onLine === false) { S.offline = true; renderAll(); syncTimer = setTimeout(() => refresh(true), 30000); return; }
   syncInBackground();
 }
-const bookSig = (b) => JSON.stringify([b.title, b.author, b.shelves, b.copies, b.heldBy, b.cover, b.subjects, b.readBy, b.readOn, b.reading, b.toRead, b.formats, b.borrowedFrom, b.series, b.seriesNo, b.year, b.publisher, b.isbn, b.notes, b.lang]);
+const bookSig = (b) => JSON.stringify([b.title, b.author, b.shelves, b.copies, b.heldBy, b.cover, b.subjects, b.readBy, b.readOn, b.reading, b.toRead, b.formats, b.borrowedFrom, b.gone, b.series, b.seriesNo, b.year, b.publisher, b.isbn, b.notes, b.lang]);
 let syncing = null;
 function syncInBackground() {
   if (syncing) return syncing;
@@ -517,8 +526,9 @@ function renderAll() {
 
 function libList() {
   let l = S.books;
-  // Books lent to us show only when asked for (Scaffale → Da altri) or searched.
-  if (S.shelfF !== OTHERS && !S.q.trim()) l = l.filter((b) => !notOurs(b));
+  // Books lent to us, or no longer in the house, show only when asked for (Scaffale → Da altri,
+  // Non più in casa) or searched.
+  if (S.shelfF !== OTHERS && S.shelfF !== GONE && !S.q.trim()) l = l.filter((b) => !away(b));
   if (S.avail === 'home') l = l.filter((b) => !S.loanOf.has(b.id) && !paperless(b));
   else if (S.avail === 'out') l = l.filter((b) => S.loanOf.has(b.id) || b.heldBy);
   if (S.shelfF) l = l.filter((b) => onShelf(b, S.shelfF));
@@ -611,6 +621,7 @@ function renderLib() {
       ...(S.books.some((b) => onShelf(b, '—')) ? [{ label: `Senza scaffale · ${S.books.filter((b) => onShelf(b, '—')).length}`, on: S.shelfF === '—', fn: () => { S.shelfF = '—'; renderLib(); } }] : []),
       ...formatsAll().map((f) => ({ label: `${f} · ${S.books.filter((b) => onShelf(b, 'fmt:' + f)).length}`, on: S.shelfF === 'fmt:' + f, fn: () => { S.shelfF = 'fmt:' + f; renderLib(); } })),
       ...(S.books.some(notOurs) ? [{ label: `Da altri · ${S.books.filter(notOurs).length}`, on: S.shelfF === OTHERS, fn: () => { S.shelfF = OTHERS; renderLib(); } }] : []),
+      ...(S.books.some((b) => onShelf(b, GONE)) ? [{ label: `Non più in casa · ${S.books.filter((b) => onShelf(b, GONE)).length}`, on: S.shelfF === GONE, fn: () => { S.shelfF = GONE; renderLib(); } }] : []),
     ]);
     $('#langPd').onclick = (e) => popMenu(e.currentTarget, [
       { label: 'Tutte le lingue', on: !S.langF, fn: () => { S.langF = ''; renderLib(); } },
@@ -659,7 +670,7 @@ function renderLib() {
   const block = (books) => (S.view === 'list' ? `<div class="group">${books.map((b) => rowHTML(b, undefined, { framed: true })).join('')}</div>` : `<div class="grid">${books.map((b) => cellHTML(b, undefined, false, true)).join('')}</div>`);
   if (S.sort === 'shelf') {
     // A book on two shelves shows under both.
-    const groups = [...shelvesAll(), ...formatsAll().map((f) => 'fmt:' + f), '—', OTHERS].filter((s) => !S.shelfF || s === S.shelfF).map((s) => [s, list.filter((b) => onShelf(b, s))]).filter(([, bs]) => bs.length);
+    const groups = [...shelvesAll(), ...formatsAll().map((f) => 'fmt:' + f), '—', OTHERS, GONE].filter((s) => !S.shelfF || s === S.shelfF).map((s) => [s, list.filter((b) => onShelf(b, s))]).filter(([, bs]) => bs.length);
     body.innerHTML = groups.map(([s, bs]) => `<h2 class="sect">${esc(placeTitle(s))}<small>${plural(bs.length, 'libro', 'libri')}</small></h2>${block(bs)}`).join('');
     return noIndex();
   }
@@ -1009,7 +1020,7 @@ function openAuthor(name) {
   const p = peopleAll().get(k);
   const shown = p ? p.name : name;
   const list = S.books.filter(byPerson(k)).sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t));
-  const mine = list.filter((b) => !notOurs(b)), lent = list.filter(notOurs);
+  const mine = list.filter((b) => !away(b)), lent = list.filter(notOurs), left = list.filter((b) => gone(b) && !notOurs(b));
   const wishes = S.wish.filter(byPerson(k));
   const readers = MEMBERS.map((m) => m.name).map((m) => [m, list.filter((b) => b.readBy.includes(m)).length]).filter(([, n]) => n);
   const others = [...new Set(list.flatMap((b) => authorsOf(b.author)).filter((n) => personKey(n) !== k))];
@@ -1021,6 +1032,7 @@ function openAuthor(name) {
       ${readers.length ? `<p class="gh">Chi l'ha letto</p><div class="group pad"><span class="faces-inl">${readers.map(([m, n]) => `${face(m, 22)}<span>${esc(m)} · ${n}</span>`).join('')}</span></div>` : ''}
       ${sec('In casa', mine.map((b) => rowHTML(b, sub(b))))}
       ${sec('Letti, prestati da altri', lent.map((b) => rowHTML(b, sub(b))))}
+      ${sec('Non più in casa', left.map((b) => rowHTML(b, sub(b))))}
       ${sec('Da comprare', wishes.map((w) => wishRowHTML(w)))}
       ${others.length ? `<p class="gh">Ha scritto anche con</p><div class="chips wrap">${others.slice(0, 12).map((n) => `<button type="button" class="chip t" data-author="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
       <div class="group"><button type="button" class="row" data-asearch>Cerca "${esc(surname(shown))}" in Libreria</button></div>`,
@@ -1107,6 +1119,7 @@ function renderFamily() {
   const copies = mine.reduce((n, b) => n + (digitalOnly(b) ? 0 : b.copies || 1), 0);
   const digital = S.books.filter((b) => ownFormats(b).length).length;
   const others = S.books.filter(notOurs).length;
+  const left = S.books.filter((b) => onShelf(b, GONE)).length;
   const authors = new Set(mine.flatMap((b) => String(b.author).split(/\s*[,;]\s*/)).map((a) => fold(a).trim()).filter(Boolean)).size;
   const series = seriesAll().length;
   const shelves = shelvesAll().map((s) => ({ s, n: S.books.filter((b) => onShelf(b, s)).length })).filter((x) => x.n);
@@ -1125,7 +1138,7 @@ function renderFamily() {
       <div class="stat"><b>${authors}</b><span>Autori</span></div><div class="stat"><b>${series}</b><span>Serie</span></div>
     </div>
     <h2 class="sect">Scaffali</h2>
-    <div class="group">${shelves.map(({ s, n }) => `<button type="button" class="row plain go" data-shelf="${esc(s)}"><span>${esc(s)}</span><span class="rv">${n}</span>${ICON.chev}</button>`).join('')}${formatsAll().map((f) => `<button type="button" class="row plain go" data-shelf="fmt:${esc(f)}"><span>Digitale · ${esc(f)}</span><span class="rv">${S.books.filter((b) => onShelf(b, 'fmt:' + f)).length}</span>${ICON.chev}</button>`).join('')}${noShelf ? `<button type="button" class="row plain go" data-shelf="—"><span>Senza scaffale</span><span class="rv">${noShelf}</span>${ICON.chev}</button>` : ''}${others ? `<button type="button" class="row plain go" data-shelf="${OTHERS}"><span>Da altri · letti, non nostri</span><span class="rv">${others}</span>${ICON.chev}</button>` : ''}</div>
+    <div class="group">${shelves.map(({ s, n }) => `<button type="button" class="row plain go" data-shelf="${esc(s)}"><span>${esc(s)}</span><span class="rv">${n}</span>${ICON.chev}</button>`).join('')}${formatsAll().map((f) => `<button type="button" class="row plain go" data-shelf="fmt:${esc(f)}"><span>Digitale · ${esc(f)}</span><span class="rv">${S.books.filter((b) => onShelf(b, 'fmt:' + f)).length}</span>${ICON.chev}</button>`).join('')}${noShelf ? `<button type="button" class="row plain go" data-shelf="—"><span>Senza scaffale</span><span class="rv">${noShelf}</span>${ICON.chev}</button>` : ''}${others ? `<button type="button" class="row plain go" data-shelf="${OTHERS}"><span>Da altri · letti, non nostri</span><span class="rv">${others}</span>${ICON.chev}</button>` : ''}${left ? `<button type="button" class="row plain go" data-shelf="${GONE}"><span>Non più in casa</span><span class="rv">${left}</span>${ICON.chev}</button>` : ''}</div>
     ${digital ? `<p class="foot">${plural(digital, 'libro', 'libri')} anche o solo in digitale; le copie contano solo la carta.</p>` : ''}
     ${others ? `<p class="foot">I libri prestati da altri non contano tra i titoli, ma contano tra le letture.</p>` : ''}
     <p class="foot">${S.updatedAt ? `Dati del foglio aggiornati ${fmtDay(S.updatedAt.slice(0, 10), true)}` : ''}</p>`;
@@ -1559,6 +1572,11 @@ function infoHTML(b) {
     return head + `<p class="gh">${was ? 'Quando l\'hai iniziato?' : 'Da quando lo stai leggendo?'}</p><form id="startF"><div class="group form"><label class="row"><span>Iniziato il</span><input name="date" type="date" value="${was || todayISO()}" max="${todayISO()}" required></label></div>
       <p class="foot">Lo segno tra i libri che ${esc(S.me)} sta leggendo.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">${was ? 'Salva' : 'Inizio a leggerlo'}</button></div></form>`;
   }
+  if (D.mode === 'gone') {
+    return head + `<p class="gh">Perché non è più in casa?</p><div class="group">${api.GONE_REASONS.map((r) => `<button type="button" class="row" data-act="goneAs" data-reason="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+      <p class="foot">Resta tra le letture di chi l'ha letto e nei Da leggere; esce dalla libreria e dai conti. Se torna, «È tornato» lo rimette su uno scaffale.</p>
+      <div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button></div>`;
+  }
   if (D.mode === 'subj') {
     const on = subjectsOf(b);
     return head + `<p class="gh">Argomenti · fino a 3</p><div class="chips wrap" id="subjPick">${SUBJECTS.map((x) => `<button type="button" class="chip t" data-ps="${esc(x)}" aria-pressed="${on.includes(x)}">${esc(x)}</button>`).join('')}</div>
@@ -1599,12 +1617,15 @@ function infoHTML(b) {
     ${sameSeries.length ? `<div class="shelf-h"><h2>${esc(b.series)}</h2></div><div class="strip in">${sameSeries.map((x) => cellHTML(x, x.seriesNo ? 'Volume ' + x.seriesNo : '')).join('')}</div>` : ''}
     ${sameAuthor.map((x) => `<div class="shelf-h"><h2>Altri di ${esc(surname(x.n))}</h2><button type="button" class="tb" data-author="${esc(x.n)}">Vedi tutti</button></div><div class="strip in">${x.list.slice(0, 24).map((y) => cellHTML(y, '')).join('')}</div>`).join('')}
     <div class="group">
-      ${notOurs(b) ? '<button type="button" class="row" data-act="copy">L\'abbiamo comprato: scegli lo scaffale</button>' : digitalOnly(b) ? '<button type="button" class="row" data-act="copy">Ce l\'abbiamo anche di carta: scegli lo scaffale</button>' : `<button type="button" class="row" data-act="move">Cambia scaffale</button>
+      ${notOurs(b) ? `<button type="button" class="row" data-act="copy">L'abbiamo comprato: scegli lo scaffale</button>
+      ${gone(b) ? '<button type="button" class="row" data-act="notGone">Ce l\'abbiamo ancora</button>' : '<button type="button" class="row" data-act="giveBack">L\'abbiamo restituito</button>'}`
+      : gone(b) ? '<button type="button" class="row" data-act="copy">È tornato: scegli lo scaffale</button>' : digitalOnly(b) ? '<button type="button" class="row" data-act="copy">Ce l\'abbiamo anche di carta: scegli lo scaffale</button>' : `<button type="button" class="row" data-act="move">Cambia scaffale</button>
       <button type="button" class="row" data-act="copy">Aggiungi una copia in un altro scaffale</button>`}
       ${b.shelves.length > 1 ? '<button type="button" class="row" data-act="remove">Togli la copia da uno scaffale</button>' : ''}
       <button type="button" class="row" data-act="cover">${safeCover(b.cover) ? 'Cambia copertina' : 'Cerca la copertina'}</button>
       <button type="button" class="row" data-act="edit">Modifica i dati</button>
-      <button type="button" class="row red" data-act="del">Rimuovi dalla libreria</button>
+      ${away(b) || S.loanOf.has(b.id) ? '' : '<button type="button" class="row" data-act="gone">Non è più nostro…</button>'}
+      <button type="button" class="row red" data-act="del">Rimuovi: aggiunto per sbaglio</button>
     </div>`;
   // Your reading of it: on your list, open on your nightstand, finished. Tap again to undo.
   const mineNow = S.me && S.me in b.reading, mineNext = S.me && S.me in b.toRead;
@@ -1675,7 +1696,7 @@ async function chooseShelf(shelf) {
       derive(); api.saveCache(S); renderAll();
       if (b.stub) { const nb = S.books.find((x) => x.title === b.title); if (nb) D.open = { id: nb.id, b: nb }; }
     } else if (p.kind === 'putback') await act('setHeldBy', withId(b, { heldBy: '', ...(!b.shelves.includes(shelf) ? { library: shelf } : {}) }), `Rimesso in ${shelfShort(shelf)}`);
-    else if (p.kind === 'copy') await act('addCopyToShelf', { ...withId(b), isbn: b.isbn, library: shelf, __id: undefined }, notOurs(b) ? `Ora è nostro · in ${shelfShort(shelf)}` : `Una copia in più in ${shelfShort(shelf)}`);
+    else if (p.kind === 'copy') await act('addCopyToShelf', { ...withId(b), isbn: b.isbn, library: shelf, __id: undefined }, notOurs(b) ? `Ora è nostro · in ${shelfShort(shelf)}` : gone(b) ? `È tornato · in ${shelfShort(shelf)}` : `Una copia in più in ${shelfShort(shelf)}`);
     else if (p.kind === 'remove') await act('removeShelf', withId(b, { library: shelf }), `Una copia in meno: non più in ${shelfShort(shelf)}`);
     else await act('setLibrary', withId(b, { library: shelf, from: p.from || b.shelf || undefined }), `Spostato in ${shelfShort(shelf)}`);
   } catch { /* already reported */ }
@@ -1741,6 +1762,16 @@ dInfo.addEventListener('click', async (e) => {
   }
   if (a === 'edit') { await closeDetail(true); return openEdit(b); }
   if (a === 'cover') return openCoverPicker(b);
+  if (a === 'gone') {
+    if (l) return toast('Il libro è in prestito: segna prima la restituzione', 3600);
+    return setMode('gone');
+  }
+  if (a === 'goneAs' || a === 'giveBack') {
+    const reason = a === 'giveBack' ? api.GIVEN_BACK : t.dataset.reason;
+    D.mode = 'view';
+    return act('markGone', withId(b, { reason }), a === 'giveBack' ? 'Restituito: resta tra le letture' : `${reason}: resta tra le letture`).catch(() => {}).finally(refreshDetail);
+  }
+  if (a === 'notGone') return act('markGone', withId(b, { reason: '' }), 'Di nuovo tra i prestati da altri').catch(() => {});
   if (a === 'del') {
     if (l) return toast('Il libro è in prestito: segna prima la restituzione', 3600);
     if (!t.dataset.armed) {
@@ -1748,7 +1779,7 @@ dInfo.addEventListener('click', async (e) => {
       const who = [...new Set([...b.readBy, ...Object.keys(b.reading), ...Object.keys(b.toRead)])];
       const list = who.length > 1 ? who.slice(0, -1).join(', ') + ' e ' + who[who.length - 1] : who[0];
       t.dataset.armed = '1';
-      t.textContent = who.length ? `Tocca di nuovo: si perdono anche le letture e i Da leggere di ${list}` : 'Tocca di nuovo per rimuoverlo';
+      t.textContent = who.length ? `Tocca di nuovo: si perdono anche le letture e i Da leggere di ${list}. Regalato, venduto o perso? Usa «Non è più nostro»` : 'Tocca di nuovo per rimuoverlo';
       t.classList.add('strong');
       return;
     }
@@ -2294,6 +2325,14 @@ function showDup(isbn) {
     if (!b0) return close();
     const here = !S.addShelf || list.some((b) => b.shelves.includes(S.addShelf));
     const lentToUs = list.every(notOurs);
+    if (!lentToUs && list.every(away)) {
+      // Marked as given away, sold or lost, and here again: back on this shelf.
+      c.innerHTML = `<div class="duph"><span class="cbox">${coverHTML(b0)}</span><div><h3>Non più in casa</h3><p>${esc(b0.title)} · ${esc(b0.gone.toLowerCase())}</p></div></div>
+        <div class="btns">${S.addShelf ? `<button type="button" class="bt gray" id="dupAdd">È tornato: in ${esc(shelfShort(S.addShelf))}</button>` : ''}<button type="button" class="bt fill" id="dupOk">Continua</button></div>`;
+      $('#dupAdd', c)?.addEventListener('click', async () => { await act('addCopyToShelf', { ...ref(b0), isbn: b0.isbn, library: S.addShelf }, `È tornato · in ${shelfShort(S.addShelf)}`).catch(() => {}); close(); });
+      $('#dupOk', c).onclick = close;
+      return b0;
+    }
     if (lentToUs) {
       // Read here on a loan: buying it makes it ours, with one copy on this shelf.
       c.innerHTML = `<div class="duph"><span class="cbox">${coverHTML(b0)}</span><div><h3>Letto, ma non è nostro</h3><p>${esc(b0.title)}${b0.borrowedFrom ? ' · prestato da ' + esc(b0.borrowedFrom) : ''}</p></div></div>
@@ -2389,7 +2428,7 @@ function onCheckScan(isbn) {
     const b = list[0];
     if (!CK.away.includes(b.id)) CK.away.push(b.id);
     saveCheck();
-    return scanner.log({ k: 'dup', cover: coverHTML(b), title: b.title, sub: b.shelves.length ? `Non è di qui: il suo posto è ${shelvesLabel(b)}` : notOurs(b) ? `Non è nostro${b.borrowedFrom ? ': prestato da ' + b.borrowedFrom : ''}` : 'In libreria senza scaffale di carta' });
+    return scanner.log({ k: 'dup', cover: coverHTML(b), title: b.title, sub: b.shelves.length ? `Non è di qui: il suo posto è ${shelvesLabel(b)}` : notOurs(b) ? `Non è nostro${b.borrowedFrom ? ': prestato da ' + b.borrowedFrom : ''}` : gone(b) ? `Segnato come non più in casa (${b.gone.toLowerCase()})` : 'In libreria senza scaffale di carta' });
   }
   if (!CK.unknown.includes(isbn)) CK.unknown.push(isbn);
   saveCheck();
@@ -2405,7 +2444,7 @@ function openCheckReport() {
   const missing = books.filter((b) => !found(b) && !outside(b));
   const withCode = missing.filter(isbnOf), noCode = missing.filter((b) => !isbnOf(b));
   const out = books.filter((b) => !found(b) && outside(b));
-  const away = CK.away.map((id) => S.byId.get(id)).filter((b) => b && !b.shelves.includes(shelf));
+  const misplaced = CK.away.map((id) => S.byId.get(id)).filter((b) => b && !b.shelves.includes(shelf));
   const unknown = CK.unknown.filter((i) => !S.books.some((b) => isbnOf(b) === i));
   const elsewhere = (b) => (b.shelves.length > 1 ? 'anche in ' + b.shelves.filter((x) => x !== shelf).map(shelfShort).join(', ') : '');
   const mark = (attr, id, label) => `<span class="linkbtn sysf" role="button" tabindex="0" ${attr}="${esc(id)}">${label}</span>`;
@@ -2414,7 +2453,7 @@ function openCheckReport() {
     title: 'Controllo', left: { label: 'Chiudi', fn: closeModal },
     body: `<div class="hello wish"><b>${esc(short)}</b><p>${ok.length} di ${books.length} visti${CK.started ? ' · dal ' + esc(fmtDay(CK.started)) : ''}</p></div>
       <div class="btns"><button type="button" class="bt fill" data-ckscan>${ICON.cam}${Object.keys(CK.seen).length || CK.unknown.length || CK.away.length ? 'Continua' : 'Scansiona'}</button><button type="button" class="bt gray" data-ckend>Finito</button></div>
-      ${sec('Di un altro scaffale', `Erano qui, ma il foglio li mette altrove.`, away.map((b) => rowHTML(b, b.shelves.length ? 'Il suo posto è ' + shelvesLabel(b) : notOurs(b) ? 'Non è nostro' : 'Senza scaffale', { noBadges: true, noShelf: true, extra: paperless(b) && notOurs(b) ? '' : mark('data-ckmove', b.id, b.shelves.length ? `Spostalo in ${esc(short)}` : `Mettilo in ${esc(short)}`) })))}
+      ${sec('Di un altro scaffale', `Erano qui, ma il foglio li mette altrove.`, misplaced.map((b) => rowHTML(b, b.shelves.length ? 'Il suo posto è ' + shelvesLabel(b) : notOurs(b) ? 'Non è nostro' : gone(b) ? `Segnato come non più in casa (${b.gone.toLowerCase()})` : 'Senza scaffale', { noBadges: true, noShelf: true, extra: notOurs(b) ? '' : mark('data-ckmove', b.id, b.shelves.length ? `Spostalo in ${esc(short)}` : gone(b) ? `È tornato: in ${esc(short)}` : `Mettilo in ${esc(short)}`) })))}
       ${sec('Non in libreria', 'Codici scansionati qui che il foglio non ha.', unknown.map((i) => `<div class="row plain"><span>ISBN ${esc(i)}</span><button type="button" class="tb" data-ckadd="${esc(i)}">Aggiungilo qui</button></div>`))}
       ${sec('Mancano', 'Non li ho visti: forse sono in un altro scaffale, o qualcuno li ha presi senza segnarlo.', withCode.map((b) => rowHTML(b, [b.author, elsewhere(b)].filter(Boolean).join(' · '), { noBadges: true, noShelf: true })))}
       ${sec('Senza codice a barre', 'Non hanno ISBN: guarda tu se ci sono.', noCode.map((b) => rowHTML(b, b.author || '', { noBadges: true, noShelf: true, extra: mark('data-ckhere', b.id, "C'è") })))}

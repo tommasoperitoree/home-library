@@ -106,6 +106,43 @@ test('demo: open a book, lend it, return it, mark it read', { timeout: 90000 }, 
   await ctx.close();
 });
 
+test('demo: Non è più nostro keeps the reads, takes it out of Libreria, and È tornato puts it back', { timeout: 90000 }, async () => {
+  const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
+  const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/loans.json'), 'utf8'));
+  // A book of ours on one shelf, read by Marco, not lent, with a title no other book contains.
+  const b = books.find((x) => x.l && !x.l.includes(',') && !x.h && !x.f && (x.rb || []).includes('Marco') && !loans.some((l) => l.book === x.t)
+    && books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1);
+  assert.ok(b, 'a demo book to work with');
+
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+
+  await openBook(page, b.t);
+  await page.locator('#dInfo [data-act="gone"]').click();
+  await page.locator('#dInfo [data-act="goneAs"][data-reason="Regalato"]').click();
+  await toast(page, 'Regalato: resta tra le letture');
+  await page.locator('#dInfo .status', { hasText: 'Non più in casa' }).waitFor();
+  assert.equal(await page.locator('#dInfo [data-act="lend"]').count(), 0, 'not ours to lend');
+  await closeBook(page);
+
+  // Out of Libreria (found only by searching it), still among Marco's reads.
+  await page.fill('#q', '');
+  await page.locator('#v-libreria .cell').nth(4).waitFor(); // the whole library again, not the search
+  assert.equal(await page.locator('#v-libreria [data-id]', { hasText: b.t }).count(), 0, 'not in Libreria');
+  await page.locator('[data-tab="io"]').click();
+  await assert.doesNotReject(page.locator('#v-io [data-id]', { hasText: b.t }).first().waitFor(), 'still read, in Io');
+
+  await openBook(page, b.t);
+  await page.locator('#dInfo [data-act="copy"]', { hasText: 'È tornato' }).click();
+  await page.locator('#dInfo [data-shelf]').first().click();
+  await toast(page, 'È tornato');
+  await page.locator('#dInfo [data-act="lend"]').waitFor(); // ours again
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('demo: an author\'s page, the library\'s spelling of a name, a book without author to complete', { timeout: 90000 }, async () => {
   const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
   const theirs = books.filter((x) => x.a === 'Italo Calvino');

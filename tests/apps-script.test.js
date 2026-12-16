@@ -918,6 +918,49 @@ t('books lent to us: Da altri + BorrowedFrom, read like any book, dropped once i
   assert.equal(r.book.bf, undefined);
 });
 
+t('Non è più nostro (F1): the row stays with its reads, out of the shelves; a shelf brings it back', () => {
+  const R = makeRuntime();
+  R.prepare();
+  let r = R.post({ action: 'addBook', token: T, title: 'Stoner', author: 'John Williams', isbn: '9788806226398', shelf: 'Cubotti - soggiorno', copies: 2 });
+  const id = r.book.id;
+  R.post({ action: 'setRead', token: T, id, member: 'Marco', read: true, date: '2026-11-02' });
+  R.post({ action: 'setToRead', token: T, id, member: 'Sara', on: true });
+  // On loan: refused, like Rimuovi.
+  const loan = R.post({ action: 'lendBook', token: T, id, title: 'Stoner', borrowedBy: 'Luca', lentBy: 'Marco', library: 'Cubotti - soggiorno' });
+  assert.match(R.post({ action: 'markGone', token: T, id, reason: 'Regalato' }).error, /prestito/);
+  R.post({ action: 'returnBook', token: T, loanId: loan.loanId, id, title: 'Stoner' });
+  r = R.post({ action: 'markGone', token: T, id, reason: 'Regalato' });
+  assert.equal(r.book.g, 'Regalato');
+  assert.equal(r.book.l, undefined, 'no shelf');
+  assert.equal(r.book.copies, undefined);
+  assert.equal(r.book.rd.Marco, '2026-11-02', 'the read stays');
+  assert.ok(r.book.tr.Sara, 'Da leggere stays');
+  assert.ok(head('Books', R).includes('Gone'));
+  assert.ok(R.sheets.ReadLog._data().some((row) => row[0] === id), 'ReadLog untouched');
+  // Found again on a shelf: ours, one copy (not three), Gone cleared.
+  r = R.post({ action: 'addCopyToShelf', token: T, id, title: 'Stoner', isbn: '9788806226398', library: 'Cubotti - soggiorno' });
+  assert.equal(r.book.g, undefined);
+  assert.equal(r.book.l, 'Cubotti - soggiorno');
+  assert.equal(r.book.copies, undefined, 'one copy');
+  assert.equal(r.book.rd.Marco, '2026-11-02');
+});
+
+t('a book lent to us, given back (Restituito): it stays Da altri with its reads; a blank reason undoes it', () => {
+  const R = makeRuntime();
+  R.prepare();
+  let r = R.post({ action: 'addBook', token: T, title: 'Stoner', author: 'John Williams', format: 'Da altri', borrowedFrom: 'Zia Carla' });
+  const id = r.book.id;
+  R.post({ action: 'setRead', token: T, id, member: 'Marco', read: true, date: '2026-11-02' });
+  r = R.post({ action: 'markGone', token: T, id, reason: 'Restituito' });
+  assert.equal(r.book.g, 'Restituito');
+  assert.equal(r.book.f, 'Da altri', 'still lent to us');
+  assert.equal(r.book.bf, 'Zia Carla', 'who lent it stays');
+  assert.equal(r.book.rd.Marco, '2026-11-02');
+  r = R.post({ action: 'markGone', token: T, id, reason: '' });
+  assert.equal(r.book.g, undefined);
+  assert.equal(r.book.f, 'Da altri');
+});
+
 t('Rifai i menu a tendina: a dropdown already there (Chip, multiple) is left alone, missing values reported', () => {
   const R = makeRuntime();
   R.prepare();
