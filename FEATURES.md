@@ -45,7 +45,6 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 ### Speed of the script
 
-- **B1 Each request reads each tab once** [M]. Every write re-reads ReadLog and ToRead twice in full to build its answer, writes cell by cell and deletes log rows one by one: the reason the script takes seconds. *Done when:* each request reads each tab at most once, a patch is one `setValues`, log deletions are batched; measured before and after.
 
 ### Code health
 
@@ -227,6 +226,8 @@ Nothing left from the December 2026 review.
 - `tests/` checks the script's and `sync.py`'s output against each other, and the script's rules. [#9]
 - A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read; the toolbar; the A–Z index's place at three screen sizes. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs. [#36] [#41] [#42]
 - A book opened from an author's page (or a series, a person, Da comprare, the shelf check) goes back to that page when closed with ✕, a swipe down or Esc; an author's and a series' books are tagged Letto, Stai leggendo or Da leggere for you. [#69]
+- B1, the script quicker: a request reads each tab once (ReadLog and ToRead were read 2–3 times, Books 3); a book's edit writes each run of neighbouring cells in one call; log rows next to each other are deleted in one call. Calls to the sheet per write, measured in the tests: 8–13 → 5–9 (e.g. Letto 11 → 6, loading the library 7 → 4). Checked: 400 random requests give the same answers and leave the same sheet as before. [#68]
+- The script cleaned up: `api.gs` (1,700 lines) split by concern into `books.gs`, `readlog.gs`, `shelves.gs`, `loans.gs`, `scanner.gs`, `rows.gs` and `tidy.gs`, with `api.gs` keeping the routing, the app link and the Shortcut; the script formatted and linted like the app. Checked: every statement moved unchanged, the formatting changed no code, nothing at load time uses another file's constants, no dead code. [#67]
 - The cover search's two copies checked against each other: the browser needs its own (the demo, the form before saving, the cover picker) and so does the script (the Shortcut, the trigger, the backfill), so the app's rules moved to `js/cover-rules.js` and `tests/cover-parity.test.js` gives both the same ISBNs, image sizes, candidate lists, same-book cases and catalogue answers. They already agreed. [#66]
 - The app's own logic tested directly (`tests/logic.browser.js`, in the browser on the demo, with a small library of its own): sorting by title, author and date, search (accents, word order, ISBN with dashes or as ISBN-10), the filters, a book's status, author matching (spellings, initials, typos) and the shelf check, now plain functions (`checkScan`, `checkReport`). They found a bug: a fully checked shelf never said "Tutto a posto" (the report tested a function's length since F1). [#65]
 - One set of rules, checked: the app's guess of a change (`js/rules.js`, out of `api.js` so Node can run it) and the script are run through the same 28 changes on the same library, and every book, loan and wish compared after each; new titles and authors are now tidied in the app too, so a book no longer changes on screen when the sheet answers; the starting lists (family, shelves, subjects, languages, formats, why a book left) are checked equal in all their copies. [#59]
@@ -266,7 +267,7 @@ Things weighed and settled, so they aren't reopened by accident.
 - One pull request per topic, on a branch (`fix/…`, `feat/…`, `docs/…`). **Never push to `main`:** a merge to `main` deploys `apps-script/` to the family's live sheet. Stacked pull requests: move the next one onto `main` before deleting the branch below it, or GitHub closes it.
 - Every fix comes with a test: the script's behaviour in `tests/apps-script.test.js` (through `tests/harness.js`), the app's in `tests/app.browser.js`. Run `node --test` and `npm run test:app` first.
 - A write rule changed in `apps-script/*.gs` is changed in `js/rules.js` too: `tests/parity.test.js` runs the same changes through both and says which book and field differ. The tidy rules there are a word-for-word copy of `api.gs`'s, and the test checks they still are.
-- `npm run lint` before a pull request (ESLint for mistakes, Prettier for layout; `npm run format` fixes the layout). CI runs it. `apps-script/` and `js/tidy.js` aren't formatted: the second is a word-for-word copy of part of `api.gs`.
+- `npm run lint` before a pull request (ESLint for mistakes, Prettier for layout; `npm run format` fixes the layout). CI runs it, on the app, the tests and the script (`apps-script/`, read as one script: every file sees the others' names). `js/tidy.js` isn't formatted: it's a word-for-word copy of `apps-script/tidy.gs`.
 - No real family names, faces or rooms in the code, tests, docs or screenshots: use the invented ones in `js/family.js`.
 - When something is done: its line leaves [What's left](#whats-left-by-topic), a line goes under its topic in [Features](#features), and the timeline gets the date.
 
@@ -335,3 +336,5 @@ Things weighed and settled, so they aren't reopened by accident.
 [#65]: https://github.com/tommasoperitoree/home-library/pull/65
 [#66]: https://github.com/tommasoperitoree/home-library/pull/66
 [#69]: https://github.com/tommasoperitoree/home-library/pull/69
+[#67]: https://github.com/tommasoperitoree/home-library/pull/67
+[#68]: https://github.com/tommasoperitoree/home-library/pull/68

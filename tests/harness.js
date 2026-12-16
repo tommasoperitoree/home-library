@@ -115,7 +115,11 @@ function sheetFromBundledData() {
   return { Books: rows, Loans: L, ToReview: TR };
 }
 
-function makeSheet(name, rows) {
+// `count(kind, sheetName, n)` is told of every call that goes to the
+// spreadsheet in Apps Script (each one a round trip): 'read', 'write' (a cell,
+// a range or a row) and 'delete' (a row); 'read' is a whole tab, 'readRange'
+// a row or a cell. The speed test (B1) adds them up.
+function makeSheet(name, rows, count = () => {}) {
   let data = rows.map((r) => r.map(revive));
   let cols = Math.max(...data.map((r) => r.length), 1);
   const width = () => cols;
@@ -160,16 +164,27 @@ function makeSheet(name, rows) {
   const sheet = {
     name,
     getName: () => name,
-    getDataRange: () => ({ getValues: () => data.map((r) => pad(r.slice())) }),
+    getDataRange: () => ({
+      getValues: () => {
+        count('read', name);
+        return data.map((r) => pad(r.slice()));
+      },
+    }),
     getLastRow: () => data.length,
     getLastColumn: () => width(),
     getMaxRows: () => 1000,
     getMaxColumns: () => width(),
     appendRow: (row) => {
+      count('write', name);
       data.push(pad(row.map(put)));
     },
     deleteRow: (n) => {
+      count('delete', name);
       data.splice(n - 1, 1);
+    },
+    deleteRows: (n, k) => {
+      count('delete', name);
+      data.splice(n - 1, k);
     },
     insertColumnBefore: (c) => {
       cols = width() + 1;
@@ -199,20 +214,31 @@ function makeSheet(name, rows) {
     setFrozenRows() {},
     getRange: (row, col, nr = 1, nc = 1) => ({
       ...fmt,
-      getValue: () => (data[row - 1] || [])[col - 1] ?? '',
-      getValues: () =>
-        Array.from({ length: nr }, (_, i) =>
-          Array.from({ length: nc }, (_, j) => (data[row - 1 + i] || [])[col - 1 + j] ?? ''),
-        ),
-      setValue: (v) => {
-        rowAt(row)[col - 1] = put(v);
+      getValue: () => {
+        count('readRange', name);
+        return (data[row - 1] || [])[col - 1] ?? '';
       },
-      setValues: (vs) =>
+      getValues: () => {
+        count('readRange', name);
+        return Array.from({ length: nr }, (_, i) =>
+          Array.from({ length: nc }, (_, j) => (data[row - 1 + i] || [])[col - 1 + j] ?? ''),
+        );
+      },
+      // pad again after writing: a cell past the last column widens the sheet at once, as in Sheets.
+      setValue: (v) => {
+        count('write', name);
+        rowAt(row)[col - 1] = put(v);
+        pad(rowAt(row));
+      },
+      setValues: (vs) => {
+        count('write', name);
         vs.forEach((r, i) =>
           r.forEach((v, j) => {
             rowAt(row + i)[col - 1 + j] = put(v);
           }),
-        ),
+        );
+        vs.forEach((r, i) => pad(rowAt(row + i)));
+      },
       setDataValidation: (rule) => {
         validations[col] = rule;
       },
@@ -234,18 +260,24 @@ function makeSheet(name, rows) {
 }
 
 function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
+  // Calls to the spreadsheet since the last reset: { 'read Books': 2, 'write ReadLog': 1, … }.
+  const calls = {};
+  const count = (kind, sheet) => {
+    calls[kind + ' ' + sheet] = (calls[kind + ' ' + sheet] || 0) + 1;
+  };
+  const resetCalls = () => Object.keys(calls).forEach((k) => delete calls[k]);
   const sheets = {
-    Books: makeSheet('Books', raw.Books),
-    Loans: makeSheet('Loans', raw.Loans),
-    ToReview: makeSheet('ToReview', raw.ToReview),
-    Stats: makeSheet('Stats', [['x']]),
-    Authors: makeSheet('Authors', [['Name']]),
-    Wishlist: makeSheet('Wishlist', [['Title']]),
+    Books: makeSheet('Books', raw.Books, count),
+    Loans: makeSheet('Loans', raw.Loans, count),
+    ToReview: makeSheet('ToReview', raw.ToReview, count),
+    Stats: makeSheet('Stats', [['x']], count),
+    Authors: makeSheet('Authors', [['Name']], count),
+    Wishlist: makeSheet('Wishlist', [['Title']], count),
   };
   const spreadsheet = {
     getSheetByName: (n) => sheets[n] || null,
     insertSheet: (n) => {
-      sheets[n] = makeSheet(n, [[]]);
+      sheets[n] = makeSheet(n, [[]], count);
       sheets[n].getParent = () => spreadsheet;
       return sheets[n];
     },
@@ -448,8 +480,13 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
     Logger: { log() {} },
   };
   vm.createContext(ctx);
-  const dir = path.join(ROOT, 'apps-script') + '/';
-  const src = ['api.gs', 'covers.gs', 'enrich.gs', 'subjects.gs', 'sheet.gs', 'wishlist.gs', 'settings.gs']
+  // HL_SCRIPT_DIR: another copy of the script, to compare two versions' answers.
+  const dir = (process.env.HL_SCRIPT_DIR || path.join(ROOT, 'apps-script')) + '/';
+  // Every file of the project, api.gs first, as one script (Apps Script compiles them together).
+  const src = fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.gs'))
+    .sort((a, b) => (b === 'api.gs') - (a === 'api.gs') || a.localeCompare(b))
     .map((f) => fs.readFileSync(dir + f, 'utf8'))
     .join('\n');
   // Top-level const/let are not globals in a vm script, so expose what the tests need.
@@ -459,7 +496,7 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   const get = (parameter, anon) =>
     JSON.parse(ctx.doGet({ parameter: anon ? parameter : { token: props.WRITE_TOKEN, ...parameter } }).s);
   const prepare = () => ctx.prepareSheet_(spreadsheet);
-  return { ctx, sheets, props, post, get, fetched, prepare, drive, triggers, cache };
+  return { ctx, sheets, props, post, get, fetched, prepare, drive, triggers, cache, calls, resetCalls };
 }
 
 module.exports = { makeRuntime, assert };
