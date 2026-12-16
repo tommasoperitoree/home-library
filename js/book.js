@@ -898,7 +898,7 @@ dInfo.addEventListener('click', async (e) => {
       return act(
         'setToRead',
         withId(listed || b, { member: S.me, on }),
-        on ? 'Aggiunto a Da leggere' : 'Tolto da Da leggere',
+        on ? 'Aggiunto a Da leggere' : 'Tolto dalla lista Da leggere',
         back,
       ).catch(() => {});
     });

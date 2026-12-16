@@ -315,8 +315,9 @@ function upgradeCovers() {
   const r = backfillBooks();
   try {
     SpreadsheetApp.getActive().toast(
-      (r ? `Primo giro: ${r.tried} libri controllati, ${r.covers} copertine nuove. ` : '') +
-        'Continua da solo ogni 10 minuti finché non ha visto tutti i libri.',
+      (r
+        ? `Primo giro: ${plural_(r.tried, 'libro controllato', 'libri controllati')}, ${plural_(r.covers, 'copertina nuova', 'copertine nuove')}. `
+        : '') + 'Continua da solo ogni 10 minuti finché non ha visto tutti i libri.',
       'Libreria',
       8,
     );
@@ -383,7 +384,7 @@ function backfillNow() {
   try {
     SpreadsheetApp.getActive().toast(
       r
-        ? `${r.tried} libri cercati: ${r.covers} copertine, ${r.subjects} argomenti`
+        ? `${plural_(r.tried, 'libro cercato', 'libri cercati')}: ${plural_(r.covers, 'copertina', 'copertine')}, ${plural_(r.subjects, 'argomento', 'argomenti')}`
         : 'Ricerca già in corso, riprova tra poco',
       'Libreria',
       6,

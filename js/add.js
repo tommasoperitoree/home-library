@@ -577,7 +577,7 @@ function openEditionPicker(b, back) {
   openModal({
     title: 'Altra edizione di…',
     left: { label: 'Indietro', fn: back },
-    body: `<p class="lead">Di quale libro è un'altra edizione «${esc(b.title)}»? Solo libri nella stessa lingua.</p><label class="sf">${ICON.search}<input id="epQ" type="search" placeholder="Cerca il libro" autocomplete="off" value="${esc(b.title)}"></label><div id="epList" style="margin-top:16px"></div>`,
+    body: `<p class="lead">«${esc(b.title)}» è un'altra edizione di quale libro? Solo libri nella stessa lingua.</p><label class="sf">${ICON.search}<input id="epQ" type="search" placeholder="Cerca il libro" autocomplete="off" value="${esc(b.title)}"></label><div id="epList" style="margin-top:16px"></div>`,
   });
   draw(b.title);
   $('#epQ').oninput = (e) => draw(e.target.value);

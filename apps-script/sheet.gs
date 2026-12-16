@@ -89,7 +89,7 @@ function setupDropdowns() {
   try {
     SpreadsheetApp.getUi().alert(
       'Menu a tendina',
-      `Nuovi menu su ${r.set} colonne; ${r.kept} già fatti lasciati come sono (chip e selezioni multiple restano).` +
+      `Nuovi menu su ${plural_(r.set, 'colonna', 'colonne')}; ${plural_(r.kept, "già fatto lasciato com'è", 'già fatti lasciati come sono')} (chip e selezioni multiple restano).` +
         (todo
           ? `\n\nAi menu già fatti mancano questi valori: aggiungili a mano (Dati → Convalida dei dati → la regola della colonna), così lo stile resta:\n${todo}`
           : '') +
@@ -285,7 +285,7 @@ function prepareSheet_(ss) {
       });
     if (rows.length) log.sheet.getRange(log.sheet.getLastRow() + 1, 1, rows.length, 3).setValues(rows);
     books.deleteColumn(rbC + 1);
-    done.push(`ReadBy → ReadLog: ${rows.length} letture (senza data)`);
+    done.push(`ReadBy → ReadLog: ${plural_(rows.length, 'lettura', 'letture')} (senza data)`);
   } else if (!ss.getSheetByName('ReadLog')) {
     _readLog_(ss, true);
     done.push('Creato ReadLog');
@@ -323,7 +323,9 @@ function prepareSheet_(ss) {
       return [hit ? hit[bidC] : ''];
     });
     if (out.length) loans.getRange(2, at + 1, out.length, 1).setValues(out);
-    done.push(`Loans: colonna BookID (${out.filter((x) => x[0]).length} su ${out.length} prestiti collegati)`);
+    done.push(
+      `Loans: colonna BookID (${out.filter((x) => x[0]).length} su ${plural_(out.length, 'prestito collegato', 'prestiti collegati')})`,
+    );
   }
 
   // 6. No visuals: colours, highlighting, hidden columns, banding. Dropdowns
@@ -340,14 +342,16 @@ function prepareSheet_(ss) {
     sh.setFrozenRows(1);
   });
   done.push('Tolti colori ed evidenziazioni');
-  done.push(`Menu a tendina su ${setupDropdowns_(ss).set} colonne`);
+  done.push(`Menu a tendina su ${plural_(setupDropdowns_(ss).set, 'colonna', 'colonne')}`);
 
   // 7. Subjects: only names from the list (subjects.gs).
   const subj = cleanSubjects_(ss);
   if (subj.replaced || subj.cleared)
-    done.push(`Subjects: ${subj.replaced} sostituiti con argomenti della lista, ${subj.cleared} svuotati`);
+    done.push(
+      `Subjects: ${plural_(subj.replaced, 'sostituito', 'sostituiti')} con argomenti della lista, ${plural_(subj.cleared, 'svuotato', 'svuotati')}`,
+    );
   const authors = tidyAuthors_(ss);
-  if (authors) done.push(`Author: ${authors} autori riscritti come "Nome Cognome"`);
+  if (authors) done.push(`Author: ${plural_(authors, 'autore riscritto', 'autori riscritti')} come "Nome Cognome"`);
 
   // 8. Summary tabs.
   const wish = ss.getSheetByName('Wishlist');
@@ -409,7 +413,7 @@ function mergeDuplicates() {
   if (ui)
     ui.alert(
       'Fatto',
-      `${n} libri uniti: ognuno ora ha una riga sola, con i suoi scaffali e le copie sommate. Prestiti e letture puntano al BookID rimasto.`,
+      `${n === 1 ? '1 libro unito: ora ha una riga sola, con i suoi scaffali' : n + ' libri uniti: ognuno ora ha una riga sola, con i suoi scaffali'} e le copie sommate. Prestiti e letture puntano al BookID rimasto.`,
       ui.ButtonSet.OK,
     );
 }
@@ -598,14 +602,14 @@ function tidyTitles() {
     ui &&
     ui.alert(
       'Sistema i titoli',
-      `${todo.length} titoli da riscrivere, per esempio:\n\n${sample}\n\nI prestiti seguono il nuovo titolo. Continuare?`,
+      `${plural_(todo.length, 'titolo', 'titoli')} da riscrivere, per esempio:\n\n${sample}\n\nI prestiti seguono il nuovo titolo. Continuare?`,
       ui.ButtonSet.OK_CANCEL,
     ) !== ui.Button.OK
   )
     return;
   const n = withLock_(() => tidyTitles_(ss), 30000);
-  Logger.log(`${n} titoli riscritti`);
-  if (ui) ui.alert('Fatto', `${n} titoli riscritti.`, ui.ButtonSet.OK);
+  Logger.log(`${plural_(n, 'titolo riscritto', 'titoli riscritti')}`);
+  if (ui) ui.alert('Fatto', `${plural_(n, 'titolo riscritto', 'titoli riscritti')}.`, ui.ButtonSet.OK);
 }
 
 // [{ i (row index), from, to }] for every Books title tidyTitle_ would change.
@@ -664,19 +668,19 @@ function tidyAuthors() {
   }
   const seen = {};
   const sample = todo.filter((x) => !seen[x.from] && (seen[x.from] = true)).map((x) => `• ${x.from}\n   → ${x.to}`);
-  Logger.log(`${todo.length} autori da riscrivere:\n${sample.join('\n')}`);
+  Logger.log(`${plural_(todo.length, 'autore', 'autori')} da riscrivere:\n${sample.join('\n')}`);
   if (
     ui &&
     ui.alert(
       'Sistema gli autori',
-      `${todo.length} autori da riscrivere, per esempio:\n\n${sample.slice(0, 8).join('\n')}\n\nContinuare?`,
+      `${plural_(todo.length, 'autore', 'autori')} da riscrivere, per esempio:\n\n${sample.slice(0, 8).join('\n')}\n\nContinuare?`,
       ui.ButtonSet.OK_CANCEL,
     ) !== ui.Button.OK
   )
     return;
   const n = withLock_(() => tidyAuthors_(ss), 30000);
-  Logger.log(`${n} autori riscritti`);
-  if (ui) ui.alert('Fatto', `${n} autori riscritti.`, ui.ButtonSet.OK);
+  Logger.log(`${plural_(n, 'autore riscritto', 'autori riscritti')}`);
+  if (ui) ui.alert('Fatto', `${plural_(n, 'autore riscritto', 'autori riscritti')}.`, ui.ButtonSet.OK);
 }
 
 // The tables whose Author column is tidied.
@@ -855,8 +859,11 @@ function importReadings() {
   const reads = plan.add.filter((x) => x.list === 'read').length,
     wants = plan.add.filter((x) => x.list === 'toread').length;
   const skipped =
-    (plan.already ? '\n' + plan.already + ' già presenti, saltati.' : '') +
-    (plan.unknown.length ? '\nBookID non trovati, saltati: ' + plan.unknown.join(', ') : '');
+    (plan.already ? '\n' + plural_(plan.already, 'già presente, saltato.', 'già presenti, saltati.') : '') +
+    (plan.unknown.length
+      ? (plan.unknown.length === 1 ? '\nBookID non trovato, saltato: ' : '\nBookID non trovati, saltati: ') +
+        plan.unknown.join(', ')
+      : '');
   if (!reads && !wants && !plan.newBooks.length && !plan.formats.length) {
     ui.alert(
       'Importa letture',
@@ -869,13 +876,12 @@ function importReadings() {
   const msg =
     (who ? 'Per ' + who + ':\n' : '') +
     '• ' +
-    reads +
-    ' letture in ReadLog\n• ' +
-    wants +
-    ' libri in Da leggere (ToRead)\n' +
+    plural_(reads, 'lettura', 'letture') +
+    ' in ReadLog\n• ' +
+    plural_(wants, 'libro', 'libri') +
+    ' in Da leggere (ToRead)\n' +
     '• ' +
-    plan.newBooks.length +
-    ' libri digitali nuovi' +
+    plural_(plan.newBooks.length, 'libro digitale nuovo', 'libri digitali nuovi') +
     (plan.newBooks.length
       ? ' (' +
         plan.newBooks
@@ -887,20 +893,25 @@ function importReadings() {
       : '') +
     '\n' +
     '• ' +
-    plan.formats.length +
-    ' libri di casa che abbiamo anche in digitale\n' +
+    plural_(plan.formats.length, 'libro di casa che abbiamo', 'libri di casa che abbiamo') +
+    ' anche in digitale\n' +
     skipped +
     '\n\nAggiungo?';
   if (ui.alert('Importa letture', msg, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
   const r = importReadings_(ss, plan);
   ss.toast(
-    r.reads +
-      ' letture, ' +
+    plural_(r.reads, 'lettura', 'letture') +
+      ', ' +
       r.toRead +
       ' Da leggere, ' +
-      r.books +
-      ' libri digitali aggiunti' +
-      (r.noCover ? '. ' + r.noCover + ' senza copertina: le cerca "Cerca copertine e argomenti mancanti"' : '') +
+      plural_(r.books, 'libro digitale aggiunto', 'libri digitali aggiunti') +
+      (r.noCover
+        ? '. ' +
+          r.noCover +
+          ' senza copertina: ' +
+          (r.noCover === 1 ? 'la cerca' : 'le cerca') +
+          ' "Cerca copertine e argomenti mancanti"'
+        : '') +
       '. Il foglio "' +
       IMPORT_TAB +
       '" ora si può eliminare.',

@@ -174,7 +174,9 @@ export function openCheckReport() {
       <div class="btns"><button type="button" class="bt fill" data-ckscan>${ICON.cam}${Object.keys(CK.seen).length || CK.unknown.length || CK.away.length ? 'Continua' : 'Scansiona'}</button><button type="button" class="bt gray" data-ckend>Finito</button></div>
       ${sec(
         'Di un altro scaffale',
-        `Erano qui, ma il foglio li mette altrove.`,
+        misplaced.length === 1
+          ? 'Era qui, ma il foglio lo mette altrove.'
+          : 'Erano qui, ma il foglio li mette altrove.',
         misplaced.map((b) =>
           rowHTML(
             b,
@@ -213,14 +215,16 @@ export function openCheckReport() {
       )}
       ${sec(
         'Mancano',
-        'Non li ho visti: forse sono in un altro scaffale, o qualcuno li ha presi senza segnarlo.',
+        withCode.length === 1
+          ? "Non l'ho visto: forse è in un altro scaffale, o qualcuno l'ha preso senza segnarlo."
+          : 'Non li ho visti: forse sono in un altro scaffale, o qualcuno li ha presi senza segnarlo.',
         withCode.map((b) =>
           rowHTML(b, [b.author, elsewhere(b)].filter(Boolean).join(' · '), { noBadges: true, noShelf: true }),
         ),
       )}
       ${sec(
         'Senza codice a barre',
-        'Non hanno ISBN: guarda tu se ci sono.',
+        noCode.length === 1 ? "Non ha ISBN: guarda tu se c'è." : 'Non hanno ISBN: guarda tu se ci sono.',
         noCode.map((b) =>
           rowHTML(b, b.author || '', { noBadges: true, noShelf: true, extra: mark('data-ckhere', b.id, "C'è") }),
         ),
@@ -290,14 +294,18 @@ export function openCovers() {
   const draw = (msg) => {
     const missing = missingCount(S.books);
     setModal({
-      body: `<div class="hero">${ICON.image}<b>${S.books.length - missing} copertine su ${S.books.length}</b><span>${missing ? `Mancano ${plural(missing, 'copertina', 'copertine')}. Le cerco su IBS, Open Library, Google Books, Amazon e Libraccio per ISBN, oppure per titolo e autore.` : 'Tutti i libri hanno la copertina.'}</span></div>
+      body: `<div class="hero">${ICON.image}<b>${S.books.length - missing} su ${plural(S.books.length, 'copertina', 'copertine')}</b><span>${missing ? `${missing === 1 ? 'Manca' : 'Mancano'} ${plural(missing, 'copertina', 'copertine')}. Le cerco su IBS, Open Library, Google Books, Amazon e Libraccio per ISBN, oppure per titolo e autore.` : 'Tutti i libri hanno la copertina.'}</span></div>
       ${missing ? `<div class="btns"><button type="button" class="bt fill" id="covGo"${msg ? ' disabled' : ''}>${msg ? ICON.spin : ''}${msg || 'Cerca le copertine mancanti'}</button></div>` : ''}
       <p class="foot">${api.canWrite() ? 'Quelle trovate vengono salvate nel foglio, così le vedono tutti.' : 'Collega questo dispositivo per salvarle nel foglio: per ora le vedi solo tu.'} Anche il foglio le cerca da solo, un po' ogni dieci minuti.</p>`,
     });
     $('#covGo')?.addEventListener('click', async () => {
       draw('Cerco…');
       coverProgress = (done, total, hits) =>
-        draw(total ? `${Math.min(done, total)} di ${total} · ${hits} trovate` : 'Fermo la ricerca automatica…');
+        draw(
+          total
+            ? `${Math.min(done, total)} di ${total} · ${hits === 1 ? '1 trovata' : hits + ' trovate'}`
+            : 'Fermo la ricerca automatica…',
+        );
       if (S.offline) await refresh(true); // try the sheet once more before giving up
       const hits = await backgroundCovers(true);
       coverProgress = null;

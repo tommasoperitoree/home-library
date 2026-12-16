@@ -325,9 +325,10 @@ function cleanSubjects() {
   if (guard) guard.waitLock(60000);
   try {
     const r = withLock_(() => cleanSubjects_(openLibrary_()), 30000); // api.gs
-    Logger.log(`Argomenti: ${r.replaced} sostituiti, ${r.cleared} svuotati`);
+    const msg = `${plural_(r.replaced, 'sostituito', 'sostituiti')}, ${plural_(r.cleared, 'svuotato', 'svuotati')}`;
+    Logger.log(`Argomenti: ${msg}`);
     try {
-      SpreadsheetApp.getActive().toast(`${r.replaced} sostituiti, ${r.cleared} svuotati`, 'Argomenti', 6);
+      SpreadsheetApp.getActive().toast(msg, 'Argomenti', 6);
     } catch (e) {
       /* from the editor */
     }

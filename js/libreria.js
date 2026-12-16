@@ -446,7 +446,10 @@ function reviewTip() {
   const n = S.review.length,
     m = authorless().length;
   if (!n && !m) return '';
-  const why = [n ? 'scansionati ma non trovati nei cataloghi' : '', m ? 'senza autore' : '']
+  const why = [
+    n ? (n + m === 1 ? 'scansionato ma non trovato nei cataloghi' : 'scansionati ma non trovati nei cataloghi') : '',
+    m ? 'senza autore' : '',
+  ]
     .filter(Boolean)
     .join(' o ');
   return `<div class="group"><button type="button" class="row brow tip sysf" id="revTip">${ICON.barcode}<span class="rt"><b>${plural(n + m, 'libro da completare', 'libri da completare')}</b><span>${why[0].toUpperCase() + why.slice(1)}: scrivi tu quello che manca</span></span>${ICON.chev}</button></div>`;
