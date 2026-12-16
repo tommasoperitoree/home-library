@@ -25,7 +25,7 @@ const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 const NETWORK_WAIT = 2500;
 const SHELL = [
   './', 'index.html', 'manifest.json', 'css/style.css',
-  'js/add-scan.js', 'js/add.js', 'js/api.js', 'js/app.js', 'js/book.js', 'js/check.js', 'js/chrome.js',
+  'js/add-scan.js', 'js/add.js', 'js/api.js', 'js/app.js', 'js/book.js', 'js/check.js', 'js/chrome.js', 'js/cover-rules.js',
   'js/covers.js', 'js/famiglia.js', 'js/family.js', 'js/io.js', 'js/libreria.js', 'js/menu.js',
   'js/prestiti.js', 'js/rules.js', 'js/scanner.js', 'js/state.js', 'js/sync.js', 'js/tidy.js', 'js/ui.js',
   'js/version.js', 'js/wishlist.js',
