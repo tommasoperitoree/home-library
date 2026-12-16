@@ -24,6 +24,8 @@ Tocca una copertina. La pagina dice dov'è il libro e chi ce l'ha, e da lì puoi
 - **Lo prendo io** quando lo togli dallo scaffale, e **Rimetti a posto** quando lo rimetti (l'app ti propone il suo scaffale).
 - **Presta**: scrivi a chi, e se vuoi entro quando. Quando torna: **Segna restituito** (da Prestiti, tocca il libro per aprirlo).
 - **Da leggere**, **Sto leggendo**, **Letto**: dove sei tu con questo libro. Toccali di nuovo per annullare. Quando lo finisci, scegli il giorno.
+
+Dopo quasi ogni modifica il messaggio in alto ha **Annulla** per qualche secondo: toccalo e la modifica torna indietro. Non c'è per prestiti, restituzioni e libri aggiunti o rimossi.
 - **Cambia scaffale**, **Copie** per contarle, **Aggiungi una copia in un altro scaffale**.
 - **Argomenti**, **Cambia copertina**, **Modifica** per correggere titolo, autore e il resto.
 - **Non è più nostro…** se l'abbiamo regalato, venduto o perso: resta con chi l'ha letto, ma esce dalla libreria. Se torna: **È tornato**.
