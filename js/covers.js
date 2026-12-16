@@ -17,10 +17,22 @@ import { esc, fold, hash, LS, sleep } from './ui.js';
 
 // [cloth, ink] pairs: muted bookcloth colours with a legible print colour.
 const CLOTH = [
-  ['#8e3b36', '#fbf1ea'], ['#2c4a6e', '#eef2f7'], ['#3d5c4a', '#eef4ef'], ['#d9a441', '#2a2112'],
-  ['#2a6f77', '#eef7f7'], ['#ece6da', '#3a332b'], ['#3a3a3c', '#f2f2f7'], ['#c4643c', '#fff5ee'],
-  ['#d8a7a0', '#3a2420'], ['#5e6f82', '#f3f5f8'], ['#6f5a86', '#f5f0fa'], ['#f2d17a', '#3a2f12'],
-  ['#f5f3ee', '#8e3b36'], ['#a2455e', '#fbeef2'], ['#7b8f5a', '#f6f8ef'], ['#1f3b4d', '#f0d9a8'],
+  ['#8e3b36', '#fbf1ea'],
+  ['#2c4a6e', '#eef2f7'],
+  ['#3d5c4a', '#eef4ef'],
+  ['#d9a441', '#2a2112'],
+  ['#2a6f77', '#eef7f7'],
+  ['#ece6da', '#3a332b'],
+  ['#3a3a3c', '#f2f2f7'],
+  ['#c4643c', '#fff5ee'],
+  ['#d8a7a0', '#3a2420'],
+  ['#5e6f82', '#f3f5f8'],
+  ['#6f5a86', '#f5f0fa'],
+  ['#f2d17a', '#3a2f12'],
+  ['#f5f3ee', '#8e3b36'],
+  ['#a2455e', '#fbeef2'],
+  ['#7b8f5a', '#f6f8ef'],
+  ['#1f3b4d', '#f0d9a8'],
 ];
 export const clothOf = (b) => CLOTH[hash(b.title + '\u0001' + b.author) % CLOTH.length];
 
@@ -34,7 +46,12 @@ export async function loadPhoto(file) {
   const src = URL.createObjectURL(file);
   const im = new Image();
   im.src = src;
-  try { await im.decode(); } catch (e) { URL.revokeObjectURL(src); throw e; }
+  try {
+    await im.decode();
+  } catch (e) {
+    URL.revokeObjectURL(src);
+    throw e;
+  }
   return im; // its object URL is freed by cropPhoto
 }
 
@@ -45,15 +62,27 @@ export async function loadPhoto(file) {
  */
 export function quadMap(q) {
   const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
-  const dx3 = x0 - x1 + x2 - x3, dy3 = y0 - y1 + y2 - y3;
-  let g = 0, h = 0;
+  const dx3 = x0 - x1 + x2 - x3,
+    dy3 = y0 - y1 + y2 - y3;
+  let g = 0,
+    h = 0;
   if (Math.abs(dx3) > 1e-9 || Math.abs(dy3) > 1e-9) {
-    const dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, den = dx1 * dy2 - dx2 * dy1;
+    const dx1 = x1 - x2,
+      dx2 = x3 - x2,
+      dy1 = y1 - y2,
+      dy2 = y3 - y2,
+      den = dx1 * dy2 - dx2 * dy1;
     g = (dx3 * dy2 - dx2 * dy3) / den;
     h = (dx1 * dy3 - dx3 * dy1) / den;
   }
-  const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
-  return (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + x0) / w, (d * u + e * v + y0) / w]; };
+  const a = x1 - x0 + g * x1,
+    b = x3 - x0 + h * x3,
+    d = y1 - y0 + g * y1,
+    e = y3 - y0 + h * y3;
+  return (u, v) => {
+    const w = g * u + h * v + 1;
+    return [(a * u + b * v + x0) / w, (d * u + e * v + y0) / w];
+  };
 }
 
 /**
@@ -62,37 +91,67 @@ export function quadMap(q) {
  * rectangle at most `max` px on its long side: a JPEG data URL. Its sides are
  * the average of the opposite edges, so a straight crop keeps its size.
  */
-export function cropPhoto(im, q = [[0, 0], [1, 0], [1, 1], [0, 1]], max = 1200) {
-  const W = im.naturalWidth, H = im.naturalHeight;
+export function cropPhoto(
+  im,
+  q = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ],
+  max = 1200,
+) {
+  const W = im.naturalWidth,
+    H = im.naturalHeight;
   const P = q.map(([x, y]) => [x * W, y * H]);
   const len = (a, b) => Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1]);
-  const ow0 = Math.max(1, (len(0, 1) + len(3, 2)) / 2), oh0 = Math.max(1, (len(0, 3) + len(1, 2)) / 2);
+  const ow0 = Math.max(1, (len(0, 1) + len(3, 2)) / 2),
+    oh0 = Math.max(1, (len(0, 3) + len(1, 2)) / 2);
   const k = Math.min(1, max / Math.max(ow0, oh0));
-  const ow = Math.max(1, Math.round(ow0 * k)), oh = Math.max(1, Math.round(oh0 * k));
+  const ow = Math.max(1, Math.round(ow0 * k)),
+    oh = Math.max(1, Math.round(oh0 * k));
   // Only the corners' bounding box is read, at about the output's scale.
-  const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
-  const bx = Math.max(0, Math.floor(Math.min(...xs))), by = Math.max(0, Math.floor(Math.min(...ys)));
-  const bw = Math.max(1, Math.min(W, Math.ceil(Math.max(...xs))) - bx), bh = Math.max(1, Math.min(H, Math.ceil(Math.max(...ys))) - by);
-  const sw = Math.max(1, Math.round(bw * k)), sh = Math.max(1, Math.round(bh * k));
+  const xs = P.map((p) => p[0]),
+    ys = P.map((p) => p[1]);
+  const bx = Math.max(0, Math.floor(Math.min(...xs))),
+    by = Math.max(0, Math.floor(Math.min(...ys)));
+  const bw = Math.max(1, Math.min(W, Math.ceil(Math.max(...xs))) - bx),
+    bh = Math.max(1, Math.min(H, Math.ceil(Math.max(...ys))) - by);
+  const sw = Math.max(1, Math.round(bw * k)),
+    sh = Math.max(1, Math.round(bh * k));
   const src = document.createElement('canvas');
-  src.width = sw; src.height = sh;
+  src.width = sw;
+  src.height = sh;
   const sctx = src.getContext('2d', { willReadFrequently: true });
   sctx.drawImage(im, bx, by, bw, bh, 0, 0, sw, sh);
   const S = sctx.getImageData(0, 0, sw, sh).data;
   const c = document.createElement('canvas');
-  c.width = ow; c.height = oh;
-  const ctx = c.getContext('2d'), out = ctx.createImageData(ow, oh), O = out.data;
+  c.width = ow;
+  c.height = oh;
+  const ctx = c.getContext('2d'),
+    out = ctx.createImageData(ow, oh),
+    O = out.data;
   const map = quadMap(P.map(([x, y]) => [(x - bx) * (sw / bw), (y - by) * (sh / bh)]));
   for (let j = 0, o = 0; j < oh; j++) {
     const v = (j + 0.5) / oh;
     for (let i = 0; i < ow; i++, o += 4) {
       // Bilinear: the four source pixels around the point, weighted.
       let [x, y] = map((i + 0.5) / ow, v);
-      x = Math.min(sw - 1, Math.max(0, x - 0.5)); y = Math.min(sh - 1, Math.max(0, y - 0.5));
-      const x0 = x | 0, y0 = y | 0, x1 = Math.min(sw - 1, x0 + 1), y1 = Math.min(sh - 1, y0 + 1), fx = x - x0, fy = y - y0;
-      const p00 = (y0 * sw + x0) * 4, p10 = (y0 * sw + x1) * 4, p01 = (y1 * sw + x0) * 4, p11 = (y1 * sw + x1) * 4;
+      x = Math.min(sw - 1, Math.max(0, x - 0.5));
+      y = Math.min(sh - 1, Math.max(0, y - 0.5));
+      const x0 = x | 0,
+        y0 = y | 0,
+        x1 = Math.min(sw - 1, x0 + 1),
+        y1 = Math.min(sh - 1, y0 + 1),
+        fx = x - x0,
+        fy = y - y0;
+      const p00 = (y0 * sw + x0) * 4,
+        p10 = (y0 * sw + x1) * 4,
+        p01 = (y1 * sw + x0) * 4,
+        p11 = (y1 * sw + x1) * 4;
       for (let ch = 0; ch < 3; ch++) {
-        const top = S[p00 + ch] + (S[p10 + ch] - S[p00 + ch]) * fx, bot = S[p01 + ch] + (S[p11 + ch] - S[p01 + ch]) * fx;
+        const top = S[p00 + ch] + (S[p10 + ch] - S[p00 + ch]) * fx,
+          bot = S[p01 + ch] + (S[p11 + ch] - S[p01 + ch]) * fx;
         O[o + ch] = top + (bot - top) * fy;
       }
       O[o + 3] = 255;
@@ -101,10 +160,14 @@ export function cropPhoto(im, q = [[0, 0], [1, 0], [1, 1], [0, 1]], max = 1200) 
   ctx.putImageData(out, 0, 0);
   return c.toDataURL('image/jpeg', 0.85);
 }
-export const freePhoto = (im) => { if (im?.src.startsWith('blob:')) URL.revokeObjectURL(im.src); };
+export const freePhoto = (im) => {
+  if (im?.src.startsWith('blob:')) URL.revokeObjectURL(im.src);
+};
 
 export function safeCover(url) {
-  const u = String(url || '').trim().replace(/^http:\/\/(books\.google|books\.googleusercontent)/, 'https://$1');
+  const u = String(url || '')
+    .trim()
+    .replace(/^http:\/\/(books\.google|books\.googleusercontent)/, 'https://$1');
   return /^https:\/\//.test(u) ? u : '';
 }
 
@@ -120,7 +183,9 @@ const ratioKey = (src) => hash(src).toString(36);
 const fitRatio = (r) => (r > 0.45 && r < 0.95 ? r : 0);
 let onDead = null;
 /** `fn(url)` is called when a cover link answers 404: the image is gone. */
-export const onDeadCover = (fn) => { onDead = fn; };
+export const onDeadCover = (fn) => {
+  onDead = fn;
+};
 
 // Covers this page has already shown: a new <img> for one of them (a list
 // redrawn, a strip, the book's page) is decoded at once instead of lazily,
@@ -131,12 +196,16 @@ const cov = {
     // A placeholder that loads fine (Google's grey book, a pixel) is no
     // cover: show the drawn one, and look for a real one. A square picture
     // book is fine.
-    const w = img.naturalWidth, h = img.naturalHeight;
+    const w = img.naturalWidth,
+      h = img.naturalHeight;
     if (w < 70 || h < 110 || (w === 128 && (h === 170 || h === 184))) {
       const src = img.getAttribute('src');
       img.parentNode?.style.removeProperty('--r');
       img.remove();
-      if (!checked.has(src)) { checked.add(src); onDead?.(src); }
+      if (!checked.has(src)) {
+        checked.add(src);
+        onDead?.(src);
+      }
       return;
     }
     shown.add(img.getAttribute('src'));
@@ -160,8 +229,20 @@ const cov = {
 // Every cover <img> (data-cov) reports here. Listened for on the document, in
 // the capture phase (load and error don't bubble), instead of inline
 // onload/onerror attributes: the Content Security Policy forbids those.
-document.addEventListener('load', (e) => { if (e.target.dataset?.cov !== undefined) cov.load(e.target); }, true);
-document.addEventListener('error', (e) => { if (e.target.dataset?.cov !== undefined) cov.error(e.target); }, true);
+document.addEventListener(
+  'load',
+  (e) => {
+    if (e.target.dataset?.cov !== undefined) cov.load(e.target);
+  },
+  true,
+);
+document.addEventListener(
+  'error',
+  (e) => {
+    if (e.target.dataset?.cov !== undefined) cov.error(e.target);
+  },
+  true,
+);
 // Only an answer that says so counts: hosts that allow CORS let us read the
 // status, and a 404 means the cover is gone. A timeout, a refusal or a host
 // that doesn't allow CORS (IBS, Google) proves nothing: rate limits happen.
@@ -180,10 +261,19 @@ async function isGone(src) {
 export function coverInner(b) {
   const src = safeCover(b.cover);
   // a word too long for one line (Frankenstein) makes the title smaller, not broken in two
-  const long = Math.max(0, ...String(b.title || '').split(/\s+/).map((w) => w.length));
+  const long = Math.max(
+    0,
+    ...String(b.title || '')
+      .split(/\s+/)
+      .map((w) => w.length),
+  );
   const fit = long > 10 ? `;--fit:${Math.max(0.6, 10 / long).toFixed(2)}` : '';
-  return `<span class="gc"${fit ? ` style="${fit.slice(1)}"` : ''}><b>${esc(b.title)}</b> <i>${esc(b.author)}</i></span>` +
-    (src ? `<img src="${esc(src)}" alt=""${shown.has(src) ? ' decoding="sync"' : ' loading="lazy" decoding="async"'} referrerpolicy="no-referrer" data-cov>` : '');
+  return (
+    `<span class="gc"${fit ? ` style="${fit.slice(1)}"` : ''}><b>${esc(b.title)}</b> <i>${esc(b.author)}</i></span>` +
+    (src
+      ? `<img src="${esc(src)}" alt=""${shown.has(src) ? ' decoding="sync"' : ' loading="lazy" decoding="async"'} referrerpolicy="no-referrer" data-cov>`
+      : '')
+  );
 }
 // digital: a purple dot on the cover, for a book we only have as an eBook.
 export function coverHTML(b, digital) {
@@ -203,16 +293,28 @@ function isbn10(i) {
   const d = (11 - (s % 11)) % 11;
   return c + (d === 10 ? 'X' : d);
 }
-const digits = (s) => String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+const digits = (s) =>
+  String(s || '')
+    .replace(/[^0-9Xx]/g, '')
+    .toUpperCase();
 
 // Loads an image without CORS and reports its size, or null.
 function probe(url, ms = 8000) {
   return new Promise((res) => {
     const im = new Image();
-    const t = setTimeout(() => { im.src = ''; res(null); }, ms);
+    const t = setTimeout(() => {
+      im.src = '';
+      res(null);
+    }, ms);
     im.referrerPolicy = 'no-referrer';
-    im.onload = () => { clearTimeout(t); res({ w: im.naturalWidth, h: im.naturalHeight }); };
-    im.onerror = () => { clearTimeout(t); res(null); };
+    im.onload = () => {
+      clearTimeout(t);
+      res({ w: im.naturalWidth, h: im.naturalHeight });
+    };
+    im.onerror = () => {
+      clearTimeout(t);
+      res(null);
+    };
     im.src = url;
   });
 }
@@ -238,12 +340,27 @@ async function getJSON(url, ms = 9000) {
 }
 
 const ART = /^(il|lo|la|i|gli|le|un|uno|una|the|a|an|el|los|las|der|die|das)\s+|^(l|un|dell|nell|all)['’]\s*/i;
-const core = (t) => fold(String(t || '').split(/[.:;(]/)[0].replace(ART, '')).replace(/[^a-z0-9]+/g, ' ').trim();
-const surnameOf = (a) => fold(String(a || '').split(/[,;]/)[0].trim().split(/\s+/).pop());
+const core = (t) =>
+  fold(
+    String(t || '')
+      .split(/[.:;(]/)[0]
+      .replace(ART, ''),
+  )
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+const surnameOf = (a) =>
+  fold(
+    String(a || '')
+      .split(/[,;]/)[0]
+      .trim()
+      .split(/\s+/)
+      .pop(),
+  );
 // Does a search hit plausibly describe this book? Strict, because nobody
 // checks what the background fill saves.
 function sameBook(b, title, authors) {
-  const want = core(b.title), got = core(title);
+  const want = core(b.title),
+    got = core(title);
   if (!want || !got) return false;
   const short = want.length < got.length ? want : got;
   if (!(want.startsWith(got) || got.startsWith(want)) || short.length < Math.min(6, want.length)) return false;
@@ -283,9 +400,15 @@ async function bySearch(b, strict) {
   const title = String(b.title).split(/[.:;(]/)[0];
   const gq = `intitle:${q(title)}${b.author ? '+inauthor:' + q(String(b.author).split(/[,;]/)[0]) : ''}`;
   const [g, o, a] = await Promise.all([
-    getJSON(`https://www.googleapis.com/books/v1/volumes?q=${gq}&maxResults=10&printType=books&fields=items(volumeInfo(title,authors,imageLinks))`),
-    getJSON(`https://openlibrary.org/search.json?title=${q(title)}${b.author ? '&author=' + q(String(b.author).split(/[,;]/)[0]) : ''}&limit=10&fields=title,author_name,cover_i`),
-    getJSON(`https://itunes.apple.com/search?term=${q(title + ' ' + String(b.author || '').split(/[,;]/)[0])}&country=it&entity=ebook&limit=10`),
+    getJSON(
+      `https://www.googleapis.com/books/v1/volumes?q=${gq}&maxResults=10&printType=books&fields=items(volumeInfo(title,authors,imageLinks))`,
+    ),
+    getJSON(
+      `https://openlibrary.org/search.json?title=${q(title)}${b.author ? '&author=' + q(String(b.author).split(/[,;]/)[0]) : ''}&limit=10&fields=title,author_name,cover_i`,
+    ),
+    getJSON(
+      `https://itunes.apple.com/search?term=${q(title + ' ' + String(b.author || '').split(/[,;]/)[0])}&country=it&entity=ebook&limit=10`,
+    ),
   ]);
   const out = [];
   for (const it of g?.items || []) {
@@ -294,11 +417,13 @@ async function bySearch(b, strict) {
     if (u && (!strict || sameBook(b, v.title, v.authors))) out.push(u);
   }
   for (const d of o?.docs || []) {
-    if (d.cover_i && (!strict || sameBook(b, d.title, d.author_name))) out.push(`https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`);
+    if (d.cover_i && (!strict || sameBook(b, d.title, d.author_name)))
+      out.push(`https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`);
   }
   // Apple Books: the ebook's cover, usually the same as the paper edition's.
   for (const r of a?.results || []) {
-    if (r.artworkUrl100 && (!strict || sameBook(b, r.trackName, [r.artistName]))) out.push(r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/600x600bb.'));
+    if (r.artworkUrl100 && (!strict || sameBook(b, r.trackName, [r.artistName])))
+      out.push(r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/600x600bb.'));
   }
   if (!strict) return out;
   // Searches can point at images that turn out to be placeholders.
@@ -313,10 +438,15 @@ export async function searchBooks(text) {
   const q = encodeURIComponent(String(text).replace(/["']/g, ' ').trim());
   if (!q) return [];
   const [g, o] = await Promise.all([
-    getJSON(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=20&printType=books&fields=items(volumeInfo(title,subtitle,authors,publishedDate,publisher,industryIdentifiers,imageLinks))`),
-    getJSON(`https://openlibrary.org/search.json?q=${q}&limit=15&fields=title,author_name,first_publish_year,publisher,isbn,cover_i`),
+    getJSON(
+      `https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=20&printType=books&fields=items(volumeInfo(title,subtitle,authors,publishedDate,publisher,industryIdentifiers,imageLinks))`,
+    ),
+    getJSON(
+      `https://openlibrary.org/search.json?q=${q}&limit=15&fields=title,author_name,first_publish_year,publisher,isbn,cover_i`,
+    ),
   ]);
-  const out = [], seen = new Set();
+  const out = [],
+    seen = new Set();
   const add = (b) => {
     const k = b.isbn || 't:' + core(b.title) + '|' + surnameOf(b.author);
     if (!b.title || seen.has(k)) return;
@@ -326,14 +456,29 @@ export async function searchBooks(text) {
   for (const it of g?.items || []) {
     const v = it.volumeInfo || {};
     const ids = v.industryIdentifiers || [];
-    const isbn = (ids.find((x) => x.type === 'ISBN_13') || ids.find((x) => x.type === 'ISBN_10') || {}).identifier || '';
-    add({ title: v.title + (v.subtitle ? '. ' + v.subtitle : ''), author: (v.authors || []).join(', '), isbn: isbn.length === 10 ? to13(isbn) : isbn, year: String(v.publishedDate || '').slice(0, 4), publisher: v.publisher || '', cover: gbImage(v.imageLinks) });
+    const isbn =
+      (ids.find((x) => x.type === 'ISBN_13') || ids.find((x) => x.type === 'ISBN_10') || {}).identifier || '';
+    add({
+      title: v.title + (v.subtitle ? '. ' + v.subtitle : ''),
+      author: (v.authors || []).join(', '),
+      isbn: isbn.length === 10 ? to13(isbn) : isbn,
+      year: String(v.publishedDate || '').slice(0, 4),
+      publisher: v.publisher || '',
+      cover: gbImage(v.imageLinks),
+    });
   }
   for (const d of o?.docs || []) {
     // Open Library's isbn lists every edition of the work: only an Italian one is safe to
     // pick (the family buys in Italian); otherwise none, and Amazon gets a search instead.
     const isbn = (d.isbn || []).find((x) => /^(97888|97912)\d{8}$/.test(x)) || '';
-    add({ title: d.title, author: (d.author_name || []).slice(0, 2).join(', '), isbn, year: d.first_publish_year ? String(d.first_publish_year) : '', publisher: (d.publisher || [])[0] || '', cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : '' });
+    add({
+      title: d.title,
+      author: (d.author_name || []).slice(0, 2).join(', '),
+      isbn,
+      year: d.first_publish_year ? String(d.first_publish_year) : '',
+      publisher: (d.publisher || [])[0] || '',
+      cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : '',
+    });
   }
   return out.sort((a, b) => !!b.isbn - !!a.isbn).slice(0, 20);
 }
@@ -420,21 +565,25 @@ async function searchMissing(books, { save, progress, limit = 60, force = false 
   const tried = LS.get(TRIED_KEY, {});
   const found = LS.get(FOUND_KEY, {});
   const now = Date.now();
-  const todo = books.filter((b) => !safeCover(b.cover) && (force || !(now - (tried[keyOf(b)] || 0) < MONTH))).slice(0, limit);
+  const todo = books
+    .filter((b) => !safeCover(b.cover) && (force || !(now - (tried[keyOf(b)] || 0) < MONTH)))
+    .slice(0, limit);
   let hits = 0;
   const STEP = force ? 6 : 3; // the automatic one leaves room for the covers on screen
   progress?.(0, todo.length, 0);
   try {
     for (let i = 0; i < todo.length && !stop; i += STEP) {
-      await Promise.all(todo.slice(i, i + STEP).map(async (b) => {
-        const url = await findCover(b).catch(() => '');
-        tried[keyOf(b)] = Date.now();
-        if (!url || b.cover) return;
-        hits++;
-        b.cover = url;
-        found[keyOf(b)] = url;
-        await save(b, url);
-      }));
+      await Promise.all(
+        todo.slice(i, i + STEP).map(async (b) => {
+          const url = await findCover(b).catch(() => '');
+          tried[keyOf(b)] = Date.now();
+          if (!url || b.cover) return;
+          hits++;
+          b.cover = url;
+          found[keyOf(b)] = url;
+          await save(b, url);
+        }),
+      );
       LS.set(TRIED_KEY, tried);
       LS.set(FOUND_KEY, found);
       progress?.(i + STEP, todo.length, hits);

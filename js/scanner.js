@@ -8,7 +8,9 @@ import { $, esc, lock, unlock, sleep } from './ui.js';
 
 /** Valid ISBN-13 for any ISBN-10/13 written any way, or null. */
 export function normIsbn(s) {
-  const d = String(s || '').toUpperCase().replace(/[^0-9X]/g, '');
+  const d = String(s || '')
+    .toUpperCase()
+    .replace(/[^0-9X]/g, '');
   if (d.length === 13 && /^97[89]\d{10}$/.test(d)) {
     let t = 0;
     for (let i = 0; i < 12; i++) t += +d[i] * (i % 2 ? 3 : 1);
@@ -39,18 +41,25 @@ function loadZX() {
     s.integrity = 'sha384-BzBxP10ZE72aitqj5UMmUsbKFliP/DZqA8Wq+BNNhlIJDGoEd1tpkMYXOg9+n6sB';
     s.crossOrigin = 'anonymous';
     s.onload = () => (window.ZXing ? res(window.ZXing) : rej(new Error('lettore')));
-    s.onerror = () => { zx = null; rej(new Error('lettore')); };
+    s.onerror = () => {
+      zx = null;
+      rej(new Error('lettore'));
+    };
     document.head.append(s);
   }));
 }
 function drawTo(src, sx, sy, sw, sh, max, rot) {
   const k = Math.min(1, max / Math.max(sw, sh));
-  const W = Math.round(sw * k), H = Math.round(sh * k);
+  const W = Math.round(sw * k),
+    H = Math.round(sh * k);
   const c = document.createElement('canvas');
   c.width = rot ? H : W;
   c.height = rot ? W : H;
   const x = c.getContext('2d', { willReadFrequently: true });
-  if (rot) { x.translate(H, 0); x.rotate(Math.PI / 2); }
+  if (rot) {
+    x.translate(H, 0);
+    x.rotate(Math.PI / 2);
+  }
   x.drawImage(src, sx, sy, sw, sh, 0, 0, W, H);
   return c;
 }
@@ -61,7 +70,9 @@ async function makeDetector(hard) {
         const bd = new BarcodeDetector({ formats: ['ean_13'] });
         return async (c) => (await bd.detect(c)).map((r) => r.rawValue);
       }
-    } catch { /* fall back to ZXing */ }
+    } catch {
+      /* fall back to ZXing */
+    }
   }
   const Z = await loadZX();
   const rd = new Z.MultiFormatReader();
@@ -69,7 +80,13 @@ async function makeDetector(hard) {
   if (hard) hints.set(Z.DecodeHintType.TRY_HARDER, true);
   rd.setHints(hints);
   return async (c) => {
-    try { return [rd.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText()]; } catch { return []; }
+    try {
+      return [
+        rd.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText(),
+      ];
+    } catch {
+      return [];
+    }
   };
 }
 
@@ -78,7 +95,10 @@ function blobImg(blob) {
     const u = URL.createObjectURL(blob);
     const im = new Image();
     im.onload = () => res(im);
-    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('immagine')); };
+    im.onerror = () => {
+      URL.revokeObjectURL(u);
+      rej(new Error('immagine'));
+    };
     im.src = u;
   });
 }
@@ -113,7 +133,8 @@ export function beep(ok) {
   try {
     const a = SC.audio;
     if (a) {
-      const o = a.createOscillator(), g = a.createGain();
+      const o = a.createOscillator(),
+        g = a.createGain();
       o.frequency.value = ok ? 1175 : 330;
       g.gain.setValueAtTime(0.0001, a.currentTime);
       g.gain.exponentialRampToValueAtTime(0.25, a.currentTime + 0.01);
@@ -122,8 +143,14 @@ export function beep(ok) {
       o.start();
       o.stop(a.currentTime + 0.15);
     }
-  } catch { /* no audio */ }
-  try { navigator.vibrate?.(ok ? 40 : [30, 60, 30]); } catch { /* no vibration */ }
+  } catch {
+    /* no audio */
+  }
+  try {
+    navigator.vibrate?.(ok ? 40 : [30, 60, 30]);
+  } catch {
+    /* no vibration */
+  }
 }
 
 function showError(m) {
@@ -144,7 +171,12 @@ function stopStream() {
  * when the person taps Fine.
  */
 export async function openScanner({ shelfLabel, onCode, onShelf, onClose, onPhoto }) {
-  try { SC.audio ||= new (window.AudioContext || window.webkitAudioContext)(); SC.audio.resume?.(); } catch { /* no audio */ }
+  try {
+    SC.audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    SC.audio.resume?.();
+  } catch {
+    /* no audio */
+  }
   SC.onCode = onCode;
   el().hidden = false;
   lock();
@@ -156,7 +188,10 @@ export async function openScanner({ shelfLabel, onCode, onShelf, onClose, onPhot
   SC.paused = false;
   SC.on = true;
   SC.last = '';
-  $('#scanClose').onclick = () => { closeScanner(); onClose?.(); };
+  $('#scanClose').onclick = () => {
+    closeScanner();
+    onClose?.();
+  };
   $('#scanShelf').onclick = (e) => onShelf(e.currentTarget);
   $('#scanPhoto').onclick = () => $('#scanFile').click();
   $('#scanFile').onchange = async (e) => {
@@ -168,20 +203,30 @@ export async function openScanner({ shelfLabel, onCode, onShelf, onClose, onPhot
     else log({ k: 'nf', title: 'Nessun codice in questa foto', sub: 'Prova più da vicino' });
     onPhoto?.(n);
   };
-  if (!navigator.mediaDevices?.getUserMedia) return showError('Questo browser non può usare la fotocamera: usa «Foto» o scrivi l\'ISBN.');
+  if (!navigator.mediaDevices?.getUserMedia)
+    return showError("Questo browser non può usare la fotocamera: usa «Foto» o scrivi l'ISBN.");
   try {
-    SC.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    SC.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false,
+    });
     if (!SC.on) return stopStream();
     const facing = SC.stream.getVideoTracks()[0]?.getSettings?.().facingMode;
     video().classList.toggle('mirror', facing === 'user' || (!facing && innerWidth > 900));
     video().srcObject = SC.stream;
     await video().play();
   } catch (e) {
-    return showError(e?.name === 'NotAllowedError'
-      ? 'Permesso fotocamera negato: abilitalo nelle impostazioni del browser, oppure usa «Foto».'
-      : 'Fotocamera non disponibile: usa «Foto» o scrivi l\'ISBN.');
+    return showError(
+      e?.name === 'NotAllowedError'
+        ? 'Permesso fotocamera negato: abilitalo nelle impostazioni del browser, oppure usa «Foto».'
+        : "Fotocamera non disponibile: usa «Foto» o scrivi l'ISBN.",
+    );
   }
-  try { SC.det = await makeDetector(false); } catch { return showError('Non riesco a caricare il lettore di codici a barre: controlla la connessione.'); }
+  try {
+    SC.det = await makeDetector(false);
+  } catch {
+    return showError('Non riesco a caricare il lettore di codici a barre: controlla la connessione.');
+  }
   loop();
 }
 
@@ -192,20 +237,38 @@ export function closeScanner() {
   el().hidden = true;
   unlock();
 }
-export const setShelfLabel = (t) => { $('#scanShelfName').textContent = t; };
-export const pause = () => { SC.paused = true; };
-export const resume = () => { SC.paused = false; SC.lastAt = Date.now(); };
+export const setShelfLabel = (t) => {
+  $('#scanShelfName').textContent = t;
+};
+export const pause = () => {
+  SC.paused = true;
+};
+export const resume = () => {
+  SC.paused = false;
+  SC.lastAt = Date.now();
+};
 
 // Only the band around the on-screen frame is decoded: faster, and it
 // avoids reading the barcode of the next book on the pile.
 function cropRect() {
-  const v = video(), vw = v.videoWidth, vh = v.videoHeight;
-  const vr = v.getBoundingClientRect(), fr = $('#frame').getBoundingClientRect();
+  const v = video(),
+    vw = v.videoWidth,
+    vh = v.videoHeight;
+  const vr = v.getBoundingClientRect(),
+    fr = $('#frame').getBoundingClientRect();
   const k = Math.max(vr.width / vw, vr.height / vh);
-  const ox = (vr.width - vw * k) / 2, oy = (vr.height - vh * k) / 2;
-  let x = (fr.left - vr.left - ox) / k, y = (fr.top - vr.top - oy) / k, w = fr.width / k, h = fr.height / k;
-  x -= w * 0.1; y -= h * 0.25; w *= 1.2; h *= 1.5;
-  x = Math.max(0, x); y = Math.max(0, y);
+  const ox = (vr.width - vw * k) / 2,
+    oy = (vr.height - vh * k) / 2;
+  let x = (fr.left - vr.left - ox) / k,
+    y = (fr.top - vr.top - oy) / k,
+    w = fr.width / k,
+    h = fr.height / k;
+  x -= w * 0.1;
+  y -= h * 0.25;
+  w *= 1.2;
+  h *= 1.5;
+  x = Math.max(0, x);
+  y = Math.max(0, y);
   return [x, y, Math.min(vw - x, w), Math.min(vh - y, h)];
 }
 async function loop() {
@@ -216,7 +279,10 @@ async function loop() {
         const [x, y, w, h] = cropRect();
         for (const code of await SC.det(drawTo(v, x, y, w, h, 960, 0))) {
           const n = normIsbn(code);
-          if (n) { handle(n); break; }
+          if (n) {
+            handle(n);
+            break;
+          }
           if (/^\d{13}$/.test(code) && code !== SC.last) {
             SC.last = code;
             SC.lastAt = Date.now();
@@ -224,7 +290,9 @@ async function loop() {
             beep(false);
           }
         }
-      } catch { /* a bad frame */ }
+      } catch {
+        /* a bad frame */
+      }
     }
     await sleep(140);
   }
@@ -238,7 +306,10 @@ function handle(isbn) {
   SC.onCode?.(isbn);
 }
 /** Lets the app re-run a code (the "Riprova" button). */
-export function rescan(isbn) { SC.last = ''; handle(isbn); }
+export function rescan(isbn) {
+  SC.last = '';
+  handle(isbn);
+}
 
 /** Adds a line to the scan log; returns its element so it can be replaced. */
 export function log(o) {

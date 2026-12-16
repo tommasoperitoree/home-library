@@ -17,16 +17,101 @@ const revive = (v) => (v && typeof v === 'object' && v.__date ? new Date(v.__dat
 function sheetFromBundledData() {
   const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/books.json'), 'utf8'));
   const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/loans.json'), 'utf8'));
-  const H = ['Title', 'Author', 'Library', 'Copies', 'ISBN', 'Publisher', 'Year', 'Language', 'Held By', 'Status', 'Active Loans', 'Subjects', 'Notes', 'Cover URL', 'Scanned time', 'SeriesName', 'SeriesOrder', 'ReadBy'];
+  const H = [
+    'Title',
+    'Author',
+    'Library',
+    'Copies',
+    'ISBN',
+    'Publisher',
+    'Year',
+    'Language',
+    'Held By',
+    'Status',
+    'Active Loans',
+    'Subjects',
+    'Notes',
+    'Cover URL',
+    'Scanned time',
+    'SeriesName',
+    'SeriesOrder',
+    'ReadBy',
+  ];
   const rows = [H];
   for (const b of books) {
-    rows[b.r - 1] = [b.t, b.a, b.l || '', b.copies || 1, b.isbn || '', b.pub || '', b.year || '', b.lang || 'Italian', b.h || '', '', '', b.subjects || '', b.notes || '', b.cover || '', b.added ? { __date: b.added + 'T12:00:00' } : '', b.sn || '', b.so || '', (b.rb || []).join(', ')];
+    rows[b.r - 1] = [
+      b.t,
+      b.a,
+      b.l || '',
+      b.copies || 1,
+      b.isbn || '',
+      b.pub || '',
+      b.year || '',
+      b.lang || 'Italian',
+      b.h || '',
+      '',
+      '',
+      b.subjects || '',
+      b.notes || '',
+      b.cover || '',
+      b.added ? { __date: b.added + 'T12:00:00' } : '',
+      b.sn || '',
+      b.so || '',
+      (b.rb || []).join(', '),
+    ];
   }
   for (let i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = H.map(() => '');
-  const dmy = (s) => { const m = String(s || '').match(/^(\d\d)\/(\d\d)\/(\d{4})$/); return m ? { __date: `${m[3]}-${m[2]}-${m[1]}T00:00:00` } : ''; };
-  const L = [['LoanID', 'Book Title', 'Library', 'Lent By (family member)', 'Borrowed By (external)', 'Date Lent', 'Expected Return', 'Date Returned', 'Notes']];
-  for (const l of loans) L.push([l.id, l.book, l.library || '', l.lentBy, l.borrowedBy, dmy(l.dateLent), dmy(l.expectedReturn), '', l.notes || '']);
-  const TR = [['ReviewStatus', 'ScanNote', 'Title', 'Author', 'Library', 'Copies', 'ISBN', 'Publisher', 'Year', 'Language', 'Held By', 'Subjects', 'Notes', 'Cover URL', 'Scanned time', 'SeriesName', 'SeriesOrder', 'ReadBy']];
+  const dmy = (s) => {
+    const m = String(s || '').match(/^(\d\d)\/(\d\d)\/(\d{4})$/);
+    return m ? { __date: `${m[3]}-${m[2]}-${m[1]}T00:00:00` } : '';
+  };
+  const L = [
+    [
+      'LoanID',
+      'Book Title',
+      'Library',
+      'Lent By (family member)',
+      'Borrowed By (external)',
+      'Date Lent',
+      'Expected Return',
+      'Date Returned',
+      'Notes',
+    ],
+  ];
+  for (const l of loans)
+    L.push([
+      l.id,
+      l.book,
+      l.library || '',
+      l.lentBy,
+      l.borrowedBy,
+      dmy(l.dateLent),
+      dmy(l.expectedReturn),
+      '',
+      l.notes || '',
+    ]);
+  const TR = [
+    [
+      'ReviewStatus',
+      'ScanNote',
+      'Title',
+      'Author',
+      'Library',
+      'Copies',
+      'ISBN',
+      'Publisher',
+      'Year',
+      'Language',
+      'Held By',
+      'Subjects',
+      'Notes',
+      'Cover URL',
+      'Scanned time',
+      'SeriesName',
+      'SeriesOrder',
+      'ReadBy',
+    ],
+  ];
   return { Books: rows, Loans: L, ToReview: TR };
 }
 
@@ -34,10 +119,30 @@ function makeSheet(name, rows) {
   let data = rows.map((r) => r.map(revive));
   let cols = Math.max(...data.map((r) => r.length), 1);
   const width = () => cols;
-  const pad = (r) => { cols = Math.max(cols, r.length); while (r.length < cols) r.push(''); return r; };
-  const rowAt = (n) => { while (data.length < n) data.push([]); return pad(data[n - 1]); };
+  const pad = (r) => {
+    cols = Math.max(cols, r.length);
+    while (r.length < cols) r.push('');
+    return r;
+  };
+  const rowAt = (n) => {
+    while (data.length < n) data.push([]);
+    return pad(data[n - 1]);
+  };
   const validations = {}; // column (1-based) → rule
-  const fmt = { setBackground() { return fmt; }, setFontColor() { return fmt; }, setFontWeight() { return fmt; }, clearDataValidations() { return fmt; } };
+  const fmt = {
+    setBackground() {
+      return fmt;
+    },
+    setFontColor() {
+      return fmt;
+    },
+    setFontWeight() {
+      return fmt;
+    },
+    clearDataValidations() {
+      return fmt;
+    },
+  };
   // What Sheets does with a string it's given: one starting with ' is text
   // (the ' isn't kept), one starting with = is a formula (#ERROR! here, and
   // noted in `formulas`), and one that reads as a day/month becomes a date.
@@ -45,7 +150,10 @@ function makeSheet(name, rows) {
   const put = (v) => {
     if (typeof v !== 'string') return v;
     if (v[0] === "'") return v.slice(1);
-    if (v[0] === '=') { formulas.push(v); return '#ERROR!'; }
+    if (v[0] === '=') {
+      formulas.push(v);
+      return '#ERROR!';
+    }
     const m = v.trim().match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/);
     return m ? new Date(+(m[3] || 2026), m[2] - 1, +m[1]) : v;
   };
@@ -57,22 +165,65 @@ function makeSheet(name, rows) {
     getLastColumn: () => width(),
     getMaxRows: () => 1000,
     getMaxColumns: () => width(),
-    appendRow: (row) => { data.push(pad(row.map(put))); },
-    deleteRow: (n) => { data.splice(n - 1, 1); },
-    insertColumnBefore: (c) => { cols = width() + 1; data.forEach((r) => { pad(r); r.splice(c - 1, 0, ''); }); },
-    insertColumnAfter: (c) => { cols = width() + 1; data.forEach((r) => { pad(r); r.splice(c, 0, ''); }); },
-    deleteColumn: (c) => { cols = width() - 1; data.forEach((r) => { pad(r); r.splice(c - 1, 1); }); },
-    setConditionalFormatRules() {}, showColumns() {}, getBandings: () => [], setTabColor() {}, setFrozenRows() {},
+    appendRow: (row) => {
+      data.push(pad(row.map(put)));
+    },
+    deleteRow: (n) => {
+      data.splice(n - 1, 1);
+    },
+    insertColumnBefore: (c) => {
+      cols = width() + 1;
+      data.forEach((r) => {
+        pad(r);
+        r.splice(c - 1, 0, '');
+      });
+    },
+    insertColumnAfter: (c) => {
+      cols = width() + 1;
+      data.forEach((r) => {
+        pad(r);
+        r.splice(c, 0, '');
+      });
+    },
+    deleteColumn: (c) => {
+      cols = width() - 1;
+      data.forEach((r) => {
+        pad(r);
+        r.splice(c - 1, 1);
+      });
+    },
+    setConditionalFormatRules() {},
+    showColumns() {},
+    getBandings: () => [],
+    setTabColor() {},
+    setFrozenRows() {},
     getRange: (row, col, nr = 1, nc = 1) => ({
       ...fmt,
       getValue: () => (data[row - 1] || [])[col - 1] ?? '',
-      getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (data[row - 1 + i] || [])[col - 1 + j] ?? '')),
-      setValue: (v) => { rowAt(row)[col - 1] = put(v); },
-      setValues: (vs) => vs.forEach((r, i) => r.forEach((v, j) => { rowAt(row + i)[col - 1 + j] = put(v); })),
-      setDataValidation: (rule) => { validations[col] = rule; },
+      getValues: () =>
+        Array.from({ length: nr }, (_, i) =>
+          Array.from({ length: nc }, (_, j) => (data[row - 1 + i] || [])[col - 1 + j] ?? ''),
+        ),
+      setValue: (v) => {
+        rowAt(row)[col - 1] = put(v);
+      },
+      setValues: (vs) =>
+        vs.forEach((r, i) =>
+          r.forEach((v, j) => {
+            rowAt(row + i)[col - 1 + j] = put(v);
+          }),
+        ),
+      setDataValidation: (rule) => {
+        validations[col] = rule;
+      },
       getDataValidation: () => {
         const r = validations[col];
-        return r ? { getCriteriaType: () => (r.list ? 'VALUE_IN_LIST' : 'DATE_IS_VALID_DATE'), getCriteriaValues: () => (r.list ? [r.list, true] : []) } : null;
+        return r
+          ? {
+              getCriteriaType: () => (r.list ? 'VALUE_IN_LIST' : 'DATE_IS_VALID_DATE'),
+              getCriteriaValues: () => (r.list ? [r.list, true] : []),
+            }
+          : null;
       },
     }),
     _data: () => data,
@@ -84,15 +235,27 @@ function makeSheet(name, rows) {
 
 function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   const sheets = {
-    Books: makeSheet('Books', raw.Books), Loans: makeSheet('Loans', raw.Loans), ToReview: makeSheet('ToReview', raw.ToReview),
-    Stats: makeSheet('Stats', [['x']]), Authors: makeSheet('Authors', [['Name']]), Wishlist: makeSheet('Wishlist', [['Title']]),
+    Books: makeSheet('Books', raw.Books),
+    Loans: makeSheet('Loans', raw.Loans),
+    ToReview: makeSheet('ToReview', raw.ToReview),
+    Stats: makeSheet('Stats', [['x']]),
+    Authors: makeSheet('Authors', [['Name']]),
+    Wishlist: makeSheet('Wishlist', [['Title']]),
   };
   const spreadsheet = {
     getSheetByName: (n) => sheets[n] || null,
-    insertSheet: (n) => { sheets[n] = makeSheet(n, [[]]); sheets[n].getParent = () => spreadsheet; return sheets[n]; },
-    deleteSheet: (sh) => { delete sheets[sh.getName()]; },
+    insertSheet: (n) => {
+      sheets[n] = makeSheet(n, [[]]);
+      sheets[n].getParent = () => spreadsheet;
+      return sheets[n];
+    },
+    deleteSheet: (sh) => {
+      delete sheets[sh.getName()];
+    },
   };
-  Object.values(sheets).forEach((sh) => { sh.getParent = () => spreadsheet; });
+  Object.values(sheets).forEach((sh) => {
+    sh.getParent = () => spreadsheet;
+  });
   const props = { WRITE_TOKEN: 'tok', WEBAPP_SECRET: 'sec' };
   const lock = { waitLock() {}, tryLock: () => true, releaseLock() {} };
   const resp = (r) => ({
@@ -110,11 +273,28 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
   const drive = { folders: {}, files: {}, n: 0 };
   const driveFile = (blob, folder) => {
     const id = 'F' + ++drive.n;
-    const f = drive.files[id] = { id, name: blob.name, type: blob.type, bytes: blob.bytes, folder, sharing: null, trashed: false };
-    return { getId: () => id, setSharing: (a, p) => { f.sharing = a + ':' + p; }, setTrashed: (v) => { f.trashed = v; } };
+    const f = (drive.files[id] = {
+      id,
+      name: blob.name,
+      type: blob.type,
+      bytes: blob.bytes,
+      folder,
+      sharing: null,
+      trashed: false,
+    });
+    return {
+      getId: () => id,
+      setSharing: (a, p) => {
+        f.sharing = a + ':' + p;
+      },
+      setTrashed: (v) => {
+        f.trashed = v;
+      },
+    };
   };
   const DriveApp = {
-    Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' }, Permission: { VIEW: 'VIEW' },
+    Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' },
+    Permission: { VIEW: 'VIEW' },
     createFolder: (name) => {
       const id = 'D' + ++drive.n;
       drive.folders[id] = { id, name, trashed: false };
@@ -123,7 +303,12 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
     getFolderById: (id) => {
       const d = drive.folders[id];
       if (!d) throw new Error('no folder ' + id);
-      return { getId: () => id, getUrl: () => 'https://drive.google.com/drive/folders/' + id, isTrashed: () => d.trashed, createFile: (blob) => driveFile(blob, id) };
+      return {
+        getId: () => id,
+        getUrl: () => 'https://drive.google.com/drive/folders/' + id,
+        isTrashed: () => d.trashed,
+        createFile: (blob) => driveFile(blob, id),
+      };
     },
     getFileById: (id) => {
       const f = drive.files[id];
@@ -131,8 +316,13 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
       const parents = f.folder ? [f.folder] : [];
       return {
         getId: () => id,
-        setTrashed: (v) => { f.trashed = v; },
-        getParents: () => { let k = 0; return { hasNext: () => k < parents.length, next: () => ({ getId: () => parents[k++] }) }; },
+        setTrashed: (v) => {
+          f.trashed = v;
+        },
+        getParents: () => {
+          let k = 0;
+          return { hasNext: () => k < parents.length, next: () => ({ getId: () => parents[k++] }) };
+        },
       };
     },
   };
@@ -141,20 +331,71 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
     DriveApp,
     SpreadsheetApp: {
       openById: () => spreadsheet,
-      getUi: () => { throw new Error('no ui'); },
+      getUi: () => {
+        throw new Error('no ui');
+      },
       getActive: () => ({ toast() {} }),
       newDataValidation: () => {
         const rule = {};
-        return { requireValueInList(v) { rule.list = v; return this; }, requireDate() { rule.date = true; return this; }, setAllowInvalid(a) { rule.allowInvalid = a; return this; }, build: () => rule };
+        return {
+          requireValueInList(v) {
+            rule.list = v;
+            return this;
+          },
+          requireDate() {
+            rule.date = true;
+            return this;
+          },
+          setAllowInvalid(a) {
+            rule.allowInvalid = a;
+            return this;
+          },
+          build: () => rule,
+        };
       },
     },
     LockService: { getScriptLock: () => lock, getDocumentLock: () => lock },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
-    ContentService: { createTextOutput: (s) => ({ s, getContent() { return this.s; }, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
-    CacheService: { getScriptCache: () => ({ get: (k) => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; }, remove: (k) => { delete cache[k]; } }) },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (k) => props[k] ?? null,
+        setProperty: (k, v) => {
+          props[k] = v;
+        },
+        deleteProperty: (k) => {
+          delete props[k];
+        },
+      }),
+    },
+    ContentService: {
+      createTextOutput: (s) => ({
+        s,
+        getContent() {
+          return this.s;
+        },
+        setMimeType() {
+          return this;
+        },
+      }),
+      MimeType: { JSON: 'json' },
+    },
+    CacheService: {
+      getScriptCache: () => ({
+        get: (k) => (k in cache ? cache[k] : null),
+        put: (k, v) => {
+          cache[k] = v;
+        },
+        remove: (k) => {
+          delete cache[k];
+        },
+      }),
+    },
     Session: { getScriptTimeZone: () => 'Europe/Rome' },
     Utilities: {
-      formatDate: (d, tz, f) => f.replace('yyyy', d.getFullYear()).replace('MM', String(d.getMonth() + 1).padStart(2, '0')).replace('dd', String(d.getDate()).padStart(2, '0')),
+      formatDate: (d, tz, f) =>
+        f
+          .replace('yyyy', d.getFullYear())
+          .replace('MM', String(d.getMonth() + 1).padStart(2, '0'))
+          .replace('dd', String(d.getDate()).padStart(2, '0')),
       getUuid: () => 'aaaaaaaa-bbbb-cccc-dddd-' + Math.random().toString(16).slice(2, 14).padEnd(12, '0'),
       base64Decode: (s) => [...Buffer.from(s, 'base64')],
       newBlob: (bytes, type, name) => ({ bytes, type, name }),
@@ -162,32 +403,61 @@ function makeRuntime({ fetch = () => ({ code: 404, body: '' }) } = {}) {
       sleep() {},
     },
     UrlFetchApp: {
-      fetch: (url) => { fetched.push(url); return resp(fetch(url)); },
-      fetchAll: (reqs) => reqs.map((r) => { fetched.push(r.url); return resp(fetch(r.url)); }),
+      fetch: (url) => {
+        fetched.push(url);
+        return resp(fetch(url));
+      },
+      fetchAll: (reqs) =>
+        reqs.map((r) => {
+          fetched.push(r.url);
+          return resp(fetch(r.url));
+        }),
     },
     // Triggers, kept in `triggers` ({ fn, every } for timers, { fn, on: 'change' }).
     ScriptApp: {
       getProjectTriggers: () => triggers.map((t) => ({ t, getHandlerFunction: () => t.fn })),
       newTrigger: (fn) => {
-        const add = (t) => ({ create() { triggers.push({ fn, ...t }); } });
+        const add = (t) => ({
+          create() {
+            triggers.push({ fn, ...t });
+          },
+        });
         return {
           timeBased: () => ({ everyHours: (h) => add({ every: h * 60 }), everyMinutes: (m) => add({ every: m }) }),
-          forSpreadsheet: (id) => ({ onChange: () => add({ on: 'change', id }), onEdit: () => add({ on: 'edit', id }) }),
+          forSpreadsheet: (id) => ({
+            onChange: () => add({ on: 'change', id }),
+            onEdit: () => add({ on: 'edit', id }),
+          }),
         };
       },
-      deleteTrigger: (x) => { const k = triggers.indexOf(x.t); if (k >= 0) triggers.splice(k, 1); },
+      deleteTrigger: (x) => {
+        const k = triggers.indexOf(x.t);
+        if (k >= 0) triggers.splice(k, 1);
+      },
     },
-    HtmlService: { createHtmlOutput: () => ({ setWidth() { return this; }, setHeight() { return this; } }) },
+    HtmlService: {
+      createHtmlOutput: () => ({
+        setWidth() {
+          return this;
+        },
+        setHeight() {
+          return this;
+        },
+      }),
+    },
     Logger: { log() {} },
   };
   vm.createContext(ctx);
   const dir = path.join(ROOT, 'apps-script') + '/';
-  const src = ['api.gs', 'covers.gs', 'enrich.gs', 'subjects.gs', 'sheet.gs', 'wishlist.gs', 'settings.gs'].map((f) => fs.readFileSync(dir + f, 'utf8')).join('\n');
+  const src = ['api.gs', 'covers.gs', 'enrich.gs', 'subjects.gs', 'sheet.gs', 'wishlist.gs', 'settings.gs']
+    .map((f) => fs.readFileSync(dir + f, 'utf8'))
+    .join('\n');
   // Top-level const/let are not globals in a vm script, so expose what the tests need.
   vm.runInContext(src + '\n;this.__x = { ACTIONS, SUBJECTS, connectLink_ };', ctx);
   const post = (body) => JSON.parse(ctx.doPost({ parameter: {}, postData: { contents: JSON.stringify(body) } }).s);
   // Reads need the token like writes; `anon: true` leaves it out.
-  const get = (parameter, anon) => JSON.parse(ctx.doGet({ parameter: anon ? parameter : { token: props.WRITE_TOKEN, ...parameter } }).s);
+  const get = (parameter, anon) =>
+    JSON.parse(ctx.doGet({ parameter: anon ? parameter : { token: props.WRITE_TOKEN, ...parameter } }).s);
   const prepare = () => ctx.prepareSheet_(spreadsheet);
   return { ctx, sheets, props, post, get, fetched, prepare, drive, triggers, cache };
 }

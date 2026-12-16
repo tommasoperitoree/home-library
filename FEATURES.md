@@ -264,6 +264,7 @@ Things weighed and settled, so they aren't reopened by accident.
 - One pull request per topic, on a branch (`fix/…`, `feat/…`, `docs/…`). **Never push to `main`:** a merge to `main` deploys `apps-script/` to the family's live sheet. Stacked pull requests: move the next one onto `main` before deleting the branch below it, or GitHub closes it.
 - Every fix comes with a test: the script's behaviour in `tests/apps-script.test.js` (through `tests/harness.js`), the app's in `tests/app.browser.js`. Run `node --test` and `npm run test:app` first.
 - A write rule changed in `apps-script/*.gs` is changed in `js/rules.js` too: `tests/parity.test.js` runs the same changes through both and says which book and field differ. The tidy rules there are a word-for-word copy of `api.gs`'s, and the test checks they still are.
+- `npm run lint` before a pull request (ESLint for mistakes, Prettier for layout; `npm run format` fixes the layout). CI runs it. `apps-script/` and `js/tidy.js` aren't formatted: the second is a word-for-word copy of part of `api.gs`.
 - No real family names, faces or rooms in the code, tests, docs or screenshots: use the invented ones in `js/family.js`.
 - When something is done: its line leaves [What's left](#whats-left-by-topic), a line goes under its topic in [Features](#features), and the timeline gets the date.
 

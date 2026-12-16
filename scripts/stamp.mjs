@@ -29,7 +29,10 @@ if (!/^\d+$/.test(version || '')) {
 const SITE = ['index.html', 'manifest.json', 'sw.js', 'css', 'js', 'icons', 'data/demo'];
 
 // outDir is emptied first: never the repository itself or a folder above it.
-if (!relative(out, ROOT).startsWith('..')) { console.error('outDir must not be the repository or contain it: ' + out); process.exit(1); }
+if (!relative(out, ROOT).startsWith('..')) {
+  console.error('outDir must not be the repository or contain it: ' + out);
+  process.exit(1);
+}
 rmSync(out, { recursive: true, force: true });
 for (const p of SITE) {
   const from = join(ROOT, p);
@@ -41,18 +44,29 @@ for (const p of SITE) {
 // Only for Node (the tests): not part of the site.
 rmSync(join(out, 'js/package.json'), { force: true });
 
-const files = (dir) => readdirSync(join(out, dir), { withFileTypes: true })
-  .flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]))
-  .map((f) => relative(out, join(out, f)).split('\\').join('/'))
-  .sort();
-const shell = ['./', 'index.html', 'manifest.json', ...files('css'), ...files('js'), 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png'];
+const files = (dir) =>
+  readdirSync(join(out, dir), { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]))
+    .map((f) => relative(out, join(out, f)).split('\\').join('/'))
+    .sort();
+const shell = [
+  './',
+  'index.html',
+  'manifest.json',
+  ...files('css'),
+  ...files('js'),
+  'icons/icon.svg',
+  'icons/icon-180.png',
+  'icons/icon-192.png',
+];
 
 const swPath = join(out, 'sw.js');
 let sw = readFileSync(swPath, 'utf8');
 const cacheLine = /const CACHE = 'libreria-dev';/;
 const shellBlock = /const SHELL = \[[\s\S]*?\];/;
 if (!cacheLine.test(sw) || !shellBlock.test(sw)) throw new Error("sw.js: CACHE 'libreria-dev' or SHELL not found");
-sw = sw.replace(cacheLine, `const CACHE = 'libreria-${version}';`)
+sw = sw
+  .replace(cacheLine, `const CACHE = 'libreria-${version}';`)
   .replace(shellBlock, `const SHELL = ${JSON.stringify(shell, null, 2).replace(/"/g, "'")};`);
 writeFileSync(swPath, sw);
 
