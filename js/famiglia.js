@@ -2,7 +2,7 @@
 // Part of the app split by screen: app.js starts it, state.js holds what they share.
 
 import { MEMBERS } from './family.js';
-import { $, $$, esc, plural, LS, ICON, face, fmtDay, openModal, closeModal, toast } from './ui.js';
+import { $, $$, esc, plural, LS, ICON, face, fmtDay, openModal, closeModal, modalBody, toast } from './ui.js';
 import {
   S,
   bookOfLoan,
@@ -41,15 +41,9 @@ export function renderFamily() {
   const copies = mine.reduce((n, b) => n + (digitalOnly(b) ? 0 : b.copies || 1), 0);
   const digital = S.books.filter((b) => ownFormats(b).length).length;
   const others = S.books.filter(notOurs).length;
-  const left = S.books.filter((b) => onShelf(b, GONE)).length;
   const authors = authorsAll().length;
   const series = seriesAll().length;
-  const shelves = shelvesAll()
-    .map((s) => ({ s, n: S.books.filter((b) => onShelf(b, s)).length }))
-    .filter((x) => x.n);
-  const noShelf = S.books.filter((b) => onShelf(b, '—')).length;
-  // The shelves' list opens downward from its heading; it stays as it was left.
-  const shelvesOpen = LS.get('hl.shelvesOpen', false);
+  const shelves = shelvesWithBooks();
   const html = `<h1 class="large">Famiglia</h1><p class="sub">${plural(MEMBERS.length, 'persona', 'persone')} · ${plural(mine.length, 'libro', 'libri')}</p>${notice()}
     <div class="group">${MEMBERS.map((m) => {
       const s = memberStats(m.name);
@@ -60,43 +54,60 @@ export function renderFamily() {
       ].filter(Boolean);
       return `<button type="button" class="row brow person" data-m="${esc(m.name)}">${face(m.name, 44)}<span class="rt"><b>${esc(m.name)}${m.name === S.me ? ' <span class="badge held">Tu</span>' : ''}</b><span>${parts.join(' · ') || 'Ancora nessun libro letto'}</span></span>${ICON.chev}</button>`;
     }).join('')}</div>
-    <h2 class="sect"><button type="button" class="sect-go" id="wishList">Da comprare ${ICON.chev}</button><small>${S.wish.length || 'Nessuno: tocca per aggiungerne uno'}</small></h2>
+    <h2 class="sect"><button type="button" class="sect-go" id="wishList">Da comprare<small>${S.wish.length || 'nessuno: tocca per aggiungerne uno'}</small></button></h2>
     <h2 class="sect">La biblioteca</h2>
-    <div class="stats four">
-      <div class="stat"><b>${mine.length}</b><span>Titoli</span></div><div class="stat"><b>${copies}</b><span>Copie</span></div>
-      <button type="button" class="stat" data-list="authors"><b>${authors}</b><span>Autori ›</span></button><button type="button" class="stat" data-list="series"><b>${series}</b><span>Serie ›</span></button>
+    <div class="stats six">
+      <div class="stat"><b>${mine.length}</b><span>Titoli</span></div><div class="stat"><b>${copies}</b><span>Copie</span></div><div class="stat"><b>${digital}</b><span>Digitali</span></div>
+      <button type="button" class="stat" data-list="shelves"><b>${shelves.length}</b><span>Scaffali ›</span></button><button type="button" class="stat" data-list="authors"><b>${authors}</b><span>Autori ›</span></button><button type="button" class="stat" data-list="series"><b>${series}</b><span>Serie ›</span></button>
     </div>
-    ${digital ? `<p class="foot">${plural(digital, 'libro', 'libri')} anche o solo in digitale; le copie contano solo la carta.</p>` : ''}
+    ${digital ? `<p class="foot">Le copie contano solo la carta: ${plural(digital, 'libro è', 'libri sono')} anche o solo in digitale.</p>` : ''}
     ${others ? `<p class="foot">I libri prestati da altri non contano tra i titoli, ma contano tra le letture.</p>` : ''}
-    <h2 class="sect"><button type="button" class="sect-go${shelvesOpen ? ' open' : ''}" id="shelvesToggle" aria-expanded="${shelvesOpen}" aria-controls="shelfList">Scaffali ${ICON.chev}</button><small>${shelves.length}</small></h2>
-    <div class="group" id="shelfList"${shelvesOpen ? '' : ' hidden'}>${shelves.map(({ s, n }) => `<button type="button" class="row plain go" data-shelf="${esc(s)}"><span>${esc(s)}</span><span class="rv">${n}</span>${ICON.chev}</button>`).join('')}${formatsAll()
-      .map(
-        (f) =>
-          `<button type="button" class="row plain go" data-shelf="fmt:${esc(f)}"><span>Digitale · ${esc(f)}</span><span class="rv">${S.books.filter((b) => onShelf(b, 'fmt:' + f)).length}</span>${ICON.chev}</button>`,
-      )
-      .join(
-        '',
-      )}${noShelf ? `<button type="button" class="row plain go" data-shelf="—"><span>Senza scaffale</span><span class="rv">${noShelf}</span>${ICON.chev}</button>` : ''}${others ? `<button type="button" class="row plain go" data-shelf="${OTHERS}"><span>Da altri · letti, non nostri</span><span class="rv">${others}</span>${ICON.chev}</button>` : ''}${left ? `<button type="button" class="row plain go" data-shelf="${GONE}"><span>Non più in casa</span><span class="rv">${left}</span>${ICON.chev}</button>` : ''}</div>
-    <p class="foot updated">${S.updatedAt ? `Dati del foglio aggiornati ${fmtDay(S.updatedAt.slice(0, 10), true)}` : ''}</p>`;
+    <p class="foot">${S.updatedAt ? `Dati della libreria aggiornati ${fmtDay(S.updatedAt.slice(0, 10), true)}` : ''}</p>`;
   if (!setHTML(v, html)) return; // the same as on screen: its covers stay as they are
   $$('[data-m]', v).forEach((b) => (b.onclick = () => openMember(b.dataset.m)));
   $('#wishList', v).onclick = () => (S.wish.length ? openWishList() : openWishAdd());
-  $('#shelvesToggle', v).onclick = () => {
-    LS.set('hl.shelvesOpen', !shelvesOpen);
-    renderFamily();
-  };
   $('[data-list="authors"]', v).onclick = () => openAuthors();
   $('[data-list="series"]', v).onclick = () => openSeriesList();
-  $$('[data-shelf]', v).forEach(
-    (b) =>
-      (b.onclick = () => {
-        S.shelfF = b.dataset.shelf;
-        S.q = '';
-        const q = $('#q');
-        if (q) q.value = '';
-        setTab('libreria');
-      }),
-  );
+  $('[data-list="shelves"]', v).onclick = () => openShelvesList();
+}
+
+const shelvesWithBooks = () =>
+  shelvesAll()
+    .map((s) => ({ s, n: S.books.filter((b) => onShelf(b, s)).length }))
+    .filter((x) => x.n);
+// Every shelf with its count, then the digital formats, the books without a
+// shelf, those lent to us and those gone: each opens Libreria on it.
+function openShelvesList() {
+  const others = S.books.filter(notOurs).length;
+  const left = S.books.filter((b) => onShelf(b, GONE)).length;
+  const noShelf = S.books.filter((b) => onShelf(b, '—')).length;
+  const row = (key, label, n) =>
+    `<button type="button" class="row plain go" data-shelf="${esc(key)}"><span>${esc(label)}</span><span class="rv">${n}</span>${ICON.chev}</button>`;
+  const rows = [
+    ...shelvesWithBooks().map(({ s, n }) => row(s, s, n)),
+    ...formatsAll().map((f) =>
+      row('fmt:' + f, 'Digitale · ' + f, S.books.filter((b) => onShelf(b, 'fmt:' + f)).length),
+    ),
+    noShelf ? row('—', 'Senza scaffale', noShelf) : '',
+    others ? row(OTHERS, 'Da altri · letti, non nostri', others) : '',
+    left ? row(GONE, 'Non più in casa', left) : '',
+  ];
+  openModal({
+    title: 'Scaffali',
+    left: { label: 'Chiudi', fn: closeModal },
+    body: `<div class="group">${rows.join('')}</div>`,
+  });
+  modalBody().onclick = (e) => {
+    const b = e.target.closest('[data-shelf]');
+    if (!b) return;
+    closeModal().then(() => {
+      S.shelfF = b.dataset.shelf;
+      S.q = '';
+      const q = $('#q');
+      if (q) q.value = '';
+      setTab('libreria');
+    });
+  };
 }
 function openMember(m) {
   const held = S.books.filter((b) => b.heldBy === m);

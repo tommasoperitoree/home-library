@@ -143,13 +143,8 @@ body.has-index .filters { margin-right: 0; padding-right: 0; }
 .warn { margin: 0 0 18px; padding: 12px 16px; border-radius: 14px; background: var(--bg2); font-size: 0.8824rem; color: var(--label2); }
 .sect { display: flex; align-items: baseline; gap: 10px; font: 650 1.2941rem/1.2 var(--display); margin: 30px 0 12px; }
 .sect small { font: 400 0.8824rem var(--sys); font-weight: 400; color: var(--label2); }
-/* A heading that opens something: its title and a chevron (Famiglia's Da
-   comprare, and Scaffali, whose chevron turns down when the list is open). */
-.sect-go { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.sect-go .chev { width: 9px; height: 15px; stroke: var(--label2); transition: rotate .2s; }
-.sect-go.open .chev { rotate: 90deg; }
-.foot.updated { margin-top: 28px; }
-@media (prefers-reduced-motion: reduce) { .sect-go .chev { transition: none; } }
+/* A heading that opens something (Famiglia's Da comprare), its count beside it on one baseline. */
+.sect-go { display: inline-flex; align-items: baseline; gap: 10px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .foot { margin: -12px 16px 22px; font-size: 0.7647rem; color: var(--label2); }
 .foot.up { margin-top: -14px; }
 .gh { margin: 0 0 7px 16px; font-size: 0.7647rem; color: var(--label2); text-transform: uppercase; letter-spacing: .02em; }
@@ -301,6 +296,7 @@ img.av { background: var(--fill); }
 .hello p { margin: 2px 0 0; color: var(--label2); font-size: 0.8824rem; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 30px; max-width: 760px; }
 .stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.stats.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .stat { background: var(--bg2); border-radius: 18px; padding: 14px 16px; border: 0; text-align: left; cursor: pointer; }
 div.stat { cursor: default; }
 .stat b { display: block; font: 650 1.6471rem/1.1 var(--display); font-variant-numeric: tabular-nums; }
@@ -494,7 +490,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   .fgroup { order: 9; display: none; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; }
   .fgroup.open { display: flex; }
   .bar-in { padding: 0 16px; }
-  .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats.four, .stats.six { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats .stat b { font-size: 1.4118rem; }
   .dsheet { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: calc(100dvh - var(--top) - 8px); translate: none; border-radius: 28px 28px 0 0; }
   .grab { display: block; position: absolute; z-index: 3; top: 6px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--label3); }
