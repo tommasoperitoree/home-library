@@ -182,7 +182,7 @@ export function coverInner(b) {
   // a word too long for one line (Frankenstein) makes the title smaller, not broken in two
   const long = Math.max(0, ...String(b.title || '').split(/\s+/).map((w) => w.length));
   const fit = long > 10 ? `;--fit:${Math.max(0.6, 10 / long).toFixed(2)}` : '';
-  return `<span class="gc"${fit ? ` style="${fit.slice(1)}"` : ''}><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span>` +
+  return `<span class="gc"${fit ? ` style="${fit.slice(1)}"` : ''}><b>${esc(b.title)}</b> <i>${esc(b.author)}</i></span>` +
     (src ? `<img src="${esc(src)}" alt=""${shown.has(src) ? ' decoding="sync"' : ' loading="lazy" decoding="async"'} referrerpolicy="no-referrer" data-cov>` : '');
 }
 // digital: a purple dot on the cover, for a book we only have as an eBook.
