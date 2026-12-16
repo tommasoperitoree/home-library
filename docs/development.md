@@ -26,6 +26,7 @@ js/rules.js              the script's write rules in the browser (the guess show
 js/tidy.js               how titles and authors are written: a word-for-word copy from api.gs, not formatted
 js/version.js            the app's version (0 here, stamped at deploy)
 js/covers.js             drawn covers, and finding real ones on the web
+js/cover-rules.js        the cover search's rules, the same as apps-script/covers.gs's (tests/cover-parity.test.js)
 js/scanner.js            barcodes from the camera or a photo
 js/family.js             the languages, and invented shelves, family and subjects for the demo and a sheet without a Settings tab
 js/ui.js                 helpers: menus, sheets, toasts, icons
@@ -68,3 +69,7 @@ The script is deployed by `.github/workflows/deploy.yml` (clasp) when a merge ch
 ## Two copies of the write rules
 
 Every write the app makes is shown at once, from its own copy of the script's rules (`js/rules.js`), and then replaced by the sheet's answer. The demo runs on that copy alone. `tests/parity.test.js` runs the same changes through both on the same library and names the book and field that differ; a rule changed in `apps-script/*.gs` is changed in `js/rules.js` too. The tidy rules for titles and authors are a word-for-word copy of `api.gs`'s, and the test checks they stay so. The starting lists (family, shelves, subjects, languages, formats) live in several files and the same test checks they match; the sheet's Settings tab is what's used.
+
+## Two cover searches
+
+The cover search runs in the browser (`js/covers.js`) and in the script (`apps-script/covers.gs`), which serves the Shortcut, the enrichment trigger and the backfill, where there is no browser. Loading an image differs (an `<img>` in the app, `UrlFetchApp` in the script); the rules don't. The app's are in `js/cover-rules.js`, and `tests/cover-parity.test.js` gives both the same inputs: the addresses for an ISBN, a grid of image sizes, 2,000 random sets of candidates, a table of same-book cases and canned catalogue answers. A rule changed in one is changed in the other.

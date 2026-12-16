@@ -11,7 +11,21 @@
 // saved to the sheet (setCover), so every phone gets it; the Apps Script
 // backfill (apps-script/covers.gs) does the same job from the server side.
 
-import { esc, fold, hash, LS, sleep } from './ui.js';
+import { esc, hash, LS, sleep } from './ui.js';
+import {
+  safeCover,
+  isbn10,
+  digits,
+  to13,
+  isbnCandidates,
+  looksLikeCover,
+  core,
+  surnameOf,
+  gbImage,
+  bestFirst,
+  searchHits,
+} from './cover-rules.js';
+export { safeCover };
 
 /* ---------- drawing ---------- */
 
@@ -164,13 +178,6 @@ export const freePhoto = (im) => {
   if (im?.src.startsWith('blob:')) URL.revokeObjectURL(im.src);
 };
 
-export function safeCover(url) {
-  const u = String(url || '')
-    .trim()
-    .replace(/^http:\/\/(books\.google|books\.googleusercontent)/, 'https://$1');
-  return /^https:\/\//.test(u) ? u : '';
-}
-
 // The <img> sits on top of the drawn cover; if it fails to load it removes
 // itself and the drawn one shows through. On load it tells its frame the
 // real aspect ratio, so covers keep their shape (bottom-aligned, like Books).
@@ -285,19 +292,6 @@ export function coverHTML(b, digital) {
 
 /* ---------- finding covers on the web ---------- */
 
-function isbn10(i) {
-  if (!/^978\d{10}$/.test(i || '')) return '';
-  const c = i.slice(3, 12);
-  let s = 0;
-  for (let k = 0; k < 9; k++) s += (10 - k) * +c[k];
-  const d = (11 - (s % 11)) % 11;
-  return c + (d === 10 ? 'X' : d);
-}
-const digits = (s) =>
-  String(s || '')
-    .replace(/[^0-9Xx]/g, '')
-    .toUpperCase();
-
 // Loads an image without CORS and reports its size, or null.
 function probe(url, ms = 8000) {
   return new Promise((res) => {
@@ -318,13 +312,6 @@ function probe(url, ms = 8000) {
     im.src = url;
   });
 }
-// A real cover is book-shaped. That rules out the shops' square "Copertina
-// in arrivo" and Amazon's 1×1 gif. Google has two portrait placeholders:
-// "image not available" (128×170) and a grey blank book (128×184), which
-// it serves for many ISBNs it has no cover for.
-function looksLikeCover(r) {
-  return !!r && r.w >= 70 && r.h >= 110 && r.h > r.w * 1.15 && !(r.w === 128 && (r.h === 170 || r.h === 184));
-}
 
 async function getJSON(url, ms = 9000) {
   const ctl = new AbortController();
@@ -339,60 +326,10 @@ async function getJSON(url, ms = 9000) {
   }
 }
 
-const ART = /^(il|lo|la|i|gli|le|un|uno|una|the|a|an|el|los|las|der|die|das)\s+|^(l|un|dell|nell|all)['’]\s*/i;
-const core = (t) =>
-  fold(
-    String(t || '')
-      .split(/[.:;(]/)[0]
-      .replace(ART, ''),
-  )
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-const surnameOf = (a) =>
-  fold(
-    String(a || '')
-      .split(/[,;]/)[0]
-      .trim()
-      .split(/\s+/)
-      .pop(),
-  );
-// Does a search hit plausibly describe this book? Strict, because nobody
-// checks what the background fill saves.
-function sameBook(b, title, authors) {
-  const want = core(b.title),
-    got = core(title);
-  if (!want || !got) return false;
-  const short = want.length < got.length ? want : got;
-  if (!(want.startsWith(got) || got.startsWith(want)) || short.length < Math.min(6, want.length)) return false;
-  const sn = surnameOf(b.author);
-  return !sn || sn.length < 3 || fold((authors || []).join(' ')).includes(sn);
-}
-const gbImage = (links) => {
-  const u = links && (links.thumbnail || links.smallThumbnail);
-  return u ? safeCover(u).replace(/&edge=curl/, '') + '&fife=w600' : '';
-};
-
 async function byIsbn(isbn) {
-  const ten = isbn10(isbn);
-  const urls = [
-    `https://www.ibs.it/images/${isbn}_0_536_0_75.jpg`,
-    `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`,
-    `https://books.google.com/books/content?vid=ISBN${isbn}&printsec=frontcover&img=1&zoom=1&fife=w600`,
-    ten && `https://images-na.ssl-images-amazon.com/images/P/${ten}.01.LZZZZZZZ.jpg`,
-    `https://www.libraccio.it/images/${isbn}_0_0_0_0.jpg`,
-  ].filter(Boolean);
+  const urls = isbnCandidates(isbn);
   const sizes = await Promise.all(urls.map((u) => probe(u)));
   return bestFirst(urls, sizes);
-}
-
-// Real covers, the first sharp one (300 px wide or more, in source order)
-// first, then the rest from the largest: a 128 px thumbnail is a last resort.
-const SHARP = 300;
-function bestFirst(urls, sizes) {
-  const ok = urls.map((u, i) => ({ u, s: sizes[i] })).filter((x) => looksLikeCover(x.s));
-  const sharp = ok.filter((x) => x.s.w >= SHARP);
-  const soft = ok.filter((x) => x.s.w < SHARP).sort((a, b) => b.s.w - a.s.w);
-  return [...sharp, ...soft].map((x) => x.u);
 }
 
 async function bySearch(b, strict) {
@@ -410,21 +347,7 @@ async function bySearch(b, strict) {
       `https://itunes.apple.com/search?term=${q(title + ' ' + String(b.author || '').split(/[,;]/)[0])}&country=it&entity=ebook&limit=10`,
     ),
   ]);
-  const out = [];
-  for (const it of g?.items || []) {
-    const v = it.volumeInfo || {};
-    const u = gbImage(v.imageLinks);
-    if (u && (!strict || sameBook(b, v.title, v.authors))) out.push(u);
-  }
-  for (const d of o?.docs || []) {
-    if (d.cover_i && (!strict || sameBook(b, d.title, d.author_name)))
-      out.push(`https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`);
-  }
-  // Apple Books: the ebook's cover, usually the same as the paper edition's.
-  for (const r of a?.results || []) {
-    if (r.artworkUrl100 && (!strict || sameBook(b, r.trackName, [r.artistName])))
-      out.push(r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/600x600bb.'));
-  }
+  const out = searchHits(b, g, o, a, strict);
   if (!strict) return out;
   // Searches can point at images that turn out to be placeholders.
   const sizes = await Promise.all(out.map((u) => probe(u)));
@@ -512,12 +435,6 @@ export async function coverChoices(b) {
   const all = [...a, ...s].filter((u) => !seen.has(u) && seen.add(u));
   const sizes = await Promise.all(all.map((u) => probe(u, 6000)));
   return all.filter((_, i) => looksLikeCover(sizes[i])).slice(0, 12);
-}
-function to13(ten) {
-  const c = '978' + ten.slice(0, 9);
-  let s = 0;
-  for (let i = 0; i < 12; i++) s += +c[i] * (i % 2 ? 3 : 1);
-  return c + ((10 - (s % 10)) % 10);
 }
 
 /* ---------- filling the gaps in the background ---------- */

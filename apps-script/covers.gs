@@ -14,7 +14,8 @@
 // Every image is downloaded and measured: a cover is book-shaped (taller
 // than wide). That throws out the shops' "Copertina in arrivo" squares,
 // Amazon's 1×1 pixel and Google's 128×170 "image not available".
-// The app runs the same search from the browser (js/covers.js).
+// The app runs the same search from the browser (js/covers.js), with the same
+// rules (js/cover-rules.js): tests/parity.test.js checks they agree.
 //
 // One-time setup (function picker in the editor):
 //   installBackfill    every 10 minutes, ~30 books per run, until every book
@@ -136,26 +137,30 @@ function coverBySearch_(book) {
   const ol = 'https://openlibrary.org/search.json?title=' + encodeURIComponent(title) + (author ? '&author=' + encodeURIComponent(author) : '') + '&limit=10&fields=title,author_name,cover_i';
   const apple = 'https://itunes.apple.com/search?term=' + encodeURIComponent(title + ' ' + author) + '&country=it&entity=ebook&limit=10';
   const res = fetchAllSafe_([googleBooksUrl_(q, 'items(volumeInfo(title,authors,imageLinks))'), ol, apple].map((url) => ({ url, muteHttpExceptions: true })));
+  const urls = searchHits_(book, parseJson_(res[0]), parseJson_(res[1]), parseJson_(res[2])).slice(0, 6);
+  if (!urls.length) return null;
+  const imgs = fetchAllSafe_(urls.map((url) => ({ url, muteHttpExceptions: true, followRedirects: true })));
+  return bestCover_(urls, imgs.map(coverSize_));
+}
+
+// The cover links in a Google Books, Open Library and Apple Books search's
+// answers (any may be null) that are the same book, in that order. The same
+// as searchHits() in js/cover-rules.js (tests/parity.test.js).
+function searchHits_(book, google, open, itunes) {
   const found = [];
-  const google = parseJson_(res[0]);
   for (const item of (google && google.items) || []) {
     const v = item.volumeInfo || {};
     const u = googleImage_(v.imageLinks);
     if (u && sameBook_(book, v.title, v.authors)) found.push(u);
   }
-  const open = parseJson_(res[1]);
   for (const d of (open && open.docs) || []) {
     if (d.cover_i && sameBook_(book, d.title, d.author_name)) found.push('https://covers.openlibrary.org/b/id/' + d.cover_i + '-L.jpg');
   }
   // Apple Books: the ebook's cover, usually the paper edition's.
-  const itunes = parseJson_(res[2]);
   for (const r of (itunes && itunes.results) || []) {
     if (r.artworkUrl100 && sameBook_(book, r.trackName, [r.artistName])) found.push(String(r.artworkUrl100).replace(/\/\d+x\d+bb\./, '/600x600bb.'));
   }
-  const urls = found.slice(0, 6);
-  if (!urls.length) return null;
-  const imgs = fetchAllSafe_(urls.map((url) => ({ url, muteHttpExceptions: true, followRedirects: true })));
-  return bestCover_(urls, imgs.map(coverSize_));
+  return found;
 }
 
 /** Google Books' categories for an ISBN ("Juvenile Fiction; Religion"), or ''. */
