@@ -117,8 +117,11 @@ function parseBooks(sheet, reads, toRead, reading, order) {
 // Only active (unreturned) loans.
 function parseLoans(sheet) {
   if (!sheet) return [];
-  const rows = sheet.getDataRange().getValues();
-  const header = rows.shift().map(normalizeHeaderKey);
+  return _activeLoans_(sheet.getDataRange().getValues());
+}
+function _activeLoans_(values) {
+  const rows = values.slice(1);
+  const header = values[0].map(normalizeHeaderKey);
   const loans = [];
   for (const row of rows) {
     const loan = _loanFromRow_(header, row);
@@ -134,14 +137,24 @@ function parseLoans(sheet) {
 // lend form suggests them.
 function borrowersAll_(sheet) {
   if (!sheet || sheet.getLastRow() < 2) return [];
-  const rows = sheet.getDataRange().getValues();
-  const header = rows.shift().map(normalizeHeaderKey);
+  return _borrowers_(sheet.getDataRange().getValues());
+}
+function _borrowers_(values) {
+  const rows = values.slice(1);
+  const header = values[0].map(normalizeHeaderKey);
   const names = [];
   for (let r = rows.length - 1; r >= 0; r--) {
     const l = _loanFromRow_(header, rows[r]);
     if (l && l.borrowedBy && names.indexOf(l.borrowedBy) < 0) names.push(l.borrowedBy);
   }
   return names;
+}
+
+// The library's loans and borrowers from one read of Loans.
+function loansAndBorrowers_(sheet) {
+  if (!sheet) return { loans: [], borrowers: [] };
+  const values = sheet.getDataRange().getValues();
+  return { loans: _activeLoans_(values), borrowers: values.length < 2 ? [] : _borrowers_(values) };
 }
 
 function _loanFromRow_(header, row) {
@@ -175,6 +188,8 @@ function _booksTable_(ss) {
   if (!sheet) throw new Error('Books sheet not found');
   const values = sheet.getDataRange().getValues();
   const header = values[0].map(normalizeHeaderKey);
+  // The same array: a column _ensureColumn_ adds shows up there too.
+  if (_request_) _request_.booksHeader = header;
   return { sheet, values, header, col: (k) => header.indexOf(k) };
 }
 
@@ -205,10 +220,15 @@ function _needBookIndex_(t, payload) {
   return i;
 }
 
-// The book as it is now in the sheet, in the compact format.
+// The book as it is now in the sheet, in the compact format. Its row is read
+// again, so the answer shows what Sheets made of what was written (a year
+// typed as text comes back a number); the header and the logs come from what
+// the request already read.
 function _bookAt_(ss, rowNum) {
   const sheet = ss.getSheetByName('Books');
-  const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
+  const header =
+    (_request_ && _request_.booksHeader) ||
+    sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
   const row = sheet.getRange(rowNum, 1, 1, header.length).getValues()[0];
   return _bookReader_(header, readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss), toReadOrder_(ss))(row, rowNum);
 }
@@ -356,26 +376,27 @@ function handleUpdateBook(ss, p) {
     const oldTitle = String(t.values[i][t.col('title')] || '').trim();
     if ('format' in patch) _ensureColumn_(t, 'Format');
     if ('borrowedFrom' in patch && String(patch.borrowedFrom || '').trim()) _ensureColumn_(t, 'BorrowedFrom');
-    for (const key in patch) {
-      const colKey = PATCH_COLUMNS[key];
-      const c = colKey ? t.col(colKey) : -1;
-      if (c < 0) continue;
-      let v = patch[key] === null || patch[key] === undefined ? '' : String(patch[key]).trim();
-      if (key === 'title' && !v) continue; // never blank a title
-      if (key === 'title') v = tidyTitle_(v);
-      if (key === 'author') v = tidyAuthor_(v);
-      if (key === 'year') v = _yearValue_(v);
-      if (key === 'seriesOrder') v = _numberish_(v);
-      if (key === 'copies') v = Math.max(1, Math.floor(Number(v)) || 1);
-      if (key === 'library') v = joinShelves_(splitShelves_(v));
-      if (key === 'format') v = joinShelves_(normalizeFormats_(v));
-      if (key === 'language') v = v ? normalizeLanguage(v) : '';
-      if (key === 'subjects') v = formatSubjects_(Array.isArray(patch[key]) ? patch[key] : v);
-      t.sheet.getRange(rowNum, c + 1).setValue(cellText_(v));
-      t.values[i][c] = v;
-    }
-    if ('copies' in patch || 'library' in patch) _keepCopies_(t, i);
-    _ownedNow_(t, i);
+    _editRow_(t, i, () => {
+      for (const key in patch) {
+        const colKey = PATCH_COLUMNS[key];
+        const c = colKey ? t.col(colKey) : -1;
+        if (c < 0) continue;
+        let v = patch[key] === null || patch[key] === undefined ? '' : String(patch[key]).trim();
+        if (key === 'title' && !v) continue; // never blank a title
+        if (key === 'title') v = tidyTitle_(v);
+        if (key === 'author') v = tidyAuthor_(v);
+        if (key === 'year') v = _yearValue_(v);
+        if (key === 'seriesOrder') v = _numberish_(v);
+        if (key === 'copies') v = Math.max(1, Math.floor(Number(v)) || 1);
+        if (key === 'library') v = joinShelves_(splitShelves_(v));
+        if (key === 'format') v = joinShelves_(normalizeFormats_(v));
+        if (key === 'language') v = v ? normalizeLanguage(v) : '';
+        if (key === 'subjects') v = formatSubjects_(Array.isArray(patch[key]) ? patch[key] : v);
+        _setCell_(t, i, colKey, v);
+      }
+      if ('copies' in patch || 'library' in patch) _keepCopies_(t, i);
+      _ownedNow_(t, i);
+    });
     const newTitle = patch.title ? tidyTitle_(patch.title) : '';
     if (newTitle && newTitle !== oldTitle) _renameInLoans_(ss, oldTitle, newTitle);
     return _bookResponse_(ss, rowNum);
@@ -440,22 +461,55 @@ function handleMarkGone(ss, p) {
     }
     if (_onLoan_(ss, t, i)) return jsonResponse({ error: 'Il libro è in prestito: segna prima la restituzione' });
     _ensureColumn_(t, 'Gone');
-    _setCell_(t, i, 'gone', reason);
-    if (t.col('library') >= 0) _setCell_(t, i, 'library', '');
-    if (t.col('heldby') >= 0) _setCell_(t, i, 'heldby', '');
-    if (t.col('copies') >= 0) _setCell_(t, i, 'copies', '');
-    if (t.col('format') >= 0)
-      _setCell_(t, i, 'format', normalizeFormats_(t.values[i][t.col('format')]).indexOf(NOT_OURS) >= 0 ? NOT_OURS : '');
+    _editRow_(t, i, () => {
+      _setCell_(t, i, 'gone', reason);
+      _setCell_(t, i, 'library', '');
+      _setCell_(t, i, 'heldby', '');
+      _setCell_(t, i, 'copies', '');
+      if (t.col('format') >= 0)
+        _setCell_(
+          t,
+          i,
+          'format',
+          normalizeFormats_(t.values[i][t.col('format')]).indexOf(NOT_OURS) >= 0 ? NOT_OURS : '',
+        );
+    });
     return _bookResponse_(ss, i + 1);
   });
 }
 
-// Writes one cell of row index i (a normalized header key) and keeps t.values in step.
+// Writes one cell of row index i (a normalized header key; nothing if the
+// column isn't there) and keeps t.values in step. Inside _editRow_ the write
+// waits for the end of the edit.
 function _setCell_(t, i, key, v) {
   const c = t.col(key);
   if (c < 0) return;
-  t.sheet.getRange(i + 1, c + 1).setValue(cellText_(v));
   t.values[i][c] = v;
+  if (t.batch && t.batch.i === i) t.batch.cols[c] = true;
+  else t.sheet.getRange(i + 1, c + 1).setValue(cellText_(v));
+}
+
+// Runs fn, then writes the cells of row index i it set through _setCell_ in
+// one setValues per run of neighbouring columns (B1). Cells it didn't set are
+// never written back: rewritten, text like an ISBN could become a number.
+function _editRow_(t, i, fn) {
+  if (t.batch) return fn(); // inside another edit: that one writes
+  t.batch = { i, cols: {} };
+  try {
+    return fn();
+  } finally {
+    const cols = Object.keys(t.batch.cols)
+      .map(Number)
+      .sort((a, b) => a - b);
+    t.batch = null;
+    for (let k = 0; k < cols.length;) {
+      let e = k;
+      while (e + 1 < cols.length && cols[e + 1] === cols[e] + 1) e++;
+      const run = t.values[i].slice(cols[k], cols[e] + 1).map(cellText_);
+      t.sheet.getRange(i + 1, cols[k] + 1, 1, run.length).setValues([run]);
+      k = e + 1;
+    }
+  }
 }
 
 // Who has the book in hand right now (an informal marker, not a loan).

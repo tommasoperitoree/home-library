@@ -49,14 +49,9 @@ function _ownedNow_(t, i) {
   if (fc < 0) return;
   if (formats.indexOf(NOT_OURS) < 0) return;
   if (!_shelvesAt_(t, i).length && !own.length) return;
-  const v = joinShelves_(own);
-  t.sheet.getRange(i + 1, fc + 1).setValue(v);
-  t.values[i][fc] = v;
+  _setCell_(t, i, 'format', joinShelves_(own));
   const bc = t.col('borrowedfrom');
-  if (bc >= 0 && t.values[i][bc] !== '') {
-    t.sheet.getRange(i + 1, bc + 1).setValue('');
-    t.values[i][bc] = '';
-  }
+  if (bc >= 0 && t.values[i][bc] !== '') _setCell_(t, i, 'borrowedfrom', '');
 }
 
 // Copies ≥ number of shelves, ≥ 1. Returns the copies now in the row.
@@ -65,10 +60,7 @@ function _keepCopies_(t, i) {
   if (c < 0) return 1;
   const now = Number(t.values[i][c]) || 0;
   const want = copiesFor_(now, _shelvesAt_(t, i));
-  if (want !== now) {
-    t.sheet.getRange(i + 1, c + 1).setValue(want);
-    t.values[i][c] = want;
-  }
+  if (want !== now) _setCell_(t, i, 'copies', want);
   return want;
 }
 

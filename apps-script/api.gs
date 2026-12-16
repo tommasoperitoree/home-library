@@ -79,8 +79,7 @@ function _libraryPayload_(ss) {
       readingByBook_(ss),
       toReadOrder_(ss),
     ),
-    loans: parseLoans(ss.getSheetByName('Loans')),
-    borrowers: borrowersAll_(ss.getSheetByName('Loans')),
+    ...loansAndBorrowers_(ss.getSheetByName('Loans')),
     review: parseReview_(ss),
     wish: parseWishlist_(ss), // wishlist.gs
     updatedAt: new Date().toISOString(),
@@ -99,7 +98,7 @@ function doGet(e) {
   // The app reads with a POST (books, below), so the token stays out of URLs.
   if (action === 'books') {
     if (!checkToken(params.token)) return jsonResponse({ error: 'unauthorized' });
-    return jsonResponse(_libraryPayload_(ss));
+    return inRequest_(() => jsonResponse(_libraryPayload_(ss)));
   }
 
   if (action === 'stats') {
@@ -195,7 +194,7 @@ function doPost(e) {
   }
   let out;
   try {
-    out = handler(openLibrary_(), params);
+    out = inRequest_(() => handler(openLibrary_(), params));
   } catch (err) {
     out = jsonResponse({ error: String(err && err.message ? err.message : err) });
   }
@@ -240,6 +239,20 @@ function jsonResponse(data) {
 }
 
 // Runs fn holding the script lock (every write handler does).
+// What one request has read so far (B1): ReadLog and ToRead (readlog.gs)
+// and the Books header (books.gs), each read once and kept in step with the
+// request's own writes. null outside a request (the menu's tools), where
+// every call reads the sheet again as before.
+let _request_ = null;
+function inRequest_(fn) {
+  _request_ = { logs: {}, booksHeader: null };
+  try {
+    return fn();
+  } finally {
+    _request_ = null;
+  }
+}
+
 function withLock_(fn, ms) {
   const lock = LockService.getScriptLock();
   lock.waitLock(ms || 10000);

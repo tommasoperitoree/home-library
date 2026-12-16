@@ -2126,3 +2126,37 @@ t('Text written to the sheet stays text: never a formula, never a date', () => {
   // Numbers and dates are written as they are.
   assert.equal(typeof R9.sheets.Books._data().at(-1)[head('Books', R9).indexOf('Copies')], 'number');
 });
+
+// B1: a request reads each tab whole at most once (the book it answers with
+// is read back as one row), and log rows next to each other go in one call.
+t('B1: each request reads each tab once, deletions batched', () => {
+  const R = makeRuntime();
+  R.prepare();
+  const all = R.get({ action: 'books' });
+  const [a, b] = all.books.filter((x) => x.l && !x.l.includes(',') && !all.loans.some((l) => l.bookId === x.id));
+  for (const m of ['Marco', 'Giulia', 'Papà'])
+    R.post({ action: 'setRead', token: T, id: a.id, member: m, date: '2026-01-02' });
+  R.post({ action: 'setToRead', token: T, id: a.id, member: 'Luca', on: true });
+  const steps = [
+    ['books', { action: 'books' }],
+    ['setRead', { action: 'setRead', id: b.id, member: 'Marco', date: '2026-11-02' }],
+    ['setToRead', { action: 'setToRead', id: b.id, member: 'Giulia', on: true }],
+    ['setReading', { action: 'setReading', id: b.id, member: 'Papà', on: true }],
+    ['updateBook', { action: 'updateBook', id: b.id, patch: { notes: 'x', year: '1990' } }],
+    ['markGone', { action: 'markGone', id: b.id, reason: 'Regalato' }],
+    ['deleteBook', { action: 'deleteBook', id: a.id }],
+  ];
+  for (const [name, body] of steps) {
+    R.resetCalls();
+    const r = name === 'books' ? R.get(body) : R.post({ token: T, rid: 'b1-' + name, ...body });
+    assert.ok(!r.error, name + ': ' + r.error);
+    for (const [k, n] of Object.entries(R.calls)) {
+      if (k.startsWith('read ')) assert.ok(n <= 1, `${name}: ${k} ×${n}`);
+      if (k.startsWith('readRange ')) assert.ok(n <= 1, `${name}: ${k} ×${n}`);
+    }
+    // The three reads of `a` were added one after another: one deletion.
+    if (name === 'deleteBook') assert.equal(R.calls['delete ReadLog'], 1);
+  }
+  const d = R.get({ action: 'books' });
+  assert.ok(!d.books.some((x) => x.id === a.id));
+});
