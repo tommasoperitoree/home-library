@@ -226,6 +226,7 @@ Nothing left from the December 2026 review.
 
 - `tests/` checks the script's and `sync.py`'s output against each other, and the script's rules. [#9]
 - A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read; the toolbar; the A–Z index's place at three screen sizes. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs. [#36] [#41] [#42]
+- A book opened from an author's page (or a series, a person, Da comprare, the shelf check) goes back to that page when closed with ✕, a swipe down or Esc; an author's and a series' books are tagged Letto, Stai leggendo or Da leggere for you. [#69]
 - The cover search's two copies checked against each other: the browser needs its own (the demo, the form before saving, the cover picker) and so does the script (the Shortcut, the trigger, the backfill), so the app's rules moved to `js/cover-rules.js` and `tests/cover-parity.test.js` gives both the same ISBNs, image sizes, candidate lists, same-book cases and catalogue answers. They already agreed. [#66]
 - The app's own logic tested directly (`tests/logic.browser.js`, in the browser on the demo, with a small library of its own): sorting by title, author and date, search (accents, word order, ISBN with dashes or as ISBN-10), the filters, a book's status, author matching (spellings, initials, typos) and the shelf check, now plain functions (`checkScan`, `checkReport`). They found a bug: a fully checked shelf never said "Tutto a posto" (the report tested a function's length since F1). [#65]
 - One set of rules, checked: the app's guess of a change (`js/rules.js`, out of `api.js` so Node can run it) and the script are run through the same 28 changes on the same library, and every book, loan and wish compared after each; new titles and authors are now tidied in the app too, so a book no longer changes on screen when the sheet answers; the starting lists (family, shelves, subjects, languages, formats, why a book left) are checked equal in all their copies. [#59]
@@ -333,3 +334,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#64]: https://github.com/tommasoperitoree/home-library/pull/64
 [#65]: https://github.com/tommasoperitoree/home-library/pull/65
 [#66]: https://github.com/tommasoperitoree/home-library/pull/66
+[#69]: https://github.com/tommasoperitoree/home-library/pull/69

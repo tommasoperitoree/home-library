@@ -266,6 +266,16 @@ test(
     await page.locator('#dInfo .dau [data-author="Italo Calvino"]').click();
     await page.locator('#mBody .hello', { hasText: 'Italo Calvino' }).waitFor();
     assert.equal(await page.locator('#mBody .brow[data-id]').count(), theirs.length);
+    // Each book says where it stands for you (Marco).
+    const tagged = async (t) => page.locator('#mBody .badge', { hasText: new RegExp('^' + t + '$') }).count();
+    assert.equal(await tagged('Letto'), theirs.filter((x) => (x.rb || []).includes('Marco')).length);
+    assert.equal(await tagged('Da leggere'), theirs.filter((x) => x.tr && 'Marco' in x.tr).length);
+    // A book opened from the author's page goes back to it when closed: ✕, or a swipe down.
+    await page.locator('#mBody .brow[data-id]', { hasText: theirs[1].t }).click();
+    await page.locator('#dInfo [data-act="read"]').waitFor();
+    await page.locator('#dClose').click();
+    await page.locator('#mBody .hello', { hasText: 'Italo Calvino' }).waitFor();
+    await page.locator('#detail').waitFor({ state: 'hidden' });
     await page.locator('#mBody .brow[data-id]', { hasText: theirs[1].t }).click();
     await page.locator('#dInfo [data-act="read"]').waitFor();
 

@@ -63,7 +63,8 @@ document.addEventListener('click', (e) => {
    The book page
    ===================================================================== */
 
-export const D = { open: null, anims: [], closing: false, mode: 'view', pending: null, after: null };
+// back: the page the book was opened from (an author, a series, a person), shown again when it's closed.
+export const D = { open: null, anims: [], closing: false, mode: 'view', pending: null, after: null, back: null };
 const det = $('#detail'),
   dsheet = $('#dsheet'),
   scrim = $('#scrim'),
@@ -88,7 +89,7 @@ function paintHead(b) {
 const toward = (a, b) =>
   `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})`;
 
-export async function openDetail(b, cell, mode) {
+export async function openDetail(b, cell, mode, back) {
   if (!b) return;
   if (D.open) {
     // another book from inside the page (same author, same series)
@@ -102,6 +103,7 @@ export async function openDetail(b, cell, mode) {
   }
   closeMenu();
   D.open = { id: b.id, b };
+  D.back = back || null;
   D.closing = false;
   D.mode = mode || 'view';
   D.pending = null;
@@ -147,6 +149,16 @@ export async function openDetail(b, cell, mode) {
   bindInfo();
   if (D.mode === 'lend') $('#lendWho')?.focus();
   else $('#dClose').focus({ preventScroll: true });
+}
+
+// Closed by the person (✕, the backdrop, a swipe down, Esc): back to the page
+// it was opened from, if any. closeDetail alone (going somewhere else from
+// the book) doesn't go back.
+export async function dismissDetail() {
+  if (!D.open || D.closing) return;
+  const back = D.back;
+  await closeDetail();
+  if (back && !D.open) back();
 }
 
 export async function closeDetail(fade) {
@@ -198,6 +210,7 @@ function finishClose() {
   det.hidden = true;
   const id = D.open?.id;
   D.open = null;
+  D.back = null;
   D.anims = [];
   D.closing = false;
   D.mode = 'view';
@@ -230,8 +243,8 @@ const setMode = (m) => {
   D.mode = m;
   if (D.open && !D.closing) renderInfo();
 };
-$('#dClose').onclick = () => closeDetail();
-scrim.onclick = () => closeDetail();
+$('#dClose').onclick = () => dismissDetail();
+scrim.onclick = () => dismissDetail();
 
 // Drag the sheet down by its cover to close it (phones), with rubber-banding upwards.
 const project = (v) => ((v / 1000) * 0.998) / (1 - 0.998);
@@ -261,7 +274,7 @@ function endDrag() {
   const a = d.h[0],
     z = d.h[d.h.length - 1];
   const vel = a && z && z[0] > a[0] ? ((z[1] - a[1]) / (z[0] - a[0])) * 1000 : 0;
-  if (d.dy + project(vel) > d.H * 0.3) return closeDetail();
+  if (d.dy + project(vel) > d.H * 0.3) return dismissDetail();
   const cur = dsheet.style.transform,
     op = scrim.style.opacity;
   dsheet.style.transform = '';
