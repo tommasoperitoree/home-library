@@ -14,8 +14,86 @@ const T = 'tok';
 
 // Fake images, as UrlFetchApp hands them over (bytes, signed like Java's).
 const signed = (a) => a.map((x) => (x > 127 ? x - 256 : x));
-const png = (w, h) => signed([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, w >>> 24, (w >> 16) & 255, (w >> 8) & 255, w & 255, h >>> 24, (h >> 16) & 255, (h >> 8) & 255, h & 255, 8, 2, 0, 0, 0]);
-const jpeg = (w, h) => signed([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xdb, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+const png = (w, h) =>
+  signed([
+    0x89,
+    0x50,
+    0x4e,
+    0x47,
+    13,
+    10,
+    26,
+    10,
+    0,
+    0,
+    0,
+    13,
+    73,
+    72,
+    68,
+    82,
+    w >>> 24,
+    (w >> 16) & 255,
+    (w >> 8) & 255,
+    w & 255,
+    h >>> 24,
+    (h >> 16) & 255,
+    (h >> 8) & 255,
+    h & 255,
+    8,
+    2,
+    0,
+    0,
+    0,
+  ]);
+const jpeg = (w, h) =>
+  signed([
+    0xff,
+    0xd8,
+    0xff,
+    0xe0,
+    0,
+    16,
+    74,
+    70,
+    73,
+    70,
+    0,
+    1,
+    1,
+    0,
+    0,
+    1,
+    0,
+    1,
+    0,
+    0,
+    0xff,
+    0xdb,
+    0,
+    4,
+    0,
+    0,
+    0xff,
+    0xc0,
+    0,
+    17,
+    8,
+    h >> 8,
+    h & 255,
+    w >> 8,
+    w & 255,
+    3,
+    1,
+    0x22,
+    0,
+    2,
+    0x11,
+    1,
+    3,
+    0x11,
+    1,
+  ]);
 const img = (bytes, type = 'image/jpeg') => ({ code: 200, headers: { 'Content-Type': type }, bytes });
 
 const R = makeRuntime();
@@ -50,7 +128,11 @@ t('prepareSheet: BookIDs, ReadLog, loans by BookID, no formulas, no summary tabs
   assert.deepEqual(rest, first, 'nothing else changed');
   assert.equal(oldSubjects, 'Sublime');
   assert.equal(subjects, undefined, 'a heading that maps to no subject goes');
-  assert.deepEqual(d.books.filter((b) => b.rb).map((b) => b.rb), BOOKS.filter((b) => b.rb).map((b) => b.rb), 'who read what survived');
+  assert.deepEqual(
+    d.books.filter((b) => b.rb).map((b) => b.rb),
+    BOOKS.filter((b) => b.rb).map((b) => b.rb),
+    'who read what survived',
+  );
   const lent = BOOKS.find((b) => b.t === d.loans[0].book);
   assert.ok(d.loans[0].bookId && d.books.find((b) => b.id === d.loans[0].bookId).t === lent.t);
   assert.ok(!R.prepare().some((x) => /BookID|ReadLog|Loans/.test(x)), 'a second run has nothing left to do');
@@ -58,7 +140,10 @@ t('prepareSheet: BookIDs, ReadLog, loans by BookID, no formulas, no summary tabs
   const rule = (sheet, header) => sheets[sheet]._validations[head(sheet).indexOf(header) + 1];
   assert.ok(rule('Books', 'Library').list.includes('Libreria - ingresso'));
   assert.ok(rule('Books', 'Language').list.includes('Italian'));
-  assert.deepEqual([...rule('Books', 'Held By').list], ['Papà', 'Mamma', 'Marco', 'Giulia', 'Luca', 'Pietro', 'Elena', 'Davide']);
+  assert.deepEqual(
+    [...rule('Books', 'Held By').list],
+    ['Papà', 'Mamma', 'Marco', 'Giulia', 'Luca', 'Pietro', 'Elena', 'Davide'],
+  );
   assert.equal(rule('Books', 'Subjects').list.length, 25);
   assert.ok(rule('Books', 'Added').date);
   assert.ok(rule('ReadLog', 'Reader').list.includes('Marco'));
@@ -80,12 +165,15 @@ t('a book is found by BookID first, then by row + title', () => {
   r = post({ action: 'setHeldBy', token: T, row: 5, title: FIRST.t, heldBy: '' });
   assert.equal(r.row, 2);
   assert.ok(!r.book.h);
-  assert.match(post({ action: 'setHeldBy', token: T, row: 2, title: 'Non esiste', heldBy: 'Elena' }).error, /book not found/);
+  assert.match(
+    post({ action: 'setHeldBy', token: T, row: 2, title: 'Non esiste', heldBy: 'Elena' }).error,
+    /book not found/,
+  );
 });
 
 t('setRead: ReadLog rows with the day finished, family order', () => {
-  let r = post({ action: 'setRead', token: T, id: 'B0001', member: 'Marco', date: '2026-03-14' });
-  r = post({ action: 'setRead', token: T, id: 'B0001', member: 'Papà' });
+  post({ action: 'setRead', token: T, id: 'B0001', member: 'Marco', date: '2026-03-14' });
+  let r = post({ action: 'setRead', token: T, id: 'B0001', member: 'Papà' });
   assert.deepEqual(r.book.rb, ['Papà', 'Marco']);
   assert.equal(r.book.rd.Marco, '2026-03-14');
   assert.match(r.book.rd['Papà'], /^\d{4}-\d\d-\d\d$/);
@@ -98,15 +186,25 @@ t('setRead: ReadLog rows with the day finished, family order', () => {
 
 t('setCover only takes https', () => {
   assert.match(post({ action: 'setCover', token: T, id: 'B0001', cover: 'http://x/y.jpg' }).error, /https/);
-  assert.equal(post({ action: 'setCover', token: T, id: 'B0001', cover: 'https://covers.openlibrary.org/b/id/1-L.jpg' }).book.cover, 'https://covers.openlibrary.org/b/id/1-L.jpg');
+  assert.equal(
+    post({ action: 'setCover', token: T, id: 'B0001', cover: 'https://covers.openlibrary.org/b/id/1-L.jpg' }).book
+      .cover,
+    'https://covers.openlibrary.org/b/id/1-L.jpg',
+  );
 });
 
 t('uploadCover: the photo goes to a Drive folder, shared by link, and its link into Cover URL', () => {
   const R8 = makeRuntime();
   R8.prepare();
   const jpg = 'data:image/jpeg;base64,' + Buffer.from(jpeg(800, 1200).map((x) => x & 255)).toString('base64');
-  assert.match(R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: 'data:text/html;base64,PGI+' }).error, /immagine/);
-  assert.match(R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: 'data:image/jpeg;base64,' + 'A'.repeat(5e6) }).error, /grande/);
+  assert.match(
+    R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: 'data:text/html;base64,PGI+' }).error,
+    /immagine/,
+  );
+  assert.match(
+    R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: 'data:image/jpeg;base64,' + 'A'.repeat(5e6) }).error,
+    /grande/,
+  );
   assert.match(R8.post({ action: 'uploadCover', token: T, id: 'B9999', image: jpg }).error, /not found/);
   assert.equal(Object.keys(R8.drive.files).length, 0, 'nothing saved for a refused photo');
 
@@ -132,7 +230,8 @@ t('uploadCover: the photo goes to a Drive folder, shared by link, and its link i
 
   // A photo two books show stays until neither does.
   const r3 = R8.post({ action: 'uploadCover', token: T, id: 'B0001', image: jpg });
-  const shared = r3.book.cover, sf = R8.drive.files[shared.split('/d/')[1]];
+  const shared = r3.book.cover,
+    sf = R8.drive.files[shared.split('/d/')[1]];
   R8.post({ action: 'setCover', token: T, id: 'B0002', cover: shared });
   R8.post({ action: 'setCover', token: T, id: 'B0001', cover: 'https://x/z.jpg' });
   assert.ok(!sf.trashed, 'still the cover of B0002');
@@ -166,25 +265,50 @@ t('uploadCover: the photo goes to a Drive folder, shared by link, and its link i
 });
 
 t('updateBook keeps only subjects from the list', () => {
-  const r = post({ action: 'updateBook', token: T, id: 'B0001', patch: { subjects: ['Storia', 'Inventato', 'Narrativa'] } });
+  const r = post({
+    action: 'updateBook',
+    token: T,
+    id: 'B0001',
+    patch: { subjects: ['Storia', 'Inventato', 'Narrativa'] },
+  });
   assert.equal(r.book.subjects, 'Narrativa, Storia');
 });
 
 t('lend (loan points at the BookID), rename, return to a shelf', () => {
-  const l = post({ action: 'lendBook', token: T, id: 'B0001', title: FIRST.t, library: 'Cubotti - soggiorno', lentBy: 'Marco', borrowedBy: 'Zia' });
+  const l = post({
+    action: 'lendBook',
+    token: T,
+    id: 'B0001',
+    title: FIRST.t,
+    library: 'Cubotti - soggiorno',
+    lentBy: 'Marco',
+    borrowedBy: 'Zia',
+  });
   assert.equal(l.loan.borrowedBy, 'Zia');
   assert.equal(l.loan.bookId, 'B0001');
   assert.equal(l.loan.lentBy, 'Marco');
   assert.match(l.loanId, /^L0\d\d$/);
   assert.match(post({ action: 'deleteBook', token: T, id: 'B0001', title: FIRST.t }).error, /prestito/);
-  const u = post({ action: 'updateBook', token: T, id: 'B0001', title: FIRST.t, patch: { title: 'Titolo rinominato', year: 'circa 2025', seriesOrder: '3', copies: 0 } });
+  const u = post({
+    action: 'updateBook',
+    token: T,
+    id: 'B0001',
+    title: FIRST.t,
+    patch: { title: 'Titolo rinominato', year: 'circa 2025', seriesOrder: '3', copies: 0 },
+  });
   assert.equal(u.book.t, 'Titolo rinominato');
   assert.equal(u.book.year, '2025');
   assert.equal(u.book.so, '3');
   assert.ok(!u.book.copies);
   assert.ok(get({ action: 'books' }).loans.some((x) => x.id === l.loanId && x.book === 'Titolo rinominato'));
   post({ action: 'setHeldBy', token: T, id: 'B0001', heldBy: 'Marco' });
-  const r = post({ action: 'returnBook', token: T, loanId: l.loanId, title: 'Titolo rinominato', library: 'Libreria - ingresso' });
+  const r = post({
+    action: 'returnBook',
+    token: T,
+    loanId: l.loanId,
+    title: 'Titolo rinominato',
+    library: 'Libreria - ingresso',
+  });
   assert.equal(r.book.id, 'B0001');
   assert.equal(r.book.l, 'Libreria - ingresso');
   assert.ok(!r.book.h, 'held by is cleared when the book goes back on a shelf');
@@ -193,7 +317,21 @@ t('lend (loan points at the BookID), rename, return to a shelf', () => {
 
 t('addBook: a new BookID, every field', () => {
   const before = sheets.Books.getLastRow();
-  const r = post({ action: 'addBook', token: T, title: 'Libro nuovo', author: 'A. Autore', shelf: 'Libreria - ingresso', language: 'English', isbn: '9788806219352', year: '2014', coverUrl: 'https://x/y.jpg', seriesName: 'Serie', seriesOrder: '2', notes: 'n', subjects: 'Storia, Biografie' });
+  const r = post({
+    action: 'addBook',
+    token: T,
+    title: 'Libro nuovo',
+    author: 'A. Autore',
+    shelf: 'Libreria - ingresso',
+    language: 'English',
+    isbn: '9788806219352',
+    year: '2014',
+    coverUrl: 'https://x/y.jpg',
+    seriesName: 'Serie',
+    seriesOrder: '2',
+    notes: 'n',
+    subjects: 'Storia, Biografie',
+  });
   assert.equal(r.row, before + 1);
   assert.equal(r.book.id, 'B' + String(BOOKS.length + 1).padStart(4, '0'));
   assert.equal(r.book.lang, 'English');
@@ -235,7 +373,14 @@ t('copies: one row per book, Library lists its shelves, Copies never fewer than 
   post({ action: 'updateBook', token: T, id, patch: { copies: 2 } });
   r = post({ action: 'setHeldBy', token: T, id, heldBy: '', library: 'Cubotti - soggiorno' });
   assert.equal(r.book.l, 'Libreria - ingresso, Cubotti - soggiorno');
-  r = post({ action: 'setHeldBy', token: T, id, heldBy: '', library: 'Mensola - corridoio', from: 'Cubotti - soggiorno' });
+  r = post({
+    action: 'setHeldBy',
+    token: T,
+    id,
+    heldBy: '',
+    library: 'Mensola - corridoio',
+    from: 'Cubotti - soggiorno',
+  });
   assert.equal(r.book.l, 'Libreria - ingresso, Mensola - corridoio');
   r = post({ action: 'setHeldBy', token: T, id, heldBy: '', library: 'Libreria - ingresso' });
   assert.equal(r.book.l, 'Libreria - ingresso, Mensola - corridoio', 'already there: unchanged');
@@ -274,10 +419,18 @@ t('enrichment: every 15 minutes and on a change by hand; the old every-minute tr
   R2.triggers.push({ fn: 'runEnrichmentBatch', every: 1 }, { fn: 'backfillBooks', every: 10 });
   R2.ctx.runEnrichmentBatch();
   assert.deepEqual(shape(), ['backfillBooks:10', 'onSheetChange:change', 'runEnrichmentBatch:15']);
-  assert.equal(R2.triggers.find((x) => x.on === 'change').id, fs.readFileSync(path.join(__dirname, '../apps-script/api.gs'), 'utf8').match(/SPREADSHEET_ID = '([^']+)'/)[1], 'on changes to the library sheet');
+  assert.equal(
+    R2.triggers.find((x) => x.on === 'change').id,
+    fs.readFileSync(path.join(__dirname, '../apps-script/api.gs'), 'utf8').match(/SPREADSHEET_ID = '([^']+)'/)[1],
+    'on changes to the library sheet',
+  );
   R2.ctx.runEnrichmentBatch();
   R2.ctx.onSheetChange({});
-  assert.deepEqual(shape(), ['backfillBooks:10', 'onSheetChange:change', 'runEnrichmentBatch:15'], 'switched once, not again');
+  assert.deepEqual(
+    shape(),
+    ['backfillBooks:10', 'onSheetChange:change', 'runEnrichmentBatch:15'],
+    'switched once, not again',
+  );
   // Installing again doesn't double them; uninstalling removes both, and a later run doesn't bring them back.
   R2.ctx.installEnrichmentTrigger();
   assert.deepEqual(shape(), ['backfillBooks:10', 'onSheetChange:change', 'runEnrichmentBatch:15']);
@@ -294,7 +447,10 @@ t('enrichment: every 15 minutes and on a change by hand; the old every-minute tr
 t('image sizes: JPEG, PNG, GIF', () => {
   assert.deepEqual({ ...R.ctx.imageSize_(jpeg(536, 758)) }, { w: 536, h: 758 });
   assert.deepEqual({ ...R.ctx.imageSize_(png(128, 170)) }, { w: 128, h: 170 });
-  assert.deepEqual({ ...R.ctx.imageSize_(signed([71, 73, 70, 56, 57, 97, 1, 0, 1, 0, ...Array(20).fill(0)])) }, { w: 1, h: 1 });
+  assert.deepEqual(
+    { ...R.ctx.imageSize_(signed([71, 73, 70, 56, 57, 97, 1, 0, 1, 0, ...Array(20).fill(0)])) },
+    { w: 1, h: 1 },
+  );
   assert.equal(R.ctx.imageSize_([1, 2, 3]), null);
 });
 
@@ -309,7 +465,11 @@ t('covers by ISBN: the first real cover wins, placeholders are skipped', () => {
   });
   assert.match(R2.ctx.findCoverForBook_({ isbn: '9788804709671', title: 'Purgatorio' }), /amazon.*8804709677/);
   const R3 = makeRuntime({ fetch: (url) => (url.includes('ibs.it') ? img(jpeg(536, 758)) : img(jpeg(300, 450))) });
-  assert.equal(R3.ctx.findCoverForBook_({ isbn: '8804709677' }), 'https://www.ibs.it/images/9788804709671_0_536_0_75.jpg', 'ISBN-10 is looked up as 13');
+  assert.equal(
+    R3.ctx.findCoverForBook_({ isbn: '8804709677' }),
+    'https://www.ibs.it/images/9788804709671_0_536_0_75.jpg',
+    'ISBN-10 is looked up as 13',
+  );
 });
 
 t('covers by ISBN: a sharp cover beats an earlier thumbnail; else the largest', () => {
@@ -322,7 +482,14 @@ t('covers by ISBN: a sharp cover beats an earlier thumbnail; else the largest', 
     },
   });
   assert.match(R5.ctx.findCoverForBook_({ isbn: '9788804709671' }), /libraccio/);
-  const R6 = makeRuntime({ fetch: (url) => (url.includes('ibs.it') ? img(jpeg(200, 307)) : url.includes('books.google.com') ? img(jpeg(128, 184)) : { code: 404 }) });
+  const R6 = makeRuntime({
+    fetch: (url) =>
+      url.includes('ibs.it')
+        ? img(jpeg(200, 307))
+        : url.includes('books.google.com')
+          ? img(jpeg(128, 184))
+          : { code: 404 },
+  });
   assert.match(R6.ctx.findCoverForBook_({ isbn: '9788804709671' }), /ibs\.it/, 'no sharp one: the largest');
 });
 
@@ -359,7 +526,11 @@ t('Migliora le copertine: dead and blurry covers replaced, sharp ones and hand-p
   assert.match(after[withIsbn[0].id], /libraccio/, 'dead link replaced');
   assert.match(after[withIsbn[1].id], /libraccio/, 'blurry replaced by the same ISBN');
   assert.equal(after[withIsbn[2].id], 'https://sharp.example/c.jpg', 'sharp kept');
-  assert.equal(after[noIsbn.id], 'https://blurry.example/d.jpg', 'no ISBN: a blurry cover is never swapped for a search guess');
+  assert.equal(
+    after[noIsbn.id],
+    'https://blurry.example/d.jpg',
+    'no ISBN: a blurry cover is never swapped for a search guess',
+  );
   assert.equal(after[noIsbn2.id], undefined, 'a placeholder with nothing better is cleared');
   assert.equal(after[withIsbn3.id], 'https://square.example/f.jpg', 'a square picture-book cover is kept');
 });
@@ -392,7 +563,10 @@ t('subjects: from headings and categories, Dewey first, at most three', () => {
   assert.deepEqual(w("francesco : d'assisi <santo>"), ['Religione']);
   assert.deepEqual(w('spiritualita'), ['Spiritualità']);
   assert.deepEqual(w('Biography & Autobiography', 'Religion'), ['Biografie', 'Religione']);
-  assert.deepEqual([...R.ctx.subjectsFor_({ dewey: '853.92', words: ['libri per ragazzi', 'storia', 'fotografia'] })], ['Narrativa', 'Ragazzi', 'Arte']);
+  assert.deepEqual(
+    [...R.ctx.subjectsFor_({ dewey: '853.92', words: ['libri per ragazzi', 'storia', 'fotografia'] })],
+    ['Narrativa', 'Ragazzi', 'Arte'],
+  );
   assert.equal(R.ctx.formatSubjects_('Storia, boh, Narrativa'), 'Narrativa, Storia');
   assert.ok(R.ctx.isClassified_('Narrativa, Ragazzi'));
   assert.ok(!R.ctx.isClassified_('gesu cristo'));
@@ -401,8 +575,23 @@ t('subjects: from headings and categories, Dewey first, at most three', () => {
 
 // SBN as the catalogue answers: the brief record, then the full one with the Dewey number.
 const sbn = (url) => {
-  if (url.includes('search.json')) return { code: 200, body: { briefRecords: [{ codiceIdentificativo: 'IT\\ICCU\\X\\1', titolo: 'Il nome della rosa / Umberto Eco', autorePrincipale: 'Eco, Umberto', pubblicazione: 'Milano : Bompiani, 1980' }], facetRecords: [{ facetName: 'soggettof', facetValues: [['medioevo - romanzi', 'x', '1']] }] } };
-  if (url.includes('full.json')) return { code: 200, body: { classificazioneDewey: '853.914 (21.) NARRATIVA ITALIANA' } };
+  if (url.includes('search.json'))
+    return {
+      code: 200,
+      body: {
+        briefRecords: [
+          {
+            codiceIdentificativo: 'IT\\ICCU\\X\\1',
+            titolo: 'Il nome della rosa / Umberto Eco',
+            autorePrincipale: 'Eco, Umberto',
+            pubblicazione: 'Milano : Bompiani, 1980',
+          },
+        ],
+        facetRecords: [{ facetName: 'soggettof', facetValues: [['medioevo - romanzi', 'x', '1']] }],
+      },
+    };
+  if (url.includes('full.json'))
+    return { code: 200, body: { classificazioneDewey: '853.914 (21.) NARRATIVA ITALIANA' } };
   return null;
 };
 
@@ -414,7 +603,10 @@ t('cleanSubjects: old headings become subjects from the list, or go', () => {
   const r = R6.ctx.cleanSubjects();
   assert.equal(r.replaced + r.cleared, raw.filter((b) => !R6.ctx.isClassified_(b.subjects)).length);
   const after = books();
-  assert.ok(after.every((b) => !b.subjects || R6.ctx.isClassified_(b.subjects)), 'only names from the list are left');
+  assert.ok(
+    after.every((b) => !b.subjects || R6.ctx.isClassified_(b.subjects)),
+    'only names from the list are left',
+  );
   const find = (s) => after.find((b) => b.r === raw.find((x) => x.subjects === s).r).subjects;
   assert.equal(find('astronomia - libri per ragazzi, universo - libri per ragazzi'), 'Ragazzi, Scienze');
   assert.equal(find('Sublime'), undefined);
@@ -422,40 +614,98 @@ t('cleanSubjects: old headings become subjects from the list, or go', () => {
   assert.deepEqual({ ...R6.ctx.cleanSubjects() }, { replaced: 0, cleared: 0 }, 'nothing left to do the second time');
 });
 
-t('subjects without an ISBN: SBN by title and author, then the author\'s other books', () => {
+t("subjects without an ISBN: SBN by title and author, then the author's other books", () => {
   // Three editions of Il padrone del mondo: two novels, one theatre programme.
-  const editions = { A: '823.912 (21.) NARRATIVA INGLESE', B: '823.912 (22.) NARRATIVA INGLESE', C: '792.0945 (21.) TEATRO' };
+  const editions = {
+    A: '823.912 (21.) NARRATIVA INGLESE',
+    B: '823.912 (22.) NARRATIVA INGLESE',
+    C: '792.0945 (21.) TEATRO',
+  };
   const searched = [];
   const R = makeRuntime({
     fetch: (url) => {
       if (url.includes('search.json?any=')) {
         searched.push(decodeURIComponent(url.split('any=')[1]));
-        return { code: 200, body: { briefRecords: [
-          { codiceIdentificativo: 'C', titolo: 'Il padrone del mondo : spettacolo / Robert Benson', autorePrincipale: 'Benson, Robert Hugh' },
-          { codiceIdentificativo: 'A', titolo: 'Il padrone del mondo : romanzo / Robert Benson', autorePrincipale: 'Benson, Robert Hugh' },
-          { codiceIdentificativo: 'X', titolo: 'Il padrone del mondo / Mario Rossi', autorePrincipale: 'Rossi, Mario' },
-          { codiceIdentificativo: 'B', titolo: "Il *padrone del mondo / Robert Hugh Benson", autorePrincipale: 'Benson, Robert Hugh' },
-          { codiceIdentificativo: 'D', titolo: 'Un altro libro / Robert Benson', autorePrincipale: 'Benson, Robert Hugh' },
-        ] } };
+        return {
+          code: 200,
+          body: {
+            briefRecords: [
+              {
+                codiceIdentificativo: 'C',
+                titolo: 'Il padrone del mondo : spettacolo / Robert Benson',
+                autorePrincipale: 'Benson, Robert Hugh',
+              },
+              {
+                codiceIdentificativo: 'A',
+                titolo: 'Il padrone del mondo : romanzo / Robert Benson',
+                autorePrincipale: 'Benson, Robert Hugh',
+              },
+              {
+                codiceIdentificativo: 'X',
+                titolo: 'Il padrone del mondo / Mario Rossi',
+                autorePrincipale: 'Rossi, Mario',
+              },
+              {
+                codiceIdentificativo: 'B',
+                titolo: 'Il *padrone del mondo / Robert Hugh Benson',
+                autorePrincipale: 'Benson, Robert Hugh',
+              },
+              {
+                codiceIdentificativo: 'D',
+                titolo: 'Un altro libro / Robert Benson',
+                autorePrincipale: 'Benson, Robert Hugh',
+              },
+            ],
+          },
+        };
       }
       const bid = (url.match(/bid=([^&]+)/) || [])[1];
-      if (bid) return { code: 200, body: bid === 'X' || bid === 'D' ? { classificazioneDewey: '200' } : editions[bid] ? { classificazioneDewey: editions[bid] } : {} };
+      if (bid)
+        return {
+          code: 200,
+          body:
+            bid === 'X' || bid === 'D'
+              ? { classificazioneDewey: '200' }
+              : editions[bid]
+                ? { classificazioneDewey: editions[bid] }
+                : {},
+        };
       return { code: 404, body: '' };
     },
   });
   const c = R.ctx;
-  assert.deepEqual([...c.classifyBook_({ title: 'Il padrone del mondo. Romanzo', author: 'Robert Hugh Benson' })], ['Narrativa'], 'most editions are novels: the theatre one and the other author are left out');
+  assert.deepEqual(
+    [...c.classifyBook_({ title: 'Il padrone del mondo. Romanzo', author: 'Robert Hugh Benson' })],
+    ['Narrativa'],
+    'most editions are novels: the theatre one and the other author are left out',
+  );
   assert.equal(searched[0], 'Il padrone del mondo benson');
   // Nothing in SBN: what most of the author's books are, with two at least.
-  const idx = { [c._personKey_('Pinin Carpi')]: [['Ragazzi', 'Narrativa'], ['Ragazzi'], ['Ragazzi', 'Narrativa']], [c._personKey_('Solo Uno')]: [['Storia']] };
-  assert.deepEqual([...c.classifyBook_({ title: 'Cion Cion Blu', author: 'Pinin Carpi' }, idx)], ['Ragazzi', 'Narrativa']);
-  assert.deepEqual([...c.classifyBook_({ title: 'Qualcosa', author: 'Solo Uno' }, idx)], [], 'one book of theirs is not enough');
-  assert.deepEqual([...c.authorSubjects_('Pinin Carpi, Altro Autore', idx)], ['Ragazzi', 'Narrativa'], 'the first author');
+  const idx = {
+    [c._personKey_('Pinin Carpi')]: [['Ragazzi', 'Narrativa'], ['Ragazzi'], ['Ragazzi', 'Narrativa']],
+    [c._personKey_('Solo Uno')]: [['Storia']],
+  };
+  assert.deepEqual(
+    [...c.classifyBook_({ title: 'Cion Cion Blu', author: 'Pinin Carpi' }, idx)],
+    ['Ragazzi', 'Narrativa'],
+  );
+  assert.deepEqual(
+    [...c.classifyBook_({ title: 'Qualcosa', author: 'Solo Uno' }, idx)],
+    [],
+    'one book of theirs is not enough',
+  );
+  assert.deepEqual(
+    [...c.authorSubjects_('Pinin Carpi, Altro Autore', idx)],
+    ['Ragazzi', 'Narrativa'],
+    'the first author',
+  );
 });
 
 t('scanIsbn: duplicate, then a found book with cover and subjects', () => {
   assert.equal(post({ action: 'scanIsbn', token: T, isbn: FIRST.isbn, library: 'x' }).status, 'duplicate');
-  const R2 = makeRuntime({ fetch: (url) => sbn(url) || (url.includes('ibs.it') ? img(jpeg(536, 800)) : { code: 404 }) });
+  const R2 = makeRuntime({
+    fetch: (url) => sbn(url) || (url.includes('ibs.it') ? img(jpeg(536, 800)) : { code: 404 }),
+  });
   const r = R2.post({ action: 'scanIsbn', token: T, isbn: '9788845292613', library: 'Libreria - ingresso' });
   assert.equal(r.status, 'added');
   assert.equal(r.book.t, 'Il nome della rosa');
@@ -475,7 +725,14 @@ t('scanIsbn: duplicate, then a found book with cover and subjects', () => {
 });
 
 t('scanIsbn: not found goes to ToReview, the app lists it, typing it in clears it', () => {
-  const R3 = makeRuntime({ fetch: (url) => (url.includes('opac.sbn.it') ? { code: 200, body: { briefRecords: [] } } : url.includes('openlibrary.org/api') ? { code: 200, body: {} } : { code: 404, body: '' }) });
+  const R3 = makeRuntime({
+    fetch: (url) =>
+      url.includes('opac.sbn.it')
+        ? { code: 200, body: { briefRecords: [] } }
+        : url.includes('openlibrary.org/api')
+          ? { code: 200, body: {} }
+          : { code: 404, body: '' },
+  });
   let r = R3.post({ action: 'scanIsbn', token: T, isbn: '9791255022077', library: 'Libreria - ingresso' });
   assert.equal(r.status, 'notFound');
   assert.equal(R3.sheets.ToReview.getLastRow(), 2);
@@ -485,7 +742,13 @@ t('scanIsbn: not found goes to ToReview, the app lists it, typing it in clears i
   assert.equal(review[0].library, 'Libreria - ingresso');
   assert.equal(review[0].status, 'Manca Titolo');
   assert.match(review[0].added, /^\d{4}-\d\d-\d\d$/);
-  r = R3.post({ action: 'addBook', token: T, title: 'Scritto a mano', isbn: '979-12-5502-207-7', shelf: 'Libreria - ingresso' });
+  r = R3.post({
+    action: 'addBook',
+    token: T,
+    title: 'Scritto a mano',
+    isbn: '979-12-5502-207-7',
+    shelf: 'Libreria - ingresso',
+  });
   assert.equal(r.book.t, 'Scritto a mano');
   assert.equal(R3.get({ action: 'books' }).review.length, 0, 'the ISBN left ToReview');
   R3.post({ action: 'scanIsbn', token: T, isbn: '9780000000002', library: '' });
@@ -498,7 +761,21 @@ t('backfill: covers and subjects, only the same book by title, resumes, then pau
     fetch: (url) => {
       const s = sbn(url);
       if (s) return s;
-      if (url.includes('googleapis.com/books') && url.includes('intitle')) return { code: 200, body: { items: [{ volumeInfo: { title: 'Un altro libro', authors: ['Nessuno'], imageLinks: { thumbnail: 'http://books.google.com/wrong' } } }] } };
+      if (url.includes('googleapis.com/books') && url.includes('intitle'))
+        return {
+          code: 200,
+          body: {
+            items: [
+              {
+                volumeInfo: {
+                  title: 'Un altro libro',
+                  authors: ['Nessuno'],
+                  imageLinks: { thumbnail: 'http://books.google.com/wrong' },
+                },
+              },
+            ],
+          },
+        };
       if (url.includes('ibs.it')) return img(jpeg(536, 760));
       return { code: 404, body: '' };
     },
@@ -514,9 +791,18 @@ t('backfill: covers and subjects, only the same book by title, resumes, then pau
   const books = R4.get({ action: 'books' }).books;
   assert.ok(!books.some((b) => (b.cover || '').includes('wrong')));
   const isbn13 = books.filter((b) => /^97[89]\d{10}$/.test(String(b.isbn).replace(/[^0-9]/g, '')));
-  assert.ok(isbn13.every((b) => b.cover && R4.ctx.isClassified_(b.subjects)), 'every ISBN book got the mocked cover and subjects from the list');
-  assert.ok(isbn13.filter((b) => !BOOKS.find((x) => x.r === b.r).subjects).every((b) => b.subjects === 'Narrativa'), 'books without headings got their Dewey subject');
-  assert.ok(books.filter((b) => !b.isbn).every((b) => !b.cover), 'title-only books never take a non-matching hit');
+  assert.ok(
+    isbn13.every((b) => b.cover && R4.ctx.isClassified_(b.subjects)),
+    'every ISBN book got the mocked cover and subjects from the list',
+  );
+  assert.ok(
+    isbn13.filter((b) => !BOOKS.find((x) => x.r === b.r).subjects).every((b) => b.subjects === 'Narrativa'),
+    'books without headings got their Dewey subject',
+  );
+  assert.ok(
+    books.filter((b) => !b.isbn).every((b) => !b.cover),
+    'title-only books never take a non-matching hit',
+  );
 });
 
 t('review fixes: BookIDs never reused, a gone BookID is not a title, reads before prepareSheet', () => {
@@ -531,7 +817,11 @@ t('review fixes: BookIDs never reused, a gone BookID is not a title, reads befor
   R7.post({ action: 'deleteBook', token: T, id: a });
   const b = R7.post({ action: 'addBook', token: T, title: 'Dopo' }).book.id;
   assert.notEqual(a, b, 'the deleted BookID is not given again');
-  assert.match(R7.post({ action: 'deleteBook', token: T, id: a, title: 'Dopo' }).error, /book not found/, 'an id nobody has is never matched by title');
+  assert.match(
+    R7.post({ action: 'deleteBook', token: T, id: a, title: 'Dopo' }).error,
+    /book not found/,
+    'an id nobody has is never matched by title',
+  );
   assert.deepEqual([...R7.ctx.deweySubjects_('945.092')], ['Storia']);
 });
 
@@ -541,7 +831,8 @@ t('review fixes: a row deleted during a lookup is never written over', () => {
   R8 = makeRuntime({
     fetch: (url) => {
       // While the trigger is looking the ISBN up, the app deletes a row above it.
-      if (url.includes('search.json') && R8.sheets.Books._data()[1][1] === FIRST.t) R8.post({ action: 'deleteBook', token: T, row: 2, title: FIRST.t });
+      if (url.includes('search.json') && R8.sheets.Books._data()[1][1] === FIRST.t)
+        R8.post({ action: 'deleteBook', token: T, row: 2, title: FIRST.t });
       return sbn(url) || { code: 404 };
     },
   });
@@ -553,12 +844,23 @@ t('review fixes: a row deleted during a lookup is never written over', () => {
   R8.sheets.Books._data()[last - 1][1] = '';
   R8.ctx.runEnrichmentBatch();
   const books = R8.get({ action: 'books' }).books;
-  assert.ok(books.some((b) => b.t === victim.t), 'the book that moved up keeps its title');
-  assert.ok(books.some((b) => b.t === 'Il nome della rosa' && b.isbn === '9788845292613'), 'the pending row got the lookup');
+  assert.ok(
+    books.some((b) => b.t === victim.t),
+    'the book that moved up keeps its title',
+  );
+  assert.ok(
+    books.some((b) => b.t === 'Il nome della rosa' && b.isbn === '9788845292613'),
+    'the pending row got the lookup',
+  );
 });
 
 t('review fixes: one dead host does not lose the other covers', () => {
-  const R9 = makeRuntime({ fetch: (url) => { if (url.includes('libraccio')) throw new Error('DNS'); return url.includes('ibs.it') ? img(jpeg(536, 760)) : { code: 404 }; } });
+  const R9 = makeRuntime({
+    fetch: (url) => {
+      if (url.includes('libraccio')) throw new Error('DNS');
+      return url.includes('ibs.it') ? img(jpeg(536, 760)) : { code: 404 };
+    },
+  });
   assert.match(R9.ctx.findCoverForBook_({ isbn: '9788804709671' }), /ibs\.it/);
 });
 
@@ -606,10 +908,21 @@ t('Unisci i doppioni: same edition merged into one row, loans and reads follow, 
   assert.equal(dilexit.length, 3);
   const [keep, other] = dilexit;
   R6.post({ action: 'setRead', token: T, id: other.id, member: 'Elena', date: '2026-03-01' });
-  R6.post({ action: 'lendBook', token: T, id: other.id, title: other.t, library: other.l, lentBy: 'Marco', borrowedBy: 'Luca' });
+  R6.post({
+    action: 'lendBook',
+    token: T,
+    id: other.id,
+    title: other.t,
+    library: other.l,
+    lentBy: 'Marco',
+    borrowedBy: 'Luca',
+  });
   const plan = R6.ctx.duplicatesPlan_(ss);
   assert.equal(plan.merge.length, 10);
-  assert.ok(plan.doubtful.some((g) => g.title === 'Titolo 530' && /titoli diversi/.test(g.why)), 'same ISBN, another book: not merged');
+  assert.ok(
+    plan.doubtful.some((g) => g.title === 'Titolo 530' && /titoli diversi/.test(g.why)),
+    'same ISBN, another book: not merged',
+  );
   assert.ok(plan.doubtful.some((g) => g.title === 'Titolo 417' && /senza scaffale/.test(g.why)));
   assert.ok(!plan.merge.some((g) => /^Titolo 325\b/.test(g.title)), 'another edition is another book');
   const r = R6.ctx.mergeDuplicates_(ss);
@@ -623,7 +936,10 @@ t('Unisci i doppioni: same edition merged into one row, loans and reads follow, 
   assert.equal(d[0].copies, 4);
   assert.ok(d[0].a, 'a blank author filled from the other rows');
   assert.equal(d[0].rd.Elena, '2026-03-01', 'reads follow the book');
-  assert.ok(R6.get({ action: 'books' }).loans.some((l) => l.borrowedBy === 'Luca' && l.bookId === keep.id), 'loans follow the book');
+  assert.ok(
+    R6.get({ action: 'books' }).loans.some((l) => l.borrowedBy === 'Luca' && l.bookId === keep.id),
+    'loans follow the book',
+  );
   const barz = after.filter((b) => b.t === 'Titolo 546');
   assert.equal(barz.length, 1);
   assert.equal(barz[0].copies, 3);
@@ -633,13 +949,19 @@ t('Unisci i doppioni: same edition merged into one row, loans and reads follow, 
 t('onEdit: a shelf added by hand raises Copies', () => {
   const R7 = makeRuntime();
   R7.prepare();
-  const sh = R7.sheets.Books, h = sh._data()[0];
-  const lib = h.indexOf('Library') + 1, cp = h.indexOf('Copies') + 1;
+  const sh = R7.sheets.Books,
+    h = sh._data()[0];
+  const lib = h.indexOf('Library') + 1,
+    cp = h.indexOf('Copies') + 1;
   sh.getRange(2, lib).setValue('Cubotti - soggiorno, Libreria - ingresso, Mensola - corridoio');
-  R7.ctx.onEdit({ range: { getSheet: () => sh, getRow: () => 2, getColumn: () => lib, getNumRows: () => 1, getNumColumns: () => 1 } });
+  R7.ctx.onEdit({
+    range: { getSheet: () => sh, getRow: () => 2, getColumn: () => lib, getNumRows: () => 1, getNumColumns: () => 1 },
+  });
   assert.equal(sh.getRange(2, cp).getValue(), 3);
   sh.getRange(2, cp).setValue(5);
-  R7.ctx.onEdit({ range: { getSheet: () => sh, getRow: () => 2, getColumn: () => cp, getNumRows: () => 1, getNumColumns: () => 1 } });
+  R7.ctx.onEdit({
+    range: { getSheet: () => sh, getRow: () => 2, getColumn: () => cp, getNumRows: () => 1, getNumColumns: () => 1 },
+  });
   assert.equal(sh.getRange(2, cp).getValue(), 5, 'more copies than shelves is fine');
 });
 
@@ -650,7 +972,10 @@ t('titles: "Titolo : sottotitolo" becomes "Titolo. Sottotitolo", everywhere a ti
   assert.equal(tidy('Il titolo : la sua spiegazione'), 'Il titolo. La sua spiegazione');
   assert.equal(tidy('La lancia di Longino: la storia'), 'La lancia di Longino. La storia');
   assert.equal(tidy("C'è una domanda? : la risposta"), "C'è una domanda? La risposta");
-  assert.equal(tidy('La crepa e la luce : sulla strada : la mia storia'), 'La crepa e la luce. Sulla strada. La mia storia');
+  assert.equal(
+    tidy('La crepa e la luce : sulla strada : la mia storia'),
+    'La crepa e la luce. Sulla strada. La mia storia',
+  );
   assert.equal(tidy('Il sorriso : [il racconto]'), 'Il sorriso. [Il racconto]');
   assert.equal(tidy('Un viaggio : 17 giorni in mare'), 'Un viaggio. 17 giorni in mare');
   assert.equal(tidy('Alle 12:30 : un giorno'), 'Alle 12:30. Un giorno');
@@ -677,7 +1002,10 @@ t('authors: "Nome Cognome", without the catalogue\'s dates, one spelling per per
   R8.prepare();
   const tidy = R8.ctx.tidyAuthor_;
   assert.equal(R8.ctx.formatAuthorName_('Eco, Umberto <1932-2016>'), 'Umberto Eco');
-  assert.equal(R8.ctx.formatAuthorName_('Rossi, Laura <traduttrice>; Bianchi, Cristina <1964- >'), 'Laura Rossi, Cristina Bianchi');
+  assert.equal(
+    R8.ctx.formatAuthorName_('Rossi, Laura <traduttrice>; Bianchi, Cristina <1964- >'),
+    'Laura Rossi, Cristina Bianchi',
+  );
   assert.equal(tidy('Maurice <1864-1941> Leblanc'), 'Maurice Leblanc', 'already turned round by an older version');
   assert.equal(tidy('Cristiana <1970 - > Valentini'), 'Cristiana Valentini');
   assert.equal(tidy('J.K. Rowling, John Tiffany'), 'J. K. Rowling, John Tiffany');
@@ -695,21 +1023,62 @@ t('authors: "Nome Cognome", without the catalogue\'s dates, one spelling per per
   assert.equal(tidy('Mary Pope Osborne'), 'Mary Pope Osborne');
   assert.equal(R8.ctx.formatAuthorName_('Benedictus <papa ; 16.>'), 'Papa Benedetto XVI');
   // From SBN, through the scanner.
-  const R2 = makeRuntime({ fetch: (url) => (url.includes('search.json') ? { code: 200, body: { briefRecords: [{ titolo: 'Arsenio Lupin', autorePrincipale: 'Leblanc, Maurice <1864-1941>', pubblicazione: 'Milano : Mondadori, 1990' }] } } : { code: 404 }) });
-  assert.equal(R2.post({ action: 'scanIsbn', token: T, isbn: '9788804000000', library: 'Libreria - ingresso' }).book.a, 'Maurice Leblanc');
+  const R2 = makeRuntime({
+    fetch: (url) =>
+      url.includes('search.json')
+        ? {
+            code: 200,
+            body: {
+              briefRecords: [
+                {
+                  titolo: 'Arsenio Lupin',
+                  autorePrincipale: 'Leblanc, Maurice <1864-1941>',
+                  pubblicazione: 'Milano : Mondadori, 1990',
+                },
+              ],
+            },
+          }
+        : { code: 404 },
+  });
+  assert.equal(
+    R2.post({ action: 'scanIsbn', token: T, isbn: '9788804000000', library: 'Libreria - ingresso' }).book.a,
+    'Maurice Leblanc',
+  );
   // New rows and edits.
-  let r = R8.post({ action: 'addBook', token: T, title: 'Nuovo', author: 'Mario <1950-> Rossi', shelf: 'Libreria - ingresso' });
+  let r = R8.post({
+    action: 'addBook',
+    token: T,
+    title: 'Nuovo',
+    author: 'Mario <1950-> Rossi',
+    shelf: 'Libreria - ingresso',
+  });
   assert.equal(r.book.a, 'Mario Rossi');
   r = R8.post({ action: 'updateBook', token: T, id: r.book.id, patch: { author: 'C.S. Lewis' } });
   assert.equal(r.book.a, 'C. S. Lewis');
   // The one-time job: tidied, and a person written two ways takes the spelling most books use.
   const ss = R8.ctx.SpreadsheetApp.openById();
-  const add = (author) => R8.post({ action: 'addBook', token: T, title: 'Un libro ' + author, shelf: 'Libreria - ingresso' }).book;
-  const rows = ['J. K. Rowling', 'J. K. Rowling', 'Cristina Pérez', 'Cristina Pérez'].map(add)
+  const add = (author) =>
+    R8.post({ action: 'addBook', token: T, title: 'Un libro ' + author, shelf: 'Libreria - ingresso' }).book;
+  const rows = ['J. K. Rowling', 'J. K. Rowling', 'Cristina Pérez', 'Cristina Pérez']
+    .map(add)
     .concat([add('J.K. Rowling, Jack Thorne'), add('Cristina Perez')]);
-  const t = R8.ctx._booksTable_(ss), c = t.col('author');
-  const raw = ['J. K. Rowling', 'J. K. Rowling', 'Cristina Pérez', 'Cristina Pérez', 'J.K. Rowling; Jack Thorne', 'Cristina Perez', 'Lia <1931- > Levi',
-    'T. T. Sutherland', 'T. T. Sutherland', 'Tui T. Sutherland', 'J. Smith', 'John Smith', 'Jane Smith'];
+  const t = R8.ctx._booksTable_(ss),
+    c = t.col('author');
+  const raw = [
+    'J. K. Rowling',
+    'J. K. Rowling',
+    'Cristina Pérez',
+    'Cristina Pérez',
+    'J.K. Rowling; Jack Thorne',
+    'Cristina Perez',
+    'Lia <1931- > Levi',
+    'T. T. Sutherland',
+    'T. T. Sutherland',
+    'Tui T. Sutherland',
+    'J. Smith',
+    'John Smith',
+    'Jane Smith',
+  ];
   while (rows.length < raw.length) rows.push(add('x' + rows.length));
   rows.forEach((b, k) => t.sheet.getRange(b.r, c + 1).setValue(raw[k])); // as typed by hand
   assert.ok(R8.ctx.tidyAuthors_(ss) >= 3);
@@ -718,7 +1087,11 @@ t('authors: "Nome Cognome", without the catalogue\'s dates, one spelling per per
   assert.equal(by(rows[5]), 'Cristina Pérez');
   assert.equal(by(rows[6]), 'Lia Levi');
   assert.equal(by(rows[9]), 'T. T. Sutherland', 'initials and the full name: one person');
-  assert.deepEqual([10, 11, 12].map((k) => by(rows[k])), ['J. Smith', 'John Smith', 'Jane Smith'], 'J. could be either: left alone');
+  assert.deepEqual(
+    [10, 11, 12].map((k) => by(rows[k])),
+    ['J. Smith', 'John Smith', 'Jane Smith'],
+    'J. could be either: left alone',
+  );
   assert.equal(R8.ctx.authorsToTidy_(ss).length, 0, 'nothing left the second time');
 });
 
@@ -726,18 +1099,50 @@ t('no author: songbooks, dictionaries, Bibles… get AA.VV., a book by someone n
   const R = makeRuntime();
   R.prepare();
   const c = R.ctx;
-  ['Canti Blu', 'Liederbuch', 'Dizionario Garzanti Italiano Francese', 'Italian Dictionary', 'La mia prima enciclopedia', 'Vangeli e Atti degli apostoli', 'Le patenti A e B', 'Le mille e una notte - volume I', 'Triduo pasquale ambrosiano']
-    .forEach((x) => assert.ok(c.isAuthorless_(x), x));
-  ['Niente di nuovo sul fronte occidentale', 'Il gigante egoista', 'Cantare insieme', 'Canon EOS Digital Rebel XT'].forEach((x) => assert.ok(!c.isAuthorless_(x), x));
+  [
+    'Canti Blu',
+    'Liederbuch',
+    'Dizionario Garzanti Italiano Francese',
+    'Italian Dictionary',
+    'La mia prima enciclopedia',
+    'Vangeli e Atti degli apostoli',
+    'Le patenti A e B',
+    'Le mille e una notte - volume I',
+    'Triduo pasquale ambrosiano',
+  ].forEach((x) => assert.ok(c.isAuthorless_(x), x));
+  [
+    'Niente di nuovo sul fronte occidentale',
+    'Il gigante egoista',
+    'Cantare insieme',
+    'Canon EOS Digital Rebel XT',
+  ].forEach((x) => assert.ok(!c.isAuthorless_(x), x));
   // New rows: only when the author is empty.
-  assert.equal(R.post({ action: 'addBook', token: T, title: 'Canti 2024', shelf: 'Libreria - ingresso' }).book.a, 'AA.VV.');
-  assert.equal(R.post({ action: 'addBook', token: T, title: 'Canto di Natale', author: 'Charles Dickens', shelf: 'Libreria - ingresso' }).book.a, 'Charles Dickens');
+  assert.equal(
+    R.post({ action: 'addBook', token: T, title: 'Canti 2024', shelf: 'Libreria - ingresso' }).book.a,
+    'AA.VV.',
+  );
+  assert.equal(
+    R.post({
+      action: 'addBook',
+      token: T,
+      title: 'Canto di Natale',
+      author: 'Charles Dickens',
+      shelf: 'Libreria - ingresso',
+    }).book.a,
+    'Charles Dickens',
+  );
   // Rows already there: the backfill and tidyAuthors.
   const ss = c.SpreadsheetApp.openById();
-  const t = c._booksTable_(ss), ca = t.col('author');
+  const t = c._booksTable_(ss),
+    ca = t.col('author');
   const songs = R.post({ action: 'addBook', token: T, title: 'Songbook', shelf: 'Libreria - ingresso' }).book;
   const dict = R.post({ action: 'addBook', token: T, title: 'Dizionario Spagnolo', shelf: 'Libreria - ingresso' }).book;
-  const novel = R.post({ action: 'addBook', token: T, title: 'Un romanzo qualunque', shelf: 'Libreria - ingresso' }).book;
+  const novel = R.post({
+    action: 'addBook',
+    token: T,
+    title: 'Un romanzo qualunque',
+    shelf: 'Libreria - ingresso',
+  }).book;
   [songs, dict, novel].forEach((b) => t.sheet.getRange(b.r, ca + 1).setValue(''));
   assert.ok(c.tidyAuthors_(ss) >= 2);
   const now = (b) => R.get({ action: 'books' }).books.find((x) => x.id === b.id).a;
@@ -747,7 +1152,8 @@ t('no author: songbooks, dictionaries, Bibles… get AA.VV., a book by someone n
   t.sheet.getRange(songs.r, ca + 1).setValue('');
   c.PropertiesService.getScriptProperties().deleteProperty('BACKFILL_NEXT_PASS');
   let guard = 0;
-  do c.backfillBooks(); while (R.props.BACKFILL_CURSOR !== '2' && guard++ < 100);
+  do c.backfillBooks();
+  while (R.props.BACKFILL_CURSOR !== '2' && guard++ < 100);
   assert.equal(now(songs), 'AA.VV.', 'the backfill does it too');
 });
 
@@ -756,7 +1162,7 @@ t('Da leggere: on and off per person, and off once finished', () => {
   R8.prepare();
   const [a, b] = R8.get({ action: 'books' }).books;
   let r = R8.post({ action: 'setToRead', token: T, id: a.id, member: 'Marco' });
-  assert.ok(r.book.tr && 'Marco' in r.book.tr, 'on Marco\'s list');
+  assert.ok(r.book.tr && 'Marco' in r.book.tr, "on Marco's list");
   assert.match(r.book.tr.Marco, /^\d{4}-\d{2}-\d{2}$/);
   R8.post({ action: 'setToRead', token: T, id: a.id, member: 'Mamma' });
   R8.post({ action: 'setToRead', token: T, id: b.id, member: 'Marco' });
@@ -817,10 +1223,14 @@ t('Sto leggendo lives in ReadLog: Started without Finished; finishing closes the
   assert.ok(head('ReadLog', R14).includes('Started'));
   r = R14.post({ action: 'setReading', token: T, id: a.id, member: 'Marco', date: '2026-11-15' });
   assert.equal(r.book.rn.Marco, '2026-11-15', 'the start date can be moved back');
-  r = R14.post({ action: 'setReading', token: T, id: a.id, member: 'Mamma' });
+  R14.post({ action: 'setReading', token: T, id: a.id, member: 'Mamma' });
   r = R14.post({ action: 'setReading', token: T, id: a.id, member: 'Mamma', on: false });
   assert.deepEqual(Object.keys(r.book.rn), ['Marco']);
-  const rows = () => R14.sheets.ReadLog.getDataRange().getValues().slice(1).filter((x) => x[0] === a.id);
+  const rows = () =>
+    R14.sheets.ReadLog.getDataRange()
+      .getValues()
+      .slice(1)
+      .filter((x) => x[0] === a.id);
   assert.equal(rows().length, 1, 'stopping removes only that row');
   r = R14.post({ action: 'setRead', token: T, id: a.id, member: 'Marco', date: '2026-12-08' });
   assert.equal(r.book.rn, undefined, 'finished: no longer reading');
@@ -836,13 +1246,20 @@ t('Sto leggendo lives in ReadLog: Started without Finished; finishing closes the
   assert.equal(r.rn.Marco, '2026-12-09', 'the re-read in progress stays');
   R14.post({ action: 'setReading', token: T, id: b.id, member: 'Marco' });
   R14.post({ action: 'deleteBook', token: T, id: b.id });
-  assert.ok(!R14.sheets.ReadLog.getDataRange().getValues().some((x) => x[0] === b.id), 'a deleted book leaves ReadLog');
+  assert.ok(
+    !R14.sheets.ReadLog.getDataRange()
+      .getValues()
+      .some((x) => x[0] === b.id),
+    'a deleted book leaves ReadLog',
+  );
 });
 
 t('Importa letture: reads and Da leggere added once, unknown BookIDs and finished books skipped', () => {
   const R9 = makeRuntime();
   R9.prepare();
-  const ids = R9.get({ action: 'books' }).books.filter((x) => !x.rb).map((x) => x.id);
+  const ids = R9.get({ action: 'books' })
+    .books.filter((x) => !x.rb)
+    .map((x) => x.id);
   R9.post({ action: 'setRead', token: T, id: ids[2], member: 'Marco', date: '2020-01-01' });
   const items = [
     { id: ids[0], reader: 'Marco', list: 'read', date: '2024-12-14' },
@@ -872,7 +1289,13 @@ t('digital books: Format column, digital-only rows count no paper copy, formats 
   const R10 = makeRuntime();
   R10.prepare();
   assert.ok(!head('Books', R10).includes('Format'), 'no column until a digital book arrives');
-  let r = R10.post({ action: 'addBook', token: T, title: 'Il Signore degli Anelli', author: 'J. R. R. Tolkien', format: 'kindle, epub' });
+  let r = R10.post({
+    action: 'addBook',
+    token: T,
+    title: 'Il Signore degli Anelli',
+    author: 'J. R. R. Tolkien',
+    format: 'kindle, epub',
+  });
   assert.equal(r.book.f, 'Kindle, eBook');
   assert.equal(r.book.l, undefined, 'no shelf');
   assert.equal(r.book.copies, undefined);
@@ -890,7 +1313,15 @@ t('digital books: Format column, digital-only rows count no paper copy, formats 
 t('books lent to us: Da altri + BorrowedFrom, read like any book, dropped once it is ours', () => {
   const R = makeRuntime();
   R.prepare();
-  let r = R.post({ action: 'addBook', token: T, title: 'Stoner', author: 'John Williams', isbn: '9788806226398', format: 'da altri', borrowedFrom: 'Zia Carla' });
+  let r = R.post({
+    action: 'addBook',
+    token: T,
+    title: 'Stoner',
+    author: 'John Williams',
+    isbn: '9788806226398',
+    format: 'da altri',
+    borrowedFrom: 'Zia Carla',
+  });
   assert.equal(r.book.f, 'Da altri');
   assert.equal(r.book.bf, 'Zia Carla');
   assert.equal(r.book.l, undefined, 'no shelf');
@@ -901,19 +1332,41 @@ t('books lent to us: Da altri + BorrowedFrom, read like any book, dropped once i
   let b = R.get({ action: 'books' }).books.find((x) => x.id === id);
   assert.equal(b.rd.Marco, '2026-11-02');
   // We bought it: a copy on a shelf makes it ours, with one copy (not two).
-  r = R.post({ action: 'addCopyToShelf', token: T, id, title: 'Stoner', isbn: '9788806226398', library: 'Cubotti - soggiorno' });
+  r = R.post({
+    action: 'addCopyToShelf',
+    token: T,
+    id,
+    title: 'Stoner',
+    isbn: '9788806226398',
+    library: 'Cubotti - soggiorno',
+  });
   assert.equal(r.book.l, 'Cubotti - soggiorno');
   assert.equal(r.book.f, undefined, 'Da altri dropped');
   assert.equal(r.book.bf, undefined, 'who lent it dropped');
   assert.equal(r.book.copies, undefined, 'one copy');
   assert.equal(r.book.rd.Marco, '2026-11-02', 'the read stays');
   // Bought on Kindle instead: Kindle stays, Da altri goes.
-  r = R.post({ action: 'addBook', token: T, title: 'Il nome della rosa', author: 'Umberto Eco', format: 'Da altri', borrowedFrom: 'Luca' });
+  r = R.post({
+    action: 'addBook',
+    token: T,
+    title: 'Il nome della rosa',
+    author: 'Umberto Eco',
+    format: 'Da altri',
+    borrowedFrom: 'Luca',
+  });
   r = R.post({ action: 'updateBook', token: T, id: r.book.id, patch: { format: 'Da altri, Kindle' } });
   assert.equal(r.book.f, 'Kindle');
   assert.equal(r.book.bf, undefined);
   // Added straight onto a shelf: never "Da altri".
-  r = R.post({ action: 'addBook', token: T, title: 'Lessico famigliare', author: 'Natalia Ginzburg', shelf: 'Cubotti - soggiorno', format: 'Da altri', borrowedFrom: 'Luca' });
+  r = R.post({
+    action: 'addBook',
+    token: T,
+    title: 'Lessico famigliare',
+    author: 'Natalia Ginzburg',
+    shelf: 'Cubotti - soggiorno',
+    format: 'Da altri',
+    borrowedFrom: 'Luca',
+  });
   assert.equal(r.book.f, undefined);
   assert.equal(r.book.bf, undefined);
 });
@@ -933,12 +1386,28 @@ t('borrowers: everyone a book was ever lent to, returned loans too, the latest f
 t('Non è più nostro (F1): the row stays with its reads, out of the shelves; a shelf brings it back', () => {
   const R = makeRuntime();
   R.prepare();
-  let r = R.post({ action: 'addBook', token: T, title: 'Stoner', author: 'John Williams', isbn: '9788806226398', shelf: 'Cubotti - soggiorno', copies: 2 });
+  let r = R.post({
+    action: 'addBook',
+    token: T,
+    title: 'Stoner',
+    author: 'John Williams',
+    isbn: '9788806226398',
+    shelf: 'Cubotti - soggiorno',
+    copies: 2,
+  });
   const id = r.book.id;
   R.post({ action: 'setRead', token: T, id, member: 'Marco', read: true, date: '2026-11-02' });
   R.post({ action: 'setToRead', token: T, id, member: 'Sara', on: true });
   // On loan: refused, like Rimuovi.
-  const loan = R.post({ action: 'lendBook', token: T, id, title: 'Stoner', borrowedBy: 'Luca', lentBy: 'Marco', library: 'Cubotti - soggiorno' });
+  const loan = R.post({
+    action: 'lendBook',
+    token: T,
+    id,
+    title: 'Stoner',
+    borrowedBy: 'Luca',
+    lentBy: 'Marco',
+    library: 'Cubotti - soggiorno',
+  });
   assert.match(R.post({ action: 'markGone', token: T, id, reason: 'Regalato' }).error, /prestito/);
   R.post({ action: 'returnBook', token: T, loanId: loan.loanId, id, title: 'Stoner' });
   r = R.post({ action: 'markGone', token: T, id, reason: 'Regalato' });
@@ -948,9 +1417,19 @@ t('Non è più nostro (F1): the row stays with its reads, out of the shelves; a 
   assert.equal(r.book.rd.Marco, '2026-11-02', 'the read stays');
   assert.ok(r.book.tr.Sara, 'Da leggere stays');
   assert.ok(head('Books', R).includes('Gone'));
-  assert.ok(R.sheets.ReadLog._data().some((row) => row[0] === id), 'ReadLog untouched');
+  assert.ok(
+    R.sheets.ReadLog._data().some((row) => row[0] === id),
+    'ReadLog untouched',
+  );
   // Found again on a shelf: ours, one copy (not three), Gone cleared.
-  r = R.post({ action: 'addCopyToShelf', token: T, id, title: 'Stoner', isbn: '9788806226398', library: 'Cubotti - soggiorno' });
+  r = R.post({
+    action: 'addCopyToShelf',
+    token: T,
+    id,
+    title: 'Stoner',
+    isbn: '9788806226398',
+    library: 'Cubotti - soggiorno',
+  });
   assert.equal(r.book.g, undefined);
   assert.equal(r.book.l, 'Cubotti - soggiorno');
   assert.equal(r.book.copies, undefined, 'one copy');
@@ -960,7 +1439,14 @@ t('Non è più nostro (F1): the row stays with its reads, out of the shelves; a 
 t('a book lent to us, given back (Restituito): it stays Da altri with its reads; a blank reason undoes it', () => {
   const R = makeRuntime();
   R.prepare();
-  let r = R.post({ action: 'addBook', token: T, title: 'Stoner', author: 'John Williams', format: 'Da altri', borrowedFrom: 'Zia Carla' });
+  let r = R.post({
+    action: 'addBook',
+    token: T,
+    title: 'Stoner',
+    author: 'John Williams',
+    format: 'Da altri',
+    borrowedFrom: 'Zia Carla',
+  });
   const id = r.book.id;
   R.post({ action: 'setRead', token: T, id, member: 'Marco', read: true, date: '2026-11-02' });
   r = R.post({ action: 'markGone', token: T, id, reason: 'Restituito' });
@@ -986,7 +1472,10 @@ t('Rifai i menu a tendina: a dropdown already there (Chip, multiple) is left alo
   const r = R.ctx.setupDropdowns_(ss);
   assert.equal(V[col('Format')], chips, 'Format untouched');
   assert.ok(V[col('Library')].chip, 'Library keeps its chips');
-  assert.deepEqual([...r.missing.find((m) => m.sheet === 'Books' && m.column === 'Format').values], ['Apple Books', 'Audiolibro', 'Da altri']);
+  assert.deepEqual(
+    [...r.missing.find((m) => m.sheet === 'Books' && m.column === 'Format').values],
+    ['Apple Books', 'Audiolibro', 'Da altri'],
+  );
   assert.ok(!r.missing.some((m) => m.column === 'Library'), 'Library has every shelf');
   assert.equal(r.set, 0, 'every column already had one');
   delete V[col('Held By')];
@@ -1000,9 +1489,25 @@ t('Importa letture: new digital books once, a Kindle copy added to a paper book,
   const paper = R11.get({ action: 'books' }).books.find((b) => !b.rb && b.l);
   const items = [
     { id: paper.id, format: 'Kindle' },
-    { book: { title: 'A Wrinkle in Time', author: "Madeleine L'Engle", isbn: '' }, format: 'Kindle', reader: 'Marco', list: 'read', date: '2018-04-23' },
-    { book: { title: 'The Hobbit', author: 'J.R.R. Tolkien', isbn: '9780261102217' }, format: 'ebook', reader: 'Marco', list: 'own' },
-    { book: { title: 'Christ, God\'s Companionship with Man', author: 'Luigi Giussani' }, format: 'Kindle', reader: 'Marco', list: 'toread' },
+    {
+      book: { title: 'A Wrinkle in Time', author: "Madeleine L'Engle", isbn: '' },
+      format: 'Kindle',
+      reader: 'Marco',
+      list: 'read',
+      date: '2018-04-23',
+    },
+    {
+      book: { title: 'The Hobbit', author: 'J.R.R. Tolkien', isbn: '9780261102217' },
+      format: 'ebook',
+      reader: 'Marco',
+      list: 'own',
+    },
+    {
+      book: { title: "Christ, God's Companionship with Man", author: 'Luigi Giussani' },
+      format: 'Kindle',
+      reader: 'Marco',
+      list: 'toread',
+    },
   ];
   const ss = R11.ctx.SpreadsheetApp.openById('x');
   const plan = R11.ctx.importPlan_(ss, items);
@@ -1025,7 +1530,9 @@ t('Importa letture: new digital books once, a Kindle copy added to a paper book,
 t('Importa letture: formats for one book add up across items; replace sets them outright', () => {
   const R12 = makeRuntime();
   R12.prepare();
-  const [a, b] = R12.get({ action: 'books' }).books.filter((x) => x.l).slice(0, 2);
+  const [a, b] = R12.get({ action: 'books' })
+    .books.filter((x) => x.l)
+    .slice(0, 2);
   const ss = R12.ctx.SpreadsheetApp.openById('x');
   R12.ctx.importReadings_(ss, R12.ctx.importPlan_(ss, [{ id: b.id, format: 'eBook' }]));
   const items = [
@@ -1034,7 +1541,13 @@ t('Importa letture: formats for one book add up across items; replace sets them 
     { id: b.id, format: 'Apple Books', replace: true },
   ];
   const plan = R12.ctx.importPlan_(ss, items);
-  assert.deepEqual(plan.formats.map((f) => ({ ...f })), [{ id: a.id, format: 'Kindle, Apple Books' }, { id: b.id, format: 'Apple Books' }]);
+  assert.deepEqual(
+    plan.formats.map((f) => ({ ...f })),
+    [
+      { id: a.id, format: 'Kindle, Apple Books' },
+      { id: b.id, format: 'Apple Books' },
+    ],
+  );
   R12.ctx.importReadings_(ss, plan);
   const books = R12.get({ action: 'books' }).books;
   assert.equal(books.find((x) => x.id === a.id).f, 'Kindle, Apple Books');
@@ -1050,7 +1563,20 @@ t('Importa letture reads the private Import tab', () => {
   const [a, b] = R13.get({ action: 'books' }).books.filter((x) => !x.rb);
   const sh = ss.insertSheet('Import');
   const rows = [
-    ['BookID', 'Reader', 'List', 'Date', 'Format', 'Replace', 'Title', 'Author', 'ISBN', 'Publisher', 'Year', 'Language'],
+    [
+      'BookID',
+      'Reader',
+      'List',
+      'Date',
+      'Format',
+      'Replace',
+      'Title',
+      'Author',
+      'ISBN',
+      'Publisher',
+      'Year',
+      'Language',
+    ],
     [a.id, 'Marco', 'read', new Date(2025, 2, 14, 12), '', '', '', '', '', '', '', ''],
     [b.id, 'Marco', 'toread', '', '', '', '', '', '', '', '', ''],
     [a.id, '', 'own', '', 'Kindle', 'sì', '', '', '', '', '', ''],
@@ -1083,7 +1609,11 @@ t('Rifai i menu a tendina: an older ReadLog gets Started before Finished, rows k
   R.ctx.setupDropdowns_(ss);
   const now = log.getDataRange().getValues();
   assert.deepEqual(head(), ['BookID', 'Reader', 'Started', 'Finished']);
-  assert.deepEqual(now.slice(1).map((r) => [r[0], r[1], r[3]]), old.slice(1).map((r) => [r[0], r[1], r[2]]), 'every read keeps its book, reader and date');
+  assert.deepEqual(
+    now.slice(1).map((r) => [r[0], r[1], r[3]]),
+    old.slice(1).map((r) => [r[0], r[1], r[2]]),
+    'every read keeps its book, reader and date',
+  );
   R.ctx.setupDropdowns_(ss);
   assert.deepEqual(head(), ['BookID', 'Reader', 'Started', 'Finished'], 'only once');
 });
@@ -1093,25 +1623,73 @@ t('Wishlist: add, no duplicates, change, remove, and off the list once bought', 
   R.prepare();
   assert.ok(!R.sheets.Wishlist, 'prepareSheet drops the empty old Wishlist');
   assert.deepEqual(R.get({ action: 'books' }).wish, []);
-  let r = R.post({ action: 'saveWish', token: T, title: 'Il nome della rosa', author: 'Umberto Eco', isbn: '8845292614', link: 'https://www.amazon.it/Il-nome-della-rosa/dp/8845292614/ref=sr_1_1?crid=X', requestedBy: 'Marco' });
-  assert.deepEqual(head('Wishlist', R), ['WishID', 'Title', 'Author', 'ISBN', 'Cover URL', 'Link', 'RequestedBy', 'Added', 'Notes']);
+  let r = R.post({
+    action: 'saveWish',
+    token: T,
+    title: 'Il nome della rosa',
+    author: 'Umberto Eco',
+    isbn: '8845292614',
+    link: 'https://www.amazon.it/Il-nome-della-rosa/dp/8845292614/ref=sr_1_1?crid=X',
+    requestedBy: 'Marco',
+  });
+  assert.deepEqual(head('Wishlist', R), [
+    'WishID',
+    'Title',
+    'Author',
+    'ISBN',
+    'Cover URL',
+    'Link',
+    'RequestedBy',
+    'Added',
+    'Notes',
+  ]);
   const w = r.wish;
   assert.equal(w.w, 'W0001');
   assert.equal(w.isbn, '9788845292613', 'ISBN-10 kept as 13');
   assert.equal(w.link, 'https://www.amazon.it/dp/8845292614', 'tracking stripped from the link');
   assert.equal(w.by, 'Marco');
   assert.match(w.added, /^\d{4}-\d{2}-\d{2}$/);
-  r = R.post({ action: 'saveWish', token: T, title: 'Il nome della rosa', isbn: '9788845292613', requestedBy: 'Mamma' });
+  r = R.post({
+    action: 'saveWish',
+    token: T,
+    title: 'Il nome della rosa',
+    isbn: '9788845292613',
+    requestedBy: 'Mamma',
+  });
   assert.ok(r.duplicate && r.wish.w === 'W0001', 'same ISBN: the one already there');
-  const b = R.post({ action: 'saveWish', token: T, title: 'Senza ISBN', author: 'Qualcuno', requestedBy: 'Mamma' }).wish;
+  const b = R.post({
+    action: 'saveWish',
+    token: T,
+    title: 'Senza ISBN',
+    author: 'Qualcuno',
+    requestedBy: 'Mamma',
+  }).wish;
   assert.equal(b.w, 'W0002');
-  assert.ok(R.post({ action: 'saveWish', token: T, title: 'senza isbn', author: 'qualcuno' }).duplicate, 'same title and author');
-  r = R.post({ action: 'saveWish', token: T, wishId: b.w, title: 'Senza ISBN', author: 'Qualcuno', notes: 'per Natale', requestedBy: 'Mamma' });
+  assert.ok(
+    R.post({ action: 'saveWish', token: T, title: 'senza isbn', author: 'qualcuno' }).duplicate,
+    'same title and author',
+  );
+  r = R.post({
+    action: 'saveWish',
+    token: T,
+    wishId: b.w,
+    title: 'Senza ISBN',
+    author: 'Qualcuno',
+    notes: 'per Natale',
+    requestedBy: 'Mamma',
+  });
   assert.equal(r.wish.notes, 'per Natale');
   assert.equal(R.get({ action: 'books' }).wish.length, 2);
 
   // Bought: added to Books with its wishId, or scanned with the same ISBN.
-  r = R.post({ action: 'addBook', token: T, title: 'Senza ISBN', author: 'Qualcuno', shelf: 'Libreria - ingresso', wishId: b.w });
+  r = R.post({
+    action: 'addBook',
+    token: T,
+    title: 'Senza ISBN',
+    author: 'Qualcuno',
+    shelf: 'Libreria - ingresso',
+    wishId: b.w,
+  });
   assert.deepEqual(r.wishGone, ['W0002']);
   R.ctx.lookupIsbn_ = () => ({ title: 'Il nome della rosa', author: 'Umberto Eco' });
   r = R.post({ action: 'scanIsbn', token: T, isbn: '9788845292613', library: 'Libreria - ingresso' });
@@ -1132,21 +1710,44 @@ t('Wishlist: an older sheet keeps its columns, rows without WishID still work', 
   const R = makeRuntime();
   const ss = R.ctx.SpreadsheetApp.openById();
   const sh = R.sheets.Wishlist;
-  sh.getRange(1, 1, 3, 4).setValues([['Title', 'Author', 'Priority', 'RequestedBy'], ['Vecchio', 'A', 1, 'Papà'], ['', '', '', '']]);
+  sh.getRange(1, 1, 3, 4).setValues([
+    ['Title', 'Author', 'Priority', 'RequestedBy'],
+    ['Vecchio', 'A', 1, 'Papà'],
+    ['', '', '', ''],
+  ]);
   let list = R.ctx.parseWishlist_(ss);
-  assert.deepEqual(list.map((w) => [w.w, w.t, w.by]), [['row:2', 'Vecchio', 'Papà']]);
-  const r = R.post({ action: 'saveWish', token: T, wishId: 'row:2', oldTitle: 'Vecchio', title: 'Vecchio', author: 'A', requestedBy: 'Papà', notes: 'n' });
+  assert.deepEqual(
+    list.map((w) => [w.w, w.t, w.by]),
+    [['row:2', 'Vecchio', 'Papà']],
+  );
+  const r = R.post({
+    action: 'saveWish',
+    token: T,
+    wishId: 'row:2',
+    oldTitle: 'Vecchio',
+    title: 'Vecchio',
+    author: 'A',
+    requestedBy: 'Papà',
+    notes: 'n',
+  });
   assert.equal(r.wish.w, 'W0001', 'gets an id when changed');
   assert.deepEqual(head('Wishlist', R).slice(0, 4), ['Title', 'Author', 'Priority', 'RequestedBy']);
   assert.equal(sh._data()[1][2], 1, 'Priority untouched');
-  assert.equal(R.post({ action: 'removeWish', token: T, wishId: 'row:2', title: 'Altro' }).removed, 0, 'a row id with the wrong title matches nothing');
+  assert.equal(
+    R.post({ action: 'removeWish', token: T, wishId: 'row:2', title: 'Altro' }).removed,
+    0,
+    'a row id with the wrong title matches nothing',
+  );
 });
 
 t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
   const pages = {
     'https://amzn.eu/d/abc1234': { code: 301, headers: { Location: 'https://www.amazon.it/dp/8845292614?ref=x' } },
     'https://amzn.eu/d/evil': { code: 301, headers: { Location: 'https://example.com/dp/8845292614' } },
-    'https://www.amazon.it/dp/B0CKINDLE1': { code: 200, body: '<span id="productTitle" class="a"> Un libro : solo Kindle </span>' },
+    'https://www.amazon.it/dp/B0CKINDLE1': {
+      code: 200,
+      body: '<span id="productTitle" class="a"> Un libro : solo Kindle </span>',
+    },
   };
   let route = (url) => pages[url] || { code: 404 };
   const R = makeRuntime({ fetch: (url) => route(url) });
@@ -1160,7 +1761,10 @@ t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
   assert.equal(ctx.isbnFromAsin_('8845292615'), '', 'bad check digit');
   assert.equal(ctx.isbnFromAsin_('B0CKINDLE1'), '');
 
-  ctx.lookupIsbn_ = (isbn) => (isbn === '9788845292613' ? { title: 'Il nome della rosa', author: 'Umberto Eco', coverUrl: 'https://c/x.jpg' } : null);
+  ctx.lookupIsbn_ = (isbn) =>
+    isbn === '9788845292613'
+      ? { title: 'Il nome della rosa', author: 'Umberto Eco', coverUrl: 'https://c/x.jpg' }
+      : null;
   let r = R.get({ action: 'amazon', url: 'Guarda questo! https://amzn.eu/d/abc1234' });
   assert.equal(r.isbn, '9788845292613');
   assert.equal(r.link, 'https://www.amazon.it/dp/8845292614');
@@ -1170,14 +1774,38 @@ t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
   r = R.get({ action: 'amazon', url: 'https://www.amazon.it/dp/B0CKINDLE1' });
   assert.equal(r.isbn, '');
   assert.equal(r.info, null);
-  r = R.get({ action: 'amazon', url: 'Un libro : Rossi, Mario: Amazon.it: Kindle Store https://www.amazon.it/dp/B0CKINDLE1' });
+  r = R.get({
+    action: 'amazon',
+    url: 'Un libro : Rossi, Mario: Amazon.it: Kindle Store https://www.amazon.it/dp/B0CKINDLE1',
+  });
   assert.deepEqual({ ...r.info }, { title: 'Un libro', author: 'Mario Rossi', coverUrl: '' });
   assert.ok(!R.fetched.slice(before).some((u) => u.includes('/dp/')), 'no product page fetched');
   // Only a title in the shared words: the author and the cover come from a search by title.
   pages['https://covers.example/kindle.jpg'] = img(jpeg(600, 900));
-  const search = (url) => (url.includes('googleapis.com/books') ? { code: 200, body: JSON.stringify({ items: [{ volumeInfo: { title: 'Un libro di prova', authors: ['Mario Rossi'], imageLinks: {} } }] }) }
-    : url.includes('openlibrary.org/search') ? { code: 200, body: JSON.stringify({ docs: [] }) }
-    : url.includes('itunes.apple.com') ? { code: 200, body: JSON.stringify({ results: [{ trackName: 'Un libro di prova', artistName: 'Mario Rossi', artworkUrl100: 'https://covers.example/kindle.jpg' }] }) } : null);
+  const search = (url) =>
+    url.includes('googleapis.com/books')
+      ? {
+          code: 200,
+          body: JSON.stringify({
+            items: [{ volumeInfo: { title: 'Un libro di prova', authors: ['Mario Rossi'], imageLinks: {} } }],
+          }),
+        }
+      : url.includes('openlibrary.org/search')
+        ? { code: 200, body: JSON.stringify({ docs: [] }) }
+        : url.includes('itunes.apple.com')
+          ? {
+              code: 200,
+              body: JSON.stringify({
+                results: [
+                  {
+                    trackName: 'Un libro di prova',
+                    artistName: 'Mario Rossi',
+                    artworkUrl100: 'https://covers.example/kindle.jpg',
+                  },
+                ],
+              }),
+            }
+          : null;
   route = (url) => search(url) || pages[url] || { code: 404 };
   r = R.get({ action: 'amazon', url: 'Un libro di prova https://www.amazon.it/dp/B0CKINDLE1' });
   assert.equal(r.info.title, 'Un libro di prova');
@@ -1190,7 +1818,10 @@ t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
   assert.match(R.get({ action: 'amazon', url: 'https://example.com/dp/8845292614' }).error, /Amazon/);
   assert.equal(R.get({ action: 'amazon', url: 'https://amzn.eu/d/abc1234' }, true).error, 'unauthorized');
   // The same with a POST, as the app asks now.
-  assert.equal(R.post({ action: 'amazon', token: T, url: 'https://www.amazon.it/dp/8845292614' }).isbn, '9788845292613');
+  assert.equal(
+    R.post({ action: 'amazon', token: T, url: 'https://www.amazon.it/dp/8845292614' }).isbn,
+    '9788845292613',
+  );
   assert.equal(R.post({ action: 'amazon', url: 'https://www.amazon.it/dp/8845292614' }).error, 'unauthorized');
 });
 
@@ -1201,14 +1832,23 @@ t('iOS Shortcut: Share → Da comprare adds the shared Amazon link', () => {
   };
   const R = makeRuntime({ fetch: (url) => pages[url] || { code: 404 } });
   R.prepare();
-  R.ctx.lookupIsbn_ = (isbn) => (isbn === '9788845292613' ? { title: 'Il nome della rosa', author: 'Umberto Eco' } : null);
+  R.ctx.lookupIsbn_ = (isbn) =>
+    isbn === '9788845292613' ? { title: 'Il nome della rosa', author: 'Umberto Eco' } : null;
   // The Shortcut sends JSON in the body, like the scanning one.
   const call = (body) => JSON.parse(R.ctx.doPost({ parameter: {}, postData: { contents: JSON.stringify(body) } }).s);
   assert.match(call({ secret: 'wrong', action: 'wish', url: 'https://amzn.eu/d/abc1234' }).message, /secret/);
-  let r = call({ secret: 'sec', action: 'wish', url: 'Il nome della rosa di Umberto Eco https://amzn.eu/d/abc1234', by: 'Giulia' });
+  let r = call({
+    secret: 'sec',
+    action: 'wish',
+    url: 'Il nome della rosa di Umberto Eco https://amzn.eu/d/abc1234',
+    by: 'Giulia',
+  });
   assert.ok(r.ok, r.message);
   assert.match(r.message, /Il nome della rosa.*da comprare/);
-  assert.deepEqual([r.wish.by, r.wish.isbn, r.wish.link], ['Giulia', '9788845292613', 'https://www.amazon.it/dp/8845292614']);
+  assert.deepEqual(
+    [r.wish.by, r.wish.isbn, r.wish.link],
+    ['Giulia', '9788845292613', 'https://www.amazon.it/dp/8845292614'],
+  );
   r = call({ secret: 'sec', action: 'wish', url: 'https://amzn.eu/d/abc1234', by: 'Mamma' });
   assert.ok(r.ok && r.duplicate, 'shared twice: once on the list');
   r = call({ secret: 'sec', action: 'wish', url: 'https://www.amazon.it/dp/B0CKINDLE1', by: 'Qualcuno' });
@@ -1218,15 +1858,36 @@ t('iOS Shortcut: Share → Da comprare adds the shared Amazon link', () => {
   assert.equal(kindle.t, 'Da Amazon (B0CKINDLE1)');
   assert.equal(kindle.by, undefined, 'a name outside the family is left out');
   // The page won't answer, but Amazon's share text says which book it is.
-  r = call({ secret: 'sec', action: 'wish', url: 'Lettere a un giovane poeta eBook : Rilke, Rainer Maria: Amazon.it: Kindle Store https://www.amazon.it/dp/B0CKINDLE1', by: 'Marco' });
+  r = call({
+    secret: 'sec',
+    action: 'wish',
+    url: 'Lettere a un giovane poeta eBook : Rilke, Rainer Maria: Amazon.it: Kindle Store https://www.amazon.it/dp/B0CKINDLE1',
+    by: 'Marco',
+  });
   assert.ok(r.ok && !r.duplicate, r.message);
-  assert.match(r.message, /«Lettere a un giovane poeta»: titolo aggiunto/, 'shared again with its title: the waiting wish gets it');
+  assert.match(
+    r.message,
+    /«Lettere a un giovane poeta»: titolo aggiunto/,
+    'shared again with its title: the waiting wish gets it',
+  );
   const filled = R.get({ action: 'books' }).wish.filter((w) => w.link === 'https://www.amazon.it/dp/B0CKINDLE1');
   assert.equal(filled.length, 1, 'still one wish for that link');
-  assert.deepEqual([filled[0].t, filled[0].a, filled[0].notes], ['Lettere a un giovane poeta', 'Rainer Maria Rilke', undefined]);
-  assert.match(call({ secret: 'sec', action: 'wish', url: 'https://www.amazon.it/dp/B0CKINDLE1' }).message, /già nella lista/, 'and now it is a plain duplicate');
+  assert.deepEqual(
+    [filled[0].t, filled[0].a, filled[0].notes],
+    ['Lettere a un giovane poeta', 'Rainer Maria Rilke', undefined],
+  );
+  assert.match(
+    call({ secret: 'sec', action: 'wish', url: 'https://www.amazon.it/dp/B0CKINDLE1' }).message,
+    /già nella lista/,
+    'and now it is a plain duplicate',
+  );
   pages['https://www.amazon.it/dp/B0CKINDLE2'] = { code: 503, body: 'captcha' };
-  r = call({ secret: 'sec', action: 'wish', url: 'Il cuore di un libro eBook : Bianchi, Anna: Amazon.it: Kindle Store https://www.amazon.it/dp/B0CKINDLE2', by: 'Marco' });
+  r = call({
+    secret: 'sec',
+    action: 'wish',
+    url: 'Il cuore di un libro eBook : Bianchi, Anna: Amazon.it: Kindle Store https://www.amazon.it/dp/B0CKINDLE2',
+    by: 'Marco',
+  });
   assert.match(r.message, /«Il cuore di un libro» tra i libri da comprare/);
   assert.deepEqual([r.wish.t, r.wish.a, r.wish.notes], ['Il cuore di un libro', 'Anna Bianchi', undefined]);
   assert.match(call({ secret: 'sec', action: 'wish', url: 'https://example.com/x' }).message, /Amazon/);
@@ -1236,11 +1897,25 @@ t('iOS Shortcut: Share → Da comprare adds the shared Amazon link', () => {
 t('the title in the text Amazon shares', () => {
   const R = makeRuntime();
   R.prepare();
-  const f = (x) => { const r = R.ctx.titleFromShared_(x); return r && [r.title, r.author]; };
-  assert.deepEqual(f('Il nome della rosa : Eco, Umberto: Amazon.it: Libri https://amzn.eu/d/x'), ['Il nome della rosa', 'Umberto Eco']);
-  assert.deepEqual(f('Amazon.it: Il nome della rosa - Eco, Umberto - Libri https://amzn.eu/d/x'), ['Il nome della rosa', 'Umberto Eco']);
+  const f = (x) => {
+    const r = R.ctx.titleFromShared_(x);
+    return r && [r.title, r.author];
+  };
+  assert.deepEqual(f('Il nome della rosa : Eco, Umberto: Amazon.it: Libri https://amzn.eu/d/x'), [
+    'Il nome della rosa',
+    'Umberto Eco',
+  ]);
+  assert.deepEqual(f('Amazon.it: Il nome della rosa - Eco, Umberto - Libri https://amzn.eu/d/x'), [
+    'Il nome della rosa',
+    'Umberto Eco',
+  ]);
   assert.deepEqual(f('Il nome della rosa di Umberto Eco https://amzn.eu/d/x'), ['Il nome della rosa', 'Umberto Eco']);
-  assert.deepEqual(f('Mere Christianity (English Edition) eBook : Lewis, C. S.: Amazon.it: Kindle Store\nhttps://www.amazon.it/dp/B0X'), ['Mere Christianity', 'C. S. Lewis']);
+  assert.deepEqual(
+    f(
+      'Mere Christianity (English Edition) eBook : Lewis, C. S.: Amazon.it: Kindle Store\nhttps://www.amazon.it/dp/B0X',
+    ),
+    ['Mere Christianity', 'C. S. Lewis'],
+  );
   assert.deepEqual(f('Il barone rampante https://amzn.eu/d/x'), ['Il barone rampante', '']);
   assert.equal(f("Dai un'occhiata a questo prodotto su Amazon https://amzn.eu/d/x"), null);
   assert.equal(f('Check out this product on Amazon: https://amzn.eu/d/x'), null);
@@ -1251,7 +1926,9 @@ t('Faces: copied once from the old public files into the Settings tab, then sent
   const svg = (n) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><title>${n}</title></svg>`;
   const R = makeRuntime({
     fetch: (url) => {
-      const m = url.match(/^https:\/\/raw\.githubusercontent\.com\/tommasoperitoree\/home-library\/[0-9a-f]{40}\/icons\/family\/([a-z0-9]+)\.svg$/);
+      const m = url.match(
+        /^https:\/\/raw\.githubusercontent\.com\/tommasoperitoree\/home-library\/[0-9a-f]{40}\/icons\/family\/([a-z0-9]+)\.svg$/,
+      );
       if (!m) return { code: 404, body: '' };
       if (m[1] === 'luca') return { code: 200, body: '<!DOCTYPE html><p>not a face</p>' };
       return ['papa', 'marco'].includes(m[1]) ? { code: 200, body: svg(m[1]) } : { code: 404, body: 'Not Found' };
@@ -1297,15 +1974,24 @@ t('Settings tab: made from the lists in use, then the source for the app and the
   assert.deepEqual(st.family, ['Papà', 'Mamma', 'Marco', 'Giulia', 'Luca', 'Pietro', 'Elena', 'Davide']);
   assert.deepEqual({ ...st.shelves[0] }, { k: 'Libreria bianca - soggiorno', s: 'Bianca · Soggiorno', r: 'Soggiorno' });
   assert.equal(st.subjects.length, 25);
-  const used = new Set(R.get({ action: 'books' }).books.flatMap((b) => String(b.l || '').split(/\s*,\s*/)).filter(Boolean));
-  assert.ok([...used].every((s) => st.shelves.some((x) => x.k === s)), 'every shelf in Books is on the tab');
+  const used = new Set(
+    R.get({ action: 'books' })
+      .books.flatMap((b) => String(b.l || '').split(/\s*,\s*/))
+      .filter(Boolean),
+  );
+  assert.ok(
+    [...used].every((s) => st.shelves.some((x) => x.k === s)),
+    'every shelf in Books is on the tab',
+  );
 
   // A new shelf, a new person, a subject taken off: no code changed.
   const data = sh._data();
   const at = (row, col, v) => sh.getRange(row, col).setValue(v);
   const free = (col) => data.findIndex((r, i) => i > 0 && !String(r[col - 1] || '').trim()) + 1 || data.length + 1;
   const shelfRow = free(1);
-  at(shelfRow, 1, 'Armadio - ingresso'); at(shelfRow, 2, 'Armadio · Ingresso'); at(shelfRow, 3, 'Ingresso');
+  at(shelfRow, 1, 'Armadio - ingresso');
+  at(shelfRow, 2, 'Armadio · Ingresso');
+  at(shelfRow, 3, 'Ingresso');
   at(free(5), 5, 'Nonna');
   const cucina = data.findIndex((r) => r[6] === 'Cucina') + 1;
   at(cucina, 7, '');
@@ -1319,13 +2005,20 @@ t('Settings tab: made from the lists in use, then the source for the app and the
   R.post({ action: 'setRead', token: T, id: b.id, member: 'Nonna' });
   const r = R.post({ action: 'setRead', token: T, id: b.id, member: 'Papà' });
   assert.equal(r.book.rb[r.book.rb.length - 1], 'Nonna', 'a new person comes last, after the family');
-  assert.equal(R.post({ action: 'updateBook', token: T, id: b.id, patch: { subjects: 'Cucina, Storia' } }).book.subjects, 'Storia');
+  assert.equal(
+    R.post({ action: 'updateBook', token: T, id: b.id, patch: { subjects: 'Cucina, Storia' } }).book.subjects,
+    'Storia',
+  );
   // Existing dropdowns are kept (chips), and the new values listed to add by hand.
   const dd = R.ctx.setupDropdowns_(ss);
-  const missing = (sheet, col) => (dd.missing.find((m) => m.sheet === sheet && m.column === col) || { values: [] }).values;
+  const missing = (sheet, col) =>
+    (dd.missing.find((m) => m.sheet === sheet && m.column === col) || { values: [] }).values;
   assert.ok(missing('Books', 'Library').includes('Armadio - ingresso'));
   const readerRule = R.sheets.ReadLog._validations[1 + head('ReadLog', R).indexOf('Reader')];
-  assert.ok(missing('ReadLog', 'Reader').includes('Nonna') || readerRule.list.includes('Nonna'), 'a new dropdown has her, an old one lists her as missing');
+  assert.ok(
+    missing('ReadLog', 'Reader').includes('Nonna') || readerRule.list.includes('Nonna'),
+    'a new dropdown has her, an old one lists her as missing',
+  );
 
   // An emptied column falls back to the code's list.
   for (let i = 2; i <= sh.getLastRow(); i++) at(i, 5, '');
@@ -1340,7 +2033,11 @@ t('A write sent twice with the same rid is done once (a change queued offline, s
   assert.equal(once.copies, 2);
   const again = R.post({ action: 'addCopyToShelf', token: T, id: b.id, library: b.l, rid: 'r-1' });
   assert.deepEqual(again, once, 'the first answer, not a third copy');
-  assert.equal(R.post({ action: 'addCopyToShelf', token: T, id: b.id, library: b.l, rid: 'r-2' }).copies, 3, 'a new rid is a new write');
+  assert.equal(
+    R.post({ action: 'addCopyToShelf', token: T, id: b.id, library: b.l, rid: 'r-2' }).copies,
+    3,
+    'a new rid is a new write',
+  );
   // A refused write isn't remembered: it can be tried again once it would work.
   assert.ok(R.post({ action: 'saveWish', token: T, title: '', rid: 'r-3' }).error);
   assert.ok(R.post({ action: 'saveWish', token: T, title: 'Ora sì', rid: 'r-3' }).ok);
@@ -1352,7 +2049,9 @@ t('A copy of a write that arrives while the first is still running is told busy,
   const b = R.get({ action: 'books' }).books.find((x) => x.l && !x.copies);
   // The first try has claimed its rid and is still writing.
   R.cache['rid:r-9'] = '…'; // RID_PENDING_ in api.gs
-  assert.deepEqual(R.post({ action: 'addCopyToShelf', token: T, id: b.id, library: b.l, rid: 'r-9' }), { error: 'busy' });
+  assert.deepEqual(R.post({ action: 'addCopyToShelf', token: T, id: b.id, library: b.l, rid: 'r-9' }), {
+    error: 'busy',
+  });
   assert.ok(!R.get({ action: 'books' }).books.find((x) => x.id === b.id).copies, 'nothing written by the copy');
   // A write that fails gives its rid back: the same change can be tried again.
   assert.ok(R.post({ action: 'addCopies', token: T, id: 'B9999', title: 'Nessuno', delta: 1, rid: 'r-10' }).error);
@@ -1367,7 +2066,11 @@ t('addCopies: a difference, so two + add up; never fewer than one copy per shelf
   assert.equal(R.post({ action: 'addCopies', token: T, id: b.id, delta: 1, rid: 'a' }).copies, 2);
   assert.equal(R.post({ action: 'addCopies', token: T, id: b.id, delta: 1, rid: 'b' }).copies, 3);
   assert.equal(R.post({ action: 'addCopies', token: T, id: b.id, delta: -1, rid: 'c' }).copies, 2);
-  assert.equal(R.post({ action: 'addCopies', token: T, id: b.id, delta: -5, rid: 'd' }).copies, 1, 'one shelf: at least one copy');
+  assert.equal(
+    R.post({ action: 'addCopies', token: T, id: b.id, delta: -5, rid: 'd' }).copies,
+    1,
+    'one shelf: at least one copy',
+  );
   assert.ok(R.post({ action: 'addCopies', token: T, id: b.id, delta: 0 }).error, 'no difference: refused');
   assert.equal(R.get({ action: 'books' }).books.find((x) => x.id === b.id).l, b.l, 'shelves untouched');
 });
@@ -1376,16 +2079,39 @@ t('Text written to the sheet stays text: never a formula, never a date', () => {
   const R9 = makeRuntime();
   R9.prepare();
   const formulas = () => Object.values(R9.sheets).flatMap((s) => s._formulas);
-  const b = R9.post({ action: 'addBook', token: T, title: '=SOMMA(1;2)', author: '+39 Rossi', shelf: 'Libreria - ingresso', seriesName: 'Serie', seriesOrder: '1/2', notes: '3/4 della pagina' }).book;
+  const b = R9.post({
+    action: 'addBook',
+    token: T,
+    title: '=SOMMA(1;2)',
+    author: '+39 Rossi',
+    shelf: 'Libreria - ingresso',
+    seriesName: 'Serie',
+    seriesOrder: '1/2',
+    notes: '3/4 della pagina',
+  }).book;
   assert.equal(b.t, '=SOMMA(1;2)');
   assert.equal(b.a, '+39 Rossi');
   assert.equal(String(b.so), '1/2');
   assert.equal(b.notes, '3/4 della pagina'); // not a date-like whole value: untouched either way
-  const e = R9.post({ action: 'updateBook', token: T, id: b.id, title: b.t, patch: { notes: '12/5', title: '-Rumore bianco', author: '@autore' } }).book;
+  const e = R9.post({
+    action: 'updateBook',
+    token: T,
+    id: b.id,
+    title: b.t,
+    patch: { notes: '12/5', title: '-Rumore bianco', author: '@autore' },
+  }).book;
   assert.equal(e.notes, '12/5');
   assert.equal(e.t, '-Rumore bianco');
   assert.equal(e.a, '@autore');
-  const l = R9.post({ action: 'lendBook', token: T, id: b.id, title: e.t, lentBy: 'Marco', borrowedBy: '=HYPERLINK("https://x.example/";"Sara")', notes: '=1+1' }).loan;
+  const l = R9.post({
+    action: 'lendBook',
+    token: T,
+    id: b.id,
+    title: e.t,
+    lentBy: 'Marco',
+    borrowedBy: '=HYPERLINK("https://x.example/";"Sara")',
+    notes: '=1+1',
+  }).loan;
   assert.equal(l.borrowedBy, '=HYPERLINK("https://x.example/";"Sara")');
   assert.equal(l.notes, '=1+1');
   assert.equal(R9.post({ action: 'setHeldBy', token: T, id: b.id, title: e.t, heldBy: '=A1' }).book.h, '=A1');

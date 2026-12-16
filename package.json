@@ -1,12 +1,18 @@
 {
   "name": "home-library",
   "private": true,
-  "description": "Libreria di casa: the app has no dependencies; Playwright is only for the browser test.",
+  "description": "Libreria di casa: the app has no dependencies; these are tools for development (Playwright for the browser test, Prettier and ESLint).",
   "scripts": {
     "test": "node --test",
-    "test:app": "node --test tests/app.browser.js"
+    "test:app": "node --test tests/app.browser.js",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write . && eslint --fix ."
   },
   "devDependencies": {
-    "playwright": "1.66.0"
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "playwright": "1.66.0",
+    "prettier": "3.10.3"
   }
 }
