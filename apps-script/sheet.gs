@@ -124,6 +124,7 @@ function setupDropdowns_(ss) {
       library: list(shelves),
       language: list(LANGUAGE_VALUES),
       heldby: list(FAMILY_MEMBERS),
+      heldfrom: list(shelves),
       subjects: list(SUBJECTS),
       format: list(FORMATS.concat([NOT_OURS])),
       gone: list(GONE_REASONS),

@@ -253,7 +253,7 @@ export const stubBook = (l) =>
     shelf: l.shelf,
     shelves: l.shelf ? [l.shelf] : [],
     lang: 'Italian',
-    heldBy: '',
+    held: [],
     series: '',
     seriesNo: '',
     isbn: '',
@@ -284,13 +284,63 @@ export const YEAR = String(new Date().getFullYear());
 export const readOn = (b, m) => b.readOn?.[m] || '';
 export const lateBy = (l) => (l.due ? daysSince(l.due) : 0);
 
+/* ---------- copies off their shelf (Held By, Held From) ---------- */
+// b.held: [{ by, from }], one copy each; `from` the shelf it came from, or ''.
+export const holders = (b) => (b.held || []).map((x) => x.by);
+export const myCopy = (b) => (S.me ? (b.held || []).find((x) => x.by === S.me) : undefined);
+export const heldByMe = (b) => !!myCopy(b);
+// "Mamma", "Mamma e Luca", "Mamma, Luca e Elena".
+export const andList = (l) => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1]);
+/** The shelves with a paper copy still on them: [{ shelf, n }]. Each shelf
+ *  has one, the extra copies are on the first; the copies taken from it, or
+ *  lent from it, aren't. One taken from a shelf not known is the first's. */
+export function freeShelves(b) {
+  if (paperless(b)) return [];
+  const here = b.shelves.map((shelf, i) => ({ shelf, n: 1 + (i ? 0 : Math.max(0, b.copies - b.shelves.length)) }));
+  if (!b.shelves.length) here.push({ shelf: '', n: b.copies });
+  const l = S.loanOf.get(b.id);
+  const out = [...(b.held || []).map((x) => x.from), ...(l ? [l.shelf || ''] : [])];
+  let unknown = 0;
+  for (const s of out) {
+    const at = here.find((x) => x.shelf === s && x.n > 0);
+    if (at) at.n--;
+    else unknown++;
+  }
+  for (const x of here)
+    while (unknown && x.n > 0) {
+      x.n--;
+      unknown--;
+    }
+  return here.filter((x) => x.n > 0);
+}
+
 export function statusOf(b) {
   const l = S.loanOf.get(b.id) || (b.stub ? S.loans.find((x) => 'stub:' + x.id === b.id) : null);
   if (l)
     return { k: 'loan', text: `Prestato a ${l.borrowedBy}`, short: `Prestato a ${l.borrowedBy}`, late: lateBy(l), l };
-  if (b.heldBy) {
-    const t = b.heldBy === S.me ? "Ce l'hai tu" : `Ce l'ha ${b.heldBy}`;
-    return { k: 'held', text: t, short: t };
+  const who = holders(b);
+  if (who.length) {
+    const me = !!S.me && who.includes(S.me),
+      others = who.filter((n) => n !== S.me);
+    // Every copy off its shelf: "Ce l'ha Mamma". Some still on one: "Mamma ha una copia".
+    if (!freeShelves(b).length) {
+      const t = !others.length
+        ? "Ce l'hai tu"
+        : me
+          ? `Ce l'avete tu e ${andList(others)}`
+          : others.length === 1
+            ? `Ce l'ha ${others[0]}`
+            : `Ce l'hanno ${andList(others)}`;
+      return { k: 'held', text: t, short: t };
+    }
+    const t = !others.length
+      ? 'Hai una copia'
+      : me
+        ? `Tu e ${andList(others)} avete una copia`
+        : others.length === 1
+          ? `${others[0]} ha una copia`
+          : `${andList(others)} hanno una copia`;
+    return { k: 'shelf', part: true, text: `In libreria · ${shelvesLabel(b)}. ${t}`, short: t };
   }
   if (gone(b)) return { k: 'gone', text: goneText(b), short: b.gone };
   if (notOurs(b))

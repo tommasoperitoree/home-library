@@ -2188,3 +2188,41 @@ t('F2: returned loans come with the library, with their return date', () => {
   d = R.get({ action: 'books' });
   assert.equal(d.past[0].id, b.loanId, 'the latest first');
 });
+
+t('several copies: one each in Held By, the shelf each came from in Held From', () => {
+  const RC = makeRuntime();
+  RC.prepare();
+  const id = 'B0001';
+  const cell = (h) => {
+    const d = RC.sheets.Books._data(),
+      c = d[0].indexOf(h);
+    return c < 0 ? undefined : String(d.find((r) => r[0] === id)[c]);
+  };
+  RC.post({ action: 'updateBook', token: T, id, patch: { library: 'Cubotti - soggiorno, Libreria - ingresso' } });
+  // No shelf known yet: no Held From column.
+  let r = RC.post({ action: 'setHeldBy', token: T, id, member: 'Marco', on: true });
+  assert.equal(r.book.h, 'Marco');
+  assert.equal(cell('Held From'), undefined, 'not added until a shelf is known');
+  r = RC.post({ action: 'setHeldBy', token: T, id, member: 'Mamma', on: true, from: 'Libreria - ingresso' });
+  assert.equal(cell('Held By'), 'Marco, Mamma');
+  assert.equal(cell('Held From'), ', Libreria - ingresso', "in the same order; Marco's unknown");
+  assert.equal(r.book.hf, ', Libreria - ingresso');
+  // Taking Mamma's over keeps the shelf it came from; taking again doesn't add a second copy.
+  RC.post({ action: 'setHeldBy', token: T, id, member: 'Giulia', on: true, takeFrom: 'Mamma' });
+  RC.post({ action: 'setHeldBy', token: T, id, member: 'Giulia', on: true, takeFrom: 'Mamma' });
+  assert.equal(cell('Held By'), 'Marco, Giulia');
+  assert.equal(cell('Held From'), ', Libreria - ingresso');
+  // Back to where it came from: the shelves stay; Marco keeps his.
+  r = RC.post({ action: 'setHeldBy', token: T, id, member: 'Giulia', on: false, library: 'Libreria - ingresso' });
+  assert.equal(r.book.h, 'Marco');
+  assert.ok(!r.book.hf);
+  assert.equal(r.book.l, 'Cubotti - soggiorno, Libreria - ingresso');
+  // An older app's write still gives the book to one person, or to nobody.
+  r = RC.post({ action: 'setHeldBy', token: T, id, heldBy: 'Elena' });
+  assert.equal(r.book.h, 'Elena');
+  r = RC.post({ action: 'setHeldBy', token: T, id, heldBy: '' });
+  assert.ok(!r.book.h);
+  // A formula typed as a name stays text.
+  r = RC.post({ action: 'setHeldBy', token: T, id, member: '=A1', on: true, from: '=B2' });
+  assert.equal(r.book.hf, '=B2', 'kept as text, not run');
+});

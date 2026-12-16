@@ -16,6 +16,26 @@ export const splitShelves = (v) => [
   ),
 ];
 export const copiesFor = (raw, shelves) => Math.max(1, shelves.length, Math.floor(Number(raw)) || 1);
+// Who has a copy off its shelf: Held By "Mamma, Marco" (one copy each), and
+// Held From the shelf each took it from, in the same order ("" if not known).
+// Like _heldOf_ / _heldCells_ in apps-script/books.gs.
+export function heldOf(h, hf) {
+  const by = [];
+  String(h || '')
+    .split(',')
+    .map((x) => x.trim())
+    .forEach((x) => x && !by.includes(x) && by.push(x));
+  const from = String(hf || '')
+    .split(',')
+    .map((x) => x.trim());
+  return by.map((x, i) => ({ by: x, from: from[i] || '' }));
+}
+// Held From without the unknown shelves at its end (a missing one is unknown too).
+export const heldCells = (list) => {
+  const from = list.map((x) => x.from);
+  while (from.length && !from[from.length - 1]) from.pop();
+  return { h: list.map((x) => x.by).join(', '), hf: from.join(', ') };
+};
 // The same as fold and todayISO in ui.js, which can't be imported here (it touches the page).
 const fold = (s) =>
   String(s ?? '')
@@ -75,6 +95,12 @@ export function localScript(look = {}) {
     if (n > 1) b.copies = n;
     else delete b.copies;
     ownedNow(b);
+  };
+  const setHeld = (b, list) => {
+    const c = heldCells(list);
+    for (const k of ['h', 'hf'])
+      if (c[k]) b[k] = c[k];
+      else delete b[k];
   };
   const placeCopy = (b, to, from) => {
     const list = shelvesOf(b);
@@ -176,9 +202,24 @@ export function localScript(look = {}) {
       }
       if (a === 'setHeldBy') {
         const b = need(p);
-        if (p.heldBy) b.h = p.heldBy;
-        else delete b.h;
-        if (p.library !== undefined) placeCopy(b, p.library, p.from);
+        let list = heldOf(b.h, b.hf);
+        if (p.member) {
+          // One person's copy: taken (from a shelf, or over from `takeFrom`), or put back.
+          const mine = list.find((x) => x.by === p.member);
+          list = list.filter((x) => x.by !== p.member);
+          if (p.on) {
+            const other = p.takeFrom ? list.find((x) => x.by === p.takeFrom) : null;
+            if (other) list = list.filter((x) => x !== other);
+            // Taken again (a second tap, a write sent twice): the copy keeps its shelf.
+            const from = other ? other.from : String(p.from || '').trim() || mine?.from || '';
+            list.push({ by: p.member, from });
+          } else if (p.library !== undefined) placeCopy(b, p.library, p.from || mine?.from);
+        } else {
+          // An older app's write: the whole book to one person, or to nobody.
+          list = heldOf(p.heldBy, '');
+          if (p.library !== undefined) placeCopy(b, p.library, p.from);
+        }
+        setHeld(b, list);
         return ok(b);
       }
       if (a === 'setLibrary') {
@@ -323,7 +364,7 @@ export function localScript(look = {}) {
         if (db.loans.some((l) => (l.bookId ? l.bookId === b.id : l.book === b.t)))
           throw new Error('Il libro è in prestito: segna prima la restituzione');
         b.g = p.reason;
-        for (const k of ['l', 'h', 'copies']) delete b[k];
+        for (const k of ['l', 'h', 'hf', 'copies']) delete b[k];
         if (splitShelves(b.f).includes(NOT_OURS)) b.f = NOT_OURS;
         else delete b.f;
         return ok(b);
@@ -363,7 +404,8 @@ export function localScript(look = {}) {
           return ok(b, { addedToBooks: true });
         }
         placeCopy(b, p.library, p.from || l.library);
-        delete b.h;
+        // A single copy is back on its shelf: nobody has it. With more, whoever has another keeps it.
+        if (copiesFor(b.copies, shelvesOf(b)) <= 1) setHeld(b, []);
         return ok(b);
       }
       if (a === 'scanIsbn') {

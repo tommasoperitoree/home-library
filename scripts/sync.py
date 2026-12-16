@@ -265,6 +265,7 @@ def parse_books(workbook):
             'l': ', '.join(shelves),
             'lang': normalize_language(text(cell('language'))),
             'h': text(cell('heldby')),
+            'hf': text(cell('heldfrom')),
             'sn': text(cell('seriesname')),
             'so': text(cell('seriesorder')),
             'isbn': text(cell('isbn')),

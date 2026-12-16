@@ -13,7 +13,7 @@
 
 import { LS, toISO, todayISO, sleep } from './ui.js';
 import { VERSION } from './version.js';
-import { splitShelves, copiesFor, localScript } from './rules.js';
+import { splitShelves, copiesFor, localScript, heldOf, heldCells } from './rules.js';
 
 export const DEFAULT_URL =
   'https://script.google.com/macros/s/AKfycbwLQtleZ5vkGoxp9N_3UsejNOIAlzVv6Hw_9u5pY6t4vhKXIWVJ1BX-aZm1ygC-mcJz/exec';
@@ -107,7 +107,7 @@ export function fromApi(c, i = 0) {
     shelves,
     shelf: shelves[0] || '', // the first, where a copy goes back when nothing says otherwise
     lang: c.lang || 'Italian',
-    heldBy: String(c.h || ''),
+    held: heldOf(c.h, c.hf), // who has a copy off its shelf, and from where
     series: String(c.sn || ''),
     seriesNo: c.so === undefined || c.so === null ? '' : String(c.so),
     isbn: c.isbn ? String(c.isbn).replace(/\.0$/, '') : '',
@@ -481,7 +481,9 @@ function toApi(b) {
   if (b.bookId) c.id = b.bookId;
   if (b.shelves.length) c.l = b.shelves.join(', ');
   if (b.lang && b.lang !== 'Italian') c.lang = b.lang;
-  if (b.heldBy) c.h = b.heldBy;
+  const held = heldCells(b.held || []);
+  if (held.h) c.h = held.h;
+  if (held.hf) c.hf = held.hf;
   if (b.series) c.sn = b.series;
   if (b.seriesNo !== '') c.so = b.seriesNo;
   if (b.isbn) c.isbn = b.isbn;

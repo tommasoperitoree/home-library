@@ -128,7 +128,8 @@ Nothing left from the December 2026 review.
 ### Reading: Io, Sto leggendo, Da leggere, Letti
 
 - Io ("I miei libri"): the counts (in lettura, da leggere, con te, prestati) in one strip of equal columns, each jumping to its section; Sto leggendo cards (cover, "da N giorni", where it is, Finito / Smetto) or, when none, the next of Da leggere with "Inizio a leggerlo"; the year card (books finished this year, a bar per month, all-time count); Da leggere strip; In giro strip (lent, late first, then in hand); recently added. The series strip moved to Famiglia → Serie [#54]. [#23] [#26] [#34]
-- Starting a paper book that's on its shelf takes it too (Ce l'hai tu): it's under Con te with the others, and Rimetti a posto when done. Not a book lent out, with someone else, digital, lent to us, or also on the Kindle (which copy?). On an author's or a series' list it's tagged Stai leggendo, not also Ce l'hai tu. [#77]
+- **Several copies, one each** (Held By "Mamma, Marco", Held From the shelf each came from). "Lo prendo io" asks *Da dove lo prendi?* when more than one shelf has a copy (or, with none left, takes one over from whoever has it); the book says "Mamma ha una copia" while another is on a shelf, "Ce l'avete tu e Mamma" when none is; "Rimetti a posto" offers the shelf it came from, and anyone's copy can be put back. The shelf check expects a copy only where one is left. [#78]
+- **Starting a book asks which copy** when there's a choice: paper from which shelf, or Kindle (any digital format). Paper takes it (Ce l'hai tu, under Con te, Rimetti a posto when done); a copy on one shelf only is taken without asking; a book lent out or with someone else isn't. Io's next-up card opens the question on the book's page. On an author's or a series' list a book you're reading is tagged Stai leggendo, not also Ce l'hai tu. [#77] [#78]
 - Letti: Ultimi 12 mesi / Sempre (grouped by year, each year's heading staying at the left while its books pass). [#23] [#26] [#28]
 - Sto leggendo = ReadLog rows with Started and no Finished (`setReading` with a start date, which can be moved back; `on: false` removes that row). Starting removes the book from that person's ToRead; `setRead` closes the open row with the finish date (else adds a Finished-only row); undoing Letto removes the finished rows and keeps a re-read in progress. JSON `rn`. [#23] [#25]
 - ReadLog sheet (BookID, Reader, Started, Finished): "Sto leggendo" asks the day you started, "Letto" the day you finished; Famiglia counts this year's reads. [#10] [#23]
@@ -243,7 +244,7 @@ Nothing left from the December 2026 review.
 
 ## Rules we settled on
 
-- **One row per book, several shelves.** Library lists the book's shelves ("A, B"); Copies is the total and never fewer than the shelves (the script, the app and `onEdit` all raise it). Lending or holding never changes Library; moving a copy, putting it back elsewhere (a spare copy goes there, otherwise the copy from the loan's shelf or the first shelf moves) or "Togli la copia da uno scaffale" does. Returning a loan to a shelf also clears Held By. [#15]
+- **One row per book, several shelves.** Library lists the book's shelves ("A, B"); Copies is the total and never fewer than the shelves (the script, the app and `onEdit` all raise it). Lending or holding never changes Library; moving a copy, putting it back elsewhere (a spare copy goes there, otherwise the copy from the loan's shelf or the first shelf moves) or "Togli la copia da uno scaffale" does. Returning a loan to a shelf also clears Held By, when the book has one copy. [#15] [#78]
 - **Same book** = same ISBN, or no ISBN and the same title and author. Another edition is another book. "Unisci i doppioni" merges the old one-row-per-shelf duplicates and lists the doubtful ones. [#15]
 - **Titles** are "Titolo. Sottotitolo" (`tidyTitle_`): applied to new rows, edits and catalogue lookups; `tidyTitles` (one-time) fixed the old ones. [#15]
 - **Loan beats hand:** a book on loan shows as lent even if someone at home is marked as holding it. [#8]
@@ -350,3 +351,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#75]: https://github.com/tommasoperitoree/home-library/pull/75
 [#76]: https://github.com/tommasoperitoree/home-library/pull/76
 [#77]: https://github.com/tommasoperitoree/home-library/pull/77
+[#78]: https://github.com/tommasoperitoree/home-library/pull/78

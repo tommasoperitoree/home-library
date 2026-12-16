@@ -381,6 +381,10 @@ button.badge { cursor: pointer; }
 .form .row > span { flex: none; width: 120px; }
 .form input, .form select, .form textarea { flex: 1; min-height: 48px; border: 0; background: none; outline: none; font-size: 1rem; text-align: left; width: 100%; }
 .form input::placeholder { color: var(--label3); }
+/* A choice in a form (which copy you read): the label takes the row, the radio sits at its end. */
+.form .row.choice { cursor: pointer; }
+.form .row.choice span { flex: 1; }
+.form .row.choice input[type='radio'] { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--tint); }
 .form select { appearance: none; -webkit-appearance: none; color: var(--tint); cursor: pointer; text-align: right; text-align-last: right; padding-right: 20px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%23999' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") right 2px center / 11px no-repeat; }
 .inl { flex: 1; border: 0; background: none; outline: none; min-height: 48px; font-size: 1rem; }
 .btns { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 22px; }

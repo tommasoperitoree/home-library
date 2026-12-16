@@ -43,12 +43,17 @@ import {
   away,
   ours,
   seriesAll,
+  heldByMe,
+  myCopy,
+  holders,
+  freeShelves,
+  andList,
 } from './state.js';
 import { act, queuedNow, humanError, withId } from './sync.js';
 import { cellHTML, rowHTML, stripHTML, notice, renderAll } from './chrome.js';
 import { setHTML, NO_AUTHOR } from './libreria.js';
 import { wishesSorted, wishFor, wishCellHTML, wishRowHTML, bindWishes, openWishList, openWish } from './wishlist.js';
-import { openDetail, refreshDetail, searchFor, startReading } from './book.js';
+import { openDetail, refreshDetail, searchFor, startReading, asksWhichCopy } from './book.js';
 
 /* =====================================================================
    Io
@@ -96,7 +101,7 @@ export const sinceLabel = (iso) => {
 function nowCardHTML(b) {
   const since = startedOn(b, S.me) ? sinceLabel(startedOn(b, S.me)) : '';
   // where it is only when that's news: not "ce l'hai tu" on the book you're reading
-  const where = b.heldBy === S.me ? '' : whereIs(b);
+  const where = heldByMe(b) ? '' : whereIs(b);
   const meta = [since && since[0].toUpperCase() + since.slice(1), where].filter(Boolean).join(' · ');
   return `<article class="now">
     <button type="button" class="now-cover" data-open="${esc(b.id)}" aria-label="Apri ${esc(b.title)}${b.author ? ' ' + esc(b.author) : ''}"><span class="cbox" aria-hidden="true">${coverHTML(b)}</span></button>
@@ -184,7 +189,7 @@ export function renderIo() {
     return bindChooser(v, () => renderAll());
   }
   // Con te: every book off its shelf with you, the one you're reading too: all go back.
-  const held = S.books.filter((b) => b.heldBy === S.me);
+  const held = S.books.filter(heldByMe);
   const lent = S.loans.filter((l) => l.lentBy === S.me);
   const read = S.books.filter((b) => b.readBy.includes(S.me));
   const byFinish = (a, b) => readOn(b, S.me).localeCompare(readOn(a, S.me)) || a._t.localeCompare(b._t);
@@ -299,7 +304,10 @@ export function renderIo() {
     (s) =>
       (s.onclick = () => {
         const b = book(s, 'start');
-        if (b) startReading(b).catch(() => {});
+        if (!b) return;
+        // A choice of copies (paper or digital, which shelf): asked on its page.
+        if (asksWhichCopy(b)) return openDetail(b, null, 'start');
+        startReading(b).catch(() => {});
       }),
   );
   bindWishes(v);
@@ -460,14 +468,21 @@ function sortable(strip, done) {
 }
 
 // A book in your hands: the shelf it goes back to.
-const whereFrom = (b) => (b.shelf ? 'da ' + shelfShort(b.shelf) : '');
+// Where your copy came from, for Con te.
+const whereFrom = (b) => {
+  const s = myCopy(b)?.from || b.shelf;
+  return s ? 'da ' + shelfShort(s) : '';
+};
 
 // Where to find a book on the Da leggere list.
 export function whereIs(b) {
   const l = S.loanOf.get(b.id);
   if (l) return `in prestito a ${l.borrowedBy}`;
-  if (b.heldBy) return b.heldBy === S.me ? "ce l'hai tu" : `ce l'ha ${b.heldBy}`;
-  return b.shelf ? shelfShort(b.shelf) : '';
+  if (heldByMe(b)) return "ce l'hai tu";
+  // A copy on a shelf, or else who has one.
+  const free = freeShelves(b)[0];
+  if (free) return free.shelf ? shelfShort(free.shelf) : '';
+  return holders(b).length ? `ce l'ha ${andList(holders(b))}` : b.shelf ? shelfShort(b.shelf) : '';
 }
 
 export function openSeries(name, back) {

@@ -3,7 +3,7 @@
 
 import { MEMBERS } from './family.js';
 import { $, $$, esc, plural, LS, ICON, face, fmtDay, openModal, closeModal, toast } from './ui.js';
-import { S, bookOfLoan, YEAR, readOn, ownFormats, digitalOnly, notOurs, ours, seriesAll } from './state.js';
+import { S, bookOfLoan, YEAR, readOn, ownFormats, digitalOnly, notOurs, ours, seriesAll, holders } from './state.js';
 import { rowHTML, notice, renderAll } from './chrome.js';
 import { setHTML } from './libreria.js';
 import { authorsAll, openAuthors, openSeriesList, bindModalBooks } from './io.js';
@@ -14,7 +14,7 @@ import { wishesSorted, wishRowHTML, openWishList, openWishAdd } from './wishlist
    ===================================================================== */
 
 const memberStats = (m) => ({
-  held: S.books.filter((b) => b.heldBy === m).length,
+  held: S.books.filter((b) => holders(b).includes(m)).length,
   lent: S.loans.filter((l) => l.lentBy === m).length,
   read: S.books.filter((b) => b.readBy.includes(m)).length,
   year: S.books.filter((b) => readOn(b, m).startsWith(YEAR)).length,
@@ -55,7 +55,7 @@ export function renderFamily() {
 
 // A family member's page; `back`, if given, is where Indietro goes (the search).
 export function openMember(m, back) {
-  const held = S.books.filter((b) => b.heldBy === m);
+  const held = S.books.filter((b) => holders(b).includes(m));
   const lent = S.loans.filter((l) => l.lentBy === m);
   const read = S.books
     .filter((b) => b.readBy.includes(m))

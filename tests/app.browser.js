@@ -1437,20 +1437,74 @@ test(
     assert.deepEqual(await row.locator('.badge').allTextContents(), ['Stai leggendo']);
     await page.locator('#mLeft').click();
     // Starting a book on its shelf (I promessi sposi) takes it; one also on the Kindle (Se questo è un uomo) doesn't.
-    const start = async (q, id) => {
+    const start = async (q, id, copy) => {
       await page.locator('#gq').fill(q);
       await page.locator(`#gRes [data-id="${id}"]`).click();
       await page.locator('[data-act="reading"]').click();
+      const asked = await page.locator('#startF [name="copy"]').count();
+      if (copy) await page.locator(`#startF [name="copy"][value="${copy}"]`).check();
       await page.locator('#startF .fill').click();
       await page.locator('[data-act="reading"][aria-pressed="true"]').waitFor();
-      const held = await page.evaluate(async (i) => (await import('/js/state.js')).S.byId.get(i).heldBy, id);
+      const held = await page.evaluate(
+        async (i) => (await import('/js/state.js')).S.byId.get(i).held.map((x) => x.by + '@' + x.from),
+        id,
+      );
       await page.keyboard.press('Escape'); // back to the search
       await page.locator('#gq').waitFor();
-      return held;
+      return { asked, held };
     };
-    assert.equal(await start('promessi', 'B0001'), 'Marco');
-    assert.equal(await start('se questo', 'B0013'), '', 'which copy? it stays where it is');
+    // On one shelf only: taken from it, nothing asked.
+    assert.deepEqual(await start('promessi', 'B0001'), { asked: 0, held: ['Marco@Libreria - ingresso'] });
+    // On a shelf and on the Kindle: asked; read on the Kindle, it stays where it is.
+    assert.deepEqual(await start('se questo', 'B0013', 'fmt:Kindle'), { asked: 2, held: [] });
     assert.deepEqual(errors, []);
     await ctx.close();
   },
 );
+
+test('several copies: pick the shelf, one each, put back where it came from', { timeout: 90000 }, async () => {
+  // In the demo Il piccolo principe (B0027) is on two shelves, one copy each.
+  const A = 'Libreria bianca - studio',
+    B = 'Cubotti - camera';
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx, 'libreria');
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+  await page.waitForTimeout(800);
+  const held = () =>
+    page.evaluate(async () => (await import('/js/state.js')).S.byId.get('B0027').held.map((x) => x.by + '@' + x.from));
+  const status = () => page.locator('#dInfo .status b').innerText();
+  await page.locator('#searchTab').click();
+  await page.locator('#gq').fill('piccolo principe');
+  await page.locator('#gRes [data-id="B0027"]').click();
+  // Two shelves with a copy: which one?
+  await page.locator('[data-act="take"]').click();
+  await page.locator('[data-act="takeFrom"]', { hasText: B }).click();
+  await page.locator('[data-act="putback"]').waitFor();
+  assert.deepEqual(await held(), ['Marco@' + B]);
+  assert.match(await status(), /Hai una copia/);
+  // Mamma takes the other one (from her phone).
+  await page.evaluate(async (from) => {
+    const { act } = await import('/js/sync.js');
+    const { S } = await import('/js/state.js');
+    const b = S.byId.get('B0027');
+    await act('setHeldBy', { id: b.bookId, row: b.row, title: b.title, member: 'Mamma', on: true, from, __id: b.id });
+  }, A);
+  assert.deepEqual(await held(), ['Marco@' + B, 'Mamma@' + A]);
+  assert.equal(await status(), "Ce l'avete tu e Mamma");
+  assert.equal(await page.locator('[data-act="take"]').count(), 0, 'none left to take');
+  // Yours goes back where it came from.
+  await page.locator('[data-act="putback"]:not([data-who])').click();
+  await page.locator('#dInfo', { hasText: `Rimetterlo in ${B}` }).waitFor();
+  await page.locator('[data-act="confirmShelf"]').click();
+  await page.locator('[data-act="take"]').waitFor();
+  assert.deepEqual(await held(), ['Mamma@' + A]);
+  assert.match(await status(), /Mamma ha una copia/);
+  assert.ok(await page.locator('[data-act="putback"][data-who="Mamma"]').count(), "Mamma's can be put back too");
+  // One shelf with a copy left: taken from it, nothing asked.
+  await page.locator('[data-act="take"]').click();
+  await page.locator('[data-act="putback"]:not([data-who])').waitFor();
+  assert.deepEqual(await held(), ['Mamma@' + A, 'Marco@' + B]);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

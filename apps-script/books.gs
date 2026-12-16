@@ -7,7 +7,8 @@
 // ─────────────────────────────────────────────────────────────────────────
 // Compact book format shared with scripts/sync.py and js/api.js:
 //   { r: row, id: BookID, t: title, a: author, l: shelves ("A, B"), lang (omitted when
-//     Italian), h: held by, sn/so: series name/order, isbn, pub, year, cover,
+//     Italian), h: held by ("Mamma, Marco": one copy each), hf: the shelf each took
+//     it from, in the same order, sn/so: series name/order, isbn, pub, year, cover,
 //     subjects, notes, copies (when > 1), f: digital formats ("Kindle, Apple Books"),
 //     or "Da altri" for a book lent to us; bf: who lent it,
 //     g: why it's no longer in the house (Regalato, Venduto, Perso, Restituito),
@@ -28,6 +29,7 @@ function _bookReader_(header, reads, toRead, reading, order) {
     'library',
     'language',
     'heldby',
+    'heldfrom',
     'seriesname',
     'seriesorder',
     'isbn',
@@ -63,6 +65,7 @@ function _bookReader_(header, reads, toRead, reading, order) {
     const lang = normalizeLanguage(str('language'));
     if (lang && lang !== 'Italian') book.lang = lang;
     put('h', str('heldby'));
+    put('hf', str('heldfrom'));
     put('sn', str('seriesname'));
     put('so', str('seriesorder'));
     put('isbn', str('isbn'));
@@ -480,6 +483,7 @@ function handleMarkGone(ss, p) {
       _setCell_(t, i, 'gone', reason);
       _setCell_(t, i, 'library', '');
       _setCell_(t, i, 'heldby', '');
+      _setCell_(t, i, 'heldfrom', '');
       _setCell_(t, i, 'copies', '');
       if (t.col('format') >= 0)
         _setCell_(
@@ -530,14 +534,64 @@ function _editRow_(t, i, fn) {
 // Who has the book in hand right now (an informal marker, not a loan).
 // Library changes only when the person picked a shelf (`library`) the book
 // isn't on, as in "Rimetti a posto" (see _placeCopy_).
+// Who has a copy off its shelf (heldOf / heldCells in js/rules.js): Held By
+// "Mamma, Marco", one copy each, and Held From, the shelf each took it from,
+// in the same order ('' if not known).
+function _heldOf_(h, hf) {
+  const by = [];
+  String(h === null || h === undefined ? '' : h)
+    .split(',')
+    .forEach((x) => {
+      const s = x.trim();
+      if (s && by.indexOf(s) < 0) by.push(s);
+    });
+  const from = String(hf === null || hf === undefined ? '' : hf)
+    .split(',')
+    .map((x) => x.trim());
+  return by.map((x, i) => ({ by: x, from: from[i] || '' }));
+}
+// Held From without the unknown shelves at its end (a missing one is unknown too).
+function _setHeld_(t, i, list) {
+  const from = list.map((x) => x.from);
+  while (from.length && !from[from.length - 1]) from.pop();
+  if (from.length) _ensureColumn_(t, 'Held From');
+  _setCell_(t, i, 'heldby', list.map((x) => x.by).join(', '));
+  _setCell_(t, i, 'heldfrom', from.join(', '));
+}
+const _heldAt_ = (t, i) =>
+  _heldOf_(
+    t.col('heldby') >= 0 ? t.values[i][t.col('heldby')] : '',
+    t.col('heldfrom') >= 0 ? t.values[i][t.col('heldfrom')] : '',
+  );
+
+// { member, on, from (the shelf it's taken from), takeFrom (who had it) } takes
+// one person's copy, or puts it back ({ member, on: false, library }). An
+// older app's { heldBy } gives the whole book to one person, or to nobody.
 function handleSetHeldBy(ss, p) {
   return withLock_(() => {
     const t = _booksTable_(ss);
     const i = _needBookIndex_(t, p);
-    const heldC = t.col('heldby');
-    if (heldC < 0) return jsonResponse({ error: 'Books sheet missing Held By column' });
-    t.sheet.getRange(i + 1, heldC + 1).setValue(cellText_(String(p.heldBy || '').trim()));
-    if (p.library !== undefined && p.library !== null) _placeCopy_(t, i, p.library, p.from);
+    if (t.col('heldby') < 0) return jsonResponse({ error: 'Books sheet missing Held By column' });
+    let list = _heldAt_(t, i);
+    const member = String(p.member || '').trim();
+    _editRow_(t, i, () => {
+      if (member) {
+        const mine = list.filter((x) => x.by === member)[0];
+        list = list.filter((x) => x.by !== member);
+        if (p.on) {
+          const other = p.takeFrom ? list.filter((x) => x.by === String(p.takeFrom).trim())[0] : null;
+          if (other) list = list.filter((x) => x !== other);
+          // Taken again (a second tap, a write sent twice): the copy keeps its shelf.
+          const from = other ? other.from : String(p.from || '').trim() || (mine && mine.from) || '';
+          list.push({ by: member, from });
+        } else if (p.library !== undefined && p.library !== null)
+          _placeCopy_(t, i, p.library, p.from || (mine && mine.from));
+      } else {
+        list = _heldOf_(p.heldBy, '');
+        if (p.library !== undefined && p.library !== null) _placeCopy_(t, i, p.library, p.from);
+      }
+      _setHeld_(t, i, list);
+    });
     return _bookResponse_(ss, i + 1);
   });
 }
