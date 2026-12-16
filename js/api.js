@@ -147,6 +147,7 @@ function normalize(raw) {
   return {
     books: (raw.books || []).map(fromApi),
     loans: (raw.loans || []).map(loanFromApi),
+    borrowers: Array.isArray(raw.borrowers) ? raw.borrowers.map(String) : [], // everyone ever lent a book, the latest first
     review: (raw.review || []).map(reviewFromApi),
     wish: (raw.wish || []).map(wishFromApi),
     settings: raw.settings || null, // the sheet's Settings tab: shelves, family, subjects (family.js applySettings)
@@ -345,6 +346,7 @@ function rawOf(state) {
   return {
     books: state.books.filter((b) => !b.stub).map(toApi),
     loans: state.loans.map((l) => ({ id: l.id, bookId: l.bookId, book: l.title, library: l.shelf, lentBy: l.lentBy, borrowedBy: l.borrowedBy, dateLent: l.date, expectedReturn: l.due, notes: l.notes })),
+    borrowers: state.borrowers || [],
     review: (state.review || []).map((x) => ({ isbn: x.isbn, library: x.shelf, title: x.title, author: x.author, status: x.status, added: x.added })),
     wish: (state.wish || []).map(wishToApi),
     ...(state.settings ? { settings: state.settings } : {}),

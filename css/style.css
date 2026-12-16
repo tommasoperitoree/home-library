@@ -615,3 +615,5 @@ a.bt { text-decoration: none; }
 .hello .who { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .hello .note { font-style: italic; }
 .wgh { display: flex; align-items: center; gap: 8px; }
+/* Not connected yet (renderLocked): the lock screen alone */
+body.is-locked .dock, body.is-locked .bar-r, body.is-locked #barMe, body.is-locked .bar-t, body.is-locked .index { display: none; }

@@ -63,6 +63,7 @@ function _libraryPayload_(ss) {
     ...(settings ? { settings } : {}),
     books: parseBooks(ss.getSheetByName('Books'), readsByBook_(ss), toReadByBook_(ss), readingByBook_(ss), toReadOrder_(ss)),
     loans: parseLoans(ss.getSheetByName('Loans')),
+    borrowers: borrowersAll_(ss.getSheetByName('Loans')),
     review: parseReview_(ss),
     wish: parseWishlist_(ss), // wishlist.gs
     updatedAt: new Date().toISOString(),
@@ -318,6 +319,20 @@ function parseLoans(sheet) {
     if (loan && !loan._returned) { delete loan._returned; loans.push(loan); }
   }
   return loans;
+}
+
+// Everyone a book was ever lent to, returned loans too, the latest first: the
+// lend form suggests them.
+function borrowersAll_(sheet) {
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const rows = sheet.getDataRange().getValues();
+  const header = rows.shift().map(normalizeHeaderKey);
+  const names = [];
+  for (let r = rows.length - 1; r >= 0; r--) {
+    const l = _loanFromRow_(header, rows[r]);
+    if (l && l.borrowedBy && names.indexOf(l.borrowedBy) < 0) names.push(l.borrowedBy);
+  }
+  return names;
 }
 
 function _loanFromRow_(header, row) {

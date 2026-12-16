@@ -45,6 +45,9 @@ async function phone(ctx, tab = 'libreria') {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // Anything the Content Security Policy (index.html) blocks fails the test too.
+  page.on('console', (m) => { if (m.type() === 'error' && /^CSP /.test(m.text())) errors.push(m.text()); });
+  await page.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => console.error(`CSP ${e.violatedDirective} ${e.blockedURI}`)));
   await page.addInitScript((t) => { localStorage.setItem('hl.me', '"Marco"'); localStorage.setItem('hl.tab', JSON.stringify(t)); }, tab);
   return { page, errors };
 }
@@ -102,6 +105,26 @@ test('demo: open a book, lend it, return it, mark it read', { timeout: 90000 }, 
   await page.locator('[data-tab="io"]').click();
   await assert.doesNotReject(page.locator('#v-io .cell', { hasText: b.t }).first().waitFor(), 'in Io, among the books read');
 
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('covers report through the page, not inline handlers: a loaded one sets its shape, a missing one gives way to the drawn cover', { timeout: 60000 }, async () => {
+  const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
+  // The first two books in title order get a cover: one that loads (300×450), one that answers 404.
+  const [a, b] = books.slice().sort((x, y) => x.t.localeCompare(y.t));
+  a.cover = 'https://covers.test/ok.svg';
+  b.cover = 'https://covers.test/gone.svg';
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.route('**/data/demo/books.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(books) }));
+  await page.route('https://covers.test/ok.svg', (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="#456"/></svg>' }));
+  await page.route('https://covers.test/gone.svg', (r) => r.fulfill({ status: 404, body: '' }));
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll('#v-libreria img[data-cov]')].some((i) => i.getAttribute('src').endsWith('ok.svg') && i.parentNode.style.getPropertyValue('--r')));
+  assert.equal(await page.evaluate(() => document.querySelector('#v-libreria img[src$="ok.svg"]').parentNode.style.getPropertyValue('--r')), '0.667');
+  await page.waitForFunction(() => !document.querySelector('#v-libreria img[src$="gone.svg"]'));
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -312,6 +335,7 @@ test('a new link: changes waiting on the phone survive the old key and go with t
   await ctx.setOffline(false);
   await page.locator('.locked', { hasText: '1 modifica fatta su questo telefono aspetta' }).waitFor({ timeout: 30000 });
   assert.equal(await page.evaluate(async () => (await import('/js/api.js')).pending()), 1, 'the change is still on the phone');
+  for (const sel of ['.dock', '#addBtn', '#moreBtn']) assert.ok(!(await page.locator(sel).isVisible()), `${sel} hidden on the lock screen`);
   assert.equal(await page.evaluate(() => localStorage.getItem('hl.cache')), null, 'the library is not');
   assert.ok(!R.get({ action: 'books', token: 'nuovo' }).books.find((x) => x.id === b.id).rb?.includes('Marco'), 'nothing reached the sheet');
 

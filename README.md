@@ -66,7 +66,7 @@ js/scanner.js            barcodes from the camera or a photo
 js/family.js             the languages, and invented shelves, family and subjects for the demo and a sheet without a Settings tab
 js/ui.js                 helpers: menus, sheets, toasts, icons
 sw.js, manifest.json     offline start and installation
-icons/                   app icon, and the icon designs not chosen (icons/proposals/)
+icons/                   app icon (scripts/make_icon.py draws it)
 apps-script/             the Apps Script project, one file per file
 scripts/sync.py          a copy of the sheet as JSON, by hand (into backup/, ignored by git)
 scripts/make_demo.py     the invented library the demo runs on (data/demo/)

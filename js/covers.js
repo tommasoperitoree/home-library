@@ -126,7 +126,7 @@ export const onDeadCover = (fn) => { onDead = fn; };
 // redrawn, a strip, the book's page) is decoded at once instead of lazily,
 // so it appears in the same frame instead of after the drawn cover.
 const shown = new Set();
-window.__cov = {
+const cov = {
   load(img) {
     // A placeholder that loads fine (Google's grey book, a pixel) is no
     // cover: show the drawn one, and look for a real one. A square picture
@@ -157,6 +157,11 @@ window.__cov = {
     if (navigator.onLine !== false) isGone(src).then((gone) => gone && onDead?.(src));
   },
 };
+// Every cover <img> (data-cov) reports here. Listened for on the document, in
+// the capture phase (load and error don't bubble), instead of inline
+// onload/onerror attributes: the Content Security Policy forbids those.
+document.addEventListener('load', (e) => { if (e.target.dataset?.cov !== undefined) cov.load(e.target); }, true);
+document.addEventListener('error', (e) => { if (e.target.dataset?.cov !== undefined) cov.error(e.target); }, true);
 // Only an answer that says so counts: hosts that allow CORS let us read the
 // status, and a 404 means the cover is gone. A timeout, a refusal or a host
 // that doesn't allow CORS (IBS, Google) proves nothing: rate limits happen.
@@ -178,7 +183,7 @@ export function coverInner(b) {
   const long = Math.max(0, ...String(b.title || '').split(/\s+/).map((w) => w.length));
   const fit = long > 10 ? `;--fit:${Math.max(0.6, 10 / long).toFixed(2)}` : '';
   return `<span class="gc"${fit ? ` style="${fit.slice(1)}"` : ''}><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span>` +
-    (src ? `<img src="${esc(src)}" alt=""${shown.has(src) ? ' decoding="sync"' : ' loading="lazy" decoding="async"'} referrerpolicy="no-referrer" onload="__cov.load(this)" onerror="__cov.error(this)">` : '');
+    (src ? `<img src="${esc(src)}" alt=""${shown.has(src) ? ' decoding="sync"' : ' loading="lazy" decoding="async"'} referrerpolicy="no-referrer" data-cov>` : '');
 }
 // digital: a purple dot on the cover, for a book we only have as an eBook.
 export function coverHTML(b, digital) {
