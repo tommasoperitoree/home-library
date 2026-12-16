@@ -1058,25 +1058,20 @@ function authorsAll() {
     .sort((a, b) => fold(surname(a.name)).localeCompare(fold(surname(b.name))) || fold(a.name).localeCompare(fold(b.name)));
 }
 const initialOf = (t) => { const c = fold(t).replace(/[^a-z0-9]/g, '').charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
-// A list page with a search field and A–Z sections: rows(filter text) → [[letter, html]].
+// A list page with a search field and A–Z sections: sections(filter text) → [[letter, rows]].
 function openIndex(title, placeholder, sections, bind) {
   openModal({
     title, left: { label: 'Chiudi', fn: closeModal },
-    body: `<div class="group isbn"><input id="ixQ" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></div><div class="az" id="ixAz"></div><div id="ixList"></div>`,
+    body: `<div class="group isbn"><input id="ixQ" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></div><div id="ixList"></div>`,
   });
   const draw = () => {
     const q = $('#ixQ')?.value || '';
     const secs = sections(q);
-    $('#ixList').innerHTML = secs.length ? secs.map(([L, rows]) => `<p class="gh" id="ix-${L === '#' ? 'n' : L}">${L}</p><div class="group">${rows.join('')}</div>`).join('') : '<p class="foot">Nessun risultato.</p>';
-    $('#ixAz').innerHTML = q ? '' : secs.map(([L]) => `<button type="button" class="chip t" data-ix="${L === '#' ? 'n' : L}">${L}</button>`).join('');
+    $('#ixList').innerHTML = secs.length ? secs.map(([L, rows]) => `<p class="gh">${L}</p><div class="group">${rows.join('')}</div>`).join('') : '<p class="foot">Nessun risultato.</p>';
   };
   draw();
   $('#ixQ').addEventListener('input', draw);
-  modalBody().onclick = (e) => {
-    const L = e.target.closest('[data-ix]');
-    if (L) return $('#ix-' + L.dataset.ix)?.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' });
-    bind(e);
-  };
+  modalBody().onclick = bind;
 }
 const groupBy = (list, letter, row) => {
   const m = new Map();
