@@ -146,7 +146,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 ### Famiglia
 
 - Each person's counts and a sheet with their books; totals (titles, copies, authors, series); books per shelf, tapping through to Libreria. [#4] [#9]
-- **Autori ›** and **Serie ›** open A–Z lists with a search field: every author of a book of ours by surname (AA.VV. aside) with how many books and how many you've read, every series with its first cover, volumes and author. Each row opens the author's or the series' page, and **Indietro** goes back to the list. The author count is the list's (one person, however spelled). [#54]
+- **Autori ›** and **Serie ›** open A–Z lists with a search field: every author of a book of ours by surname (AA.VV. aside) with how many books and how many you've read, every series with its first cover, volumes and author. Each row opens the author's or the series' page, and **Indietro** goes back to the list. The author count is the list's (one person, however spelled). [#54] Autori can also be sorted by **Più libri** (grouped by how many books, the most first); the choice is remembered. [#64]
 - Shelves, family and subjects in one place: the sheet's **Settings** tab (see [The sheet and the script](#the-sheet-and-the-script)). A new person gets an initial for a face. [#35]
 - The family's names, drawn faces and shelves are private: faces in the Settings tab's Face column (SVG), sent only to connected devices with the library and shown as images; the code, demo, tests and screenshots use invented ones. The script copied the old public face files into the tab once (`seedFaces_`). [#50]
 
@@ -329,3 +329,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#60]: https://github.com/tommasoperitoree/home-library/pull/60
 [#61]: https://github.com/tommasoperitoree/home-library/pull/61
 [#62]: https://github.com/tommasoperitoree/home-library/pull/62
+[#64]: https://github.com/tommasoperitoree/home-library/pull/64

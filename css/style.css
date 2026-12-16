@@ -154,6 +154,7 @@ body.has-index .filters { margin-right: 0; padding-right: 0; }
 .seg .thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / var(--n)); border-radius: 16px; background: var(--cell); box-shadow: 0 3px 8px rgba(0, 0, 0, .12), 0 0 0 .5px rgba(0, 0, 0, .04); transform: translateX(calc(var(--i) * 100%)); transition: transform var(--spring-d, .4s) var(--spring, ease); }
 @media (prefers-color-scheme: dark) { .seg .thumb { background: #636366; } }
 .seg button { position: relative; border: 0; background: none; padding: 0 6px; font-size: 0.8235rem; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 16px; }
+.ixby { margin: -8px 0 18px; } /* Autori: A–Z or Più libri, under the search */
 .seg button[aria-checked=true] { font-weight: 600; }
 /* Libreria: search with the covers/list switch beside it, then one row of
    sort and filters that scrolls sideways on a phone instead of wrapping. */

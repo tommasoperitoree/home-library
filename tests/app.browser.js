@@ -253,6 +253,17 @@ test(
     await page.locator('[data-list="authors"]').click();
     await page.locator('#ixList [data-author]').first().waitFor();
     assert.equal(await page.locator('#ixList [data-author]').count(), n, 'the count is the list');
+    // Più libri: grouped by how many books, the most first; remembered next time.
+    await page.locator('#ixBy [data-v="n"]').click();
+    const heads = (await page.locator('#ixList .gh').allInnerTexts()).map((t) => parseInt(t, 10));
+    assert.ok(heads.length > 1 && heads.every((x, i) => i === 0 || x < heads[i - 1]), 'counts, most first: ' + heads);
+    assert.equal(await page.locator('#ixList [data-author]').count(), n, 'the same authors');
+    await page.locator('#ixBy [data-v="az"]').click();
+    await page
+      .locator('#ixList .gh')
+      .first()
+      .filter({ hasText: /^[A-Z#]$/ })
+      .waitFor();
     await page.fill('#ixQ', 'calvino');
     await page.locator('#ixList [data-author]', { hasText: 'Italo Calvino' }).click();
     await page.locator('#mBody .hello', { hasText: 'Italo Calvino' }).waitFor();

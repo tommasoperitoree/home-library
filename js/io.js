@@ -22,6 +22,8 @@ import {
   modalBody,
   toast,
   tick,
+  segHTML,
+  setSeg,
 } from './ui.js';
 import {
   S,
@@ -572,11 +574,13 @@ const initialOf = (t) => {
   return /[A-Z]/.test(c) ? c : '#';
 };
 // A list page with a search field and A–Z sections: sections(filter text) → [[letter, rows]].
-function openIndex(title, placeholder, sections, bind) {
+// A searchable list in sections; `extra` is shown under the search field (a
+// sort switch). Returns the function that draws the list again.
+function openIndex(title, placeholder, sections, bind, extra = '') {
   openModal({
     title,
     left: { label: 'Chiudi', fn: closeModal },
-    body: `<div class="group isbn"><input id="ixQ" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></div><div id="ixList"></div>`,
+    body: `<div class="group isbn"><input id="ixQ" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></div>${extra}<div id="ixList"></div>`,
   });
   const draw = () => {
     const q = $('#ixQ')?.value || '';
@@ -588,6 +592,7 @@ function openIndex(title, placeholder, sections, bind) {
   draw();
   $('#ixQ').addEventListener('input', draw);
   modalBody().onclick = bind;
+  return draw;
 }
 const groupBy = (list, letter, row) => {
   const m = new Map();
@@ -600,23 +605,42 @@ const groupBy = (list, letter, row) => {
 export function openAuthors() {
   const all = authorsAll();
   const me = () => openAuthors();
-  openIndex(
+  // A–Z by surname, or the most books first (grouped "5 libri", "4 libri"…). Remembered.
+  let by = LS.get('hl.authorsBy', 'az');
+  const most = all.slice().sort((a, b) => b.n - a.n || 0); // authorsAll is A–Z already: a stable sort keeps it within a count
+  const redraw = openIndex(
     'Autori',
     'Cerca un autore',
     (q) => {
       const t = fold(q).trim();
-      const list = t ? all.filter((a) => fold(a.name).includes(t)) : all;
+      const list = (by === 'n' ? most : all).filter((a) => !t || fold(a.name).includes(t));
       return groupBy(
         list,
-        (a) => initialOf(surname(a.name)),
+        (a) => (by === 'n' ? plural(a.n, 'libro', 'libri') : initialOf(surname(a.name))),
         (a) =>
           `<button type="button" class="row plain go" data-author="${esc(a.name)}"><span>${esc(a.name)}</span><span class="rv">${plural(a.n, 'libro', 'libri')}${a.read ? ` · ${a.read} ${a.read === 1 ? 'letto' : 'letti'}` : ''}</span>${ICON.chev}</button>`,
       );
     },
     (e) => {
+      const v = e.target.closest('#ixBy [data-v]')?.dataset.v;
+      if (v && v !== by) {
+        by = v;
+        LS.set('hl.authorsBy', by);
+        setSeg($('#ixBy'), by);
+        return redraw();
+      }
       const a = e.target.closest('[data-author]');
       if (a) openAuthor(a.dataset.author, me);
     },
+    `<div class="ixby">${segHTML(
+      'ixBy',
+      [
+        ['az', 'A–Z'],
+        ['n', 'Più libri'],
+      ],
+      by,
+      'Ordina gli autori',
+    )}</div>`,
   );
 }
 export function openSeriesList() {
