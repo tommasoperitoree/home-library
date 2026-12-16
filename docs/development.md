@@ -32,7 +32,7 @@ js/family.js             the languages, and invented shelves, family and subject
 js/ui.js                 helpers: menus, sheets, toasts, icons
 sw.js, manifest.json     offline start and installation
 icons/                   app icon (scripts/make_icon.py draws it)
-apps-script/             the Apps Script project, one file per file
+apps-script/             the Apps Script project: api.gs routes every request (its header lists the files)
 scripts/sync.py          a copy of the sheet as JSON, by hand (into backup/, ignored by git)
 scripts/make_demo.py     the invented library the demo runs on (data/demo/)
 scripts/make_icon.py     draws the app icon

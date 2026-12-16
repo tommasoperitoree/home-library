@@ -30,7 +30,7 @@ Done once, on a computer. The labels are those of Google's English interface; th
 
 ### 1. The script
 
-Open the sheet → Extensions → Apps Script. The project needs one script file for each `.gs` file in [`apps-script/`](../apps-script): `api.gs`, `covers.gs`, `subjects.gs`, `enrich.gs`, `sheet.gs`, `wishlist.gs`, `settings.gs`. Create any that are missing (+ → Script, same name) and paste the contents of each, replacing what's there. **Delete every other file** (⋮ next to its name → Delete): older versions had `HomeLibrary_v2.gs`, `EnrichISBNBooks_v2.gs`, `Code_v2.gs` and `one_off_series_mapping.gs`, and two files defining `onOpen` or `onEdit` would clash.
+Open the sheet → Extensions → Apps Script. The project needs one script file for each `.gs` file in [`apps-script/`](../apps-script): `api.gs`, `books.gs`, `readlog.gs`, `shelves.gs`, `loans.gs`, `scanner.gs`, `rows.gs`, `tidy.gs`, `covers.gs`, `subjects.gs`, `enrich.gs`, `sheet.gs`, `wishlist.gs`, `settings.gs` (the order doesn't matter). Create any that are missing (+ → Script, same name) and paste the contents of each, replacing what's there. **Delete every other file** (⋮ next to its name → Delete): older versions had `HomeLibrary_v2.gs`, `EnrichISBNBooks_v2.gs`, `Code_v2.gs` and `one_off_series_mapping.gs`, and two files defining `onOpen` or `onEdit` would clash.
 
 Then, from the function picker in the toolbar, run once:
 
