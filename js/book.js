@@ -43,11 +43,13 @@ import {
   minCopies,
   homeOf,
   shelvesAll,
+  pastOf,
 } from './state.js';
 import { refresh, act, withId } from './sync.js';
 import { cellHTML, setTab, renderAll } from './chrome.js';
 import { renderLib, NO_AUTHOR } from './libreria.js';
 import { chooserHTML, bindChooser, startedOn, sinceLabel, openSeries, openAuthor } from './io.js';
+import { openBorrower } from './prestiti.js';
 import { readForm, openEdit, openCoverPicker } from './add.js';
 import { openConnect } from './check.js';
 
@@ -435,6 +437,11 @@ function infoHTML(b) {
   const subjects = b.stub
     ? ''
     : `<p class="gh">Argomenti</p><div class="chips wrap">${subs.map((x) => `<button type="button" class="chip t" data-subj="${esc(x)}">${esc(x)}</button>`).join('')}${api.canWrite() ? `<button type="button" class="chip t add" data-act="subj">${subs.length ? 'Modifica' : 'Aggiungi argomenti'}</button>` : subs.length ? '' : '<span class="foot">Nessuno</span>'}</div>`;
+  // Who had it before (F2): each name opens what that person has had.
+  const past = b.stub ? [] : pastOf(b);
+  const pastHTML = past.length
+    ? `<p class="gh">Prestiti passati</p><div class="group">${past.map((l) => `<button type="button" class="row" data-borrower="${esc(l.borrowedBy)}"><span>${esc(l.borrowedBy)}</span><span class="rv">${esc(`${fmtDay(l.date) || '—'} → ${fmtDay(l.returned)}`)}</span></button>`).join('')}</div>`
+    : '';
   const info = b.stub
     ? ''
     : `<div class="group">
@@ -452,6 +459,7 @@ function infoHTML(b) {
       )}${inforow('Letto da', readers, true)}${inforow('Editore', b.publisher)}${inforow('Anno', b.year)}${inforow('Lingua', langLabel(b.lang))}${inforow('ISBN', b.isbn)}${inforow('Soggetti', subs.length ? '' : b.subjects)}${inforow('Note', b.notes)}${inforow('Aggiunto', fmtDay(b.added, true))}
     </div>
     ${subjects}
+    ${pastHTML}
     ${sameSeries.length ? `<div class="shelf-h"><h2>${esc(b.series)}</h2></div><div class="strip in">${sameSeries.map((x) => cellHTML(x, x.seriesNo ? 'Volume ' + x.seriesNo : '')).join('')}</div>` : ''}
     ${sameAuthor
       .map(
@@ -618,6 +626,7 @@ async function chooseShelf(shelf) {
         `Restituito · in ${shelfShort(shelf)}`,
       );
       S.loans = S.loans.filter((x) => x.id !== l.id);
+      S.past = [{ ...l, returned: todayISO() }, ...(S.past || [])];
       derive();
       api.saveCache(S);
       renderAll();
@@ -684,6 +693,11 @@ dInfo.addEventListener('click', async (e) => {
   if (au) {
     await closeDetail(true);
     return openAuthor(au.dataset.author);
+  }
+  const bw = e.target.closest('[data-borrower]');
+  if (bw) {
+    await closeDetail(true);
+    return openBorrower(bw.dataset.borrower);
   }
   const t = e.target.closest('[data-act]');
   if (!t || !D.open) return;

@@ -101,6 +101,11 @@ test('demo: open a book, lend it, return it, mark it read', { timeout: 90000 }, 
   await page.locator('#dInfo [data-act="lend"]').waitFor(); // on its shelf again: it can be lent
   await closeBook(page);
   assert.equal(await page.locator('#v-prestiti .brow', { hasText: b.t }).count(), 0, 'returned: out of Prestiti');
+  // …and in its history (F2): the book's Prestiti passati, Sara among who had our books.
+  await page.locator('#v-prestiti [data-borrower="Sara"]').waitFor();
+  await openBook(page, b.t);
+  await page.locator('#dInfo [data-borrower="Sara"]').waitFor();
+  await closeBook(page);
 
   await openBook(page, b.t);
   await page.locator('#dInfo [data-act="read"]').click();
@@ -152,6 +157,42 @@ test(
       '0.667',
     );
     await page.waitForFunction(() => !document.querySelector('#v-libreria img[src$="gone.svg"]'));
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  },
+);
+
+test(
+  "demo: loan history (F2): who had our books, each person's page, a book's past loans",
+  { timeout: 90000 },
+  async () => {
+    const past = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/past.json'), 'utf8'));
+    const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/loans.json'), 'utf8'));
+    const sara = (l) => l.borrowedBy === 'Sara B.';
+    const ctx = await phoneCtx();
+    const { page, errors } = await phone(ctx, 'prestiti');
+    await page.goto(base + '/?demo');
+    const who = page.locator('#v-prestiti [data-borrower="Sara B."]');
+    await who.waitFor();
+    const all = loans.filter(sara).length + past.filter(sara).length;
+    assert.match(await who.innerText(), new RegExp(`${all} prestiti in tutto`));
+    await who.click();
+    await page.locator('#mBody .hello', { hasText: 'Sara B.' }).waitFor();
+    assert.equal(await page.locator('#mBody .brow').count(), all, 'now and before');
+    // The latest she gave back, first under "Cosa ha avuto"; opened, it says who had it, and closing comes back here.
+    const latest = past.find(sara);
+    const rows = await page.locator('#mBody .brow').allInnerTexts();
+    assert.ok(rows[loans.filter(sara).length].includes(latest.book), 'the latest first: ' + rows);
+    await page.locator('#mBody .brow', { hasText: latest.book }).click();
+    await page.locator('#dInfo [data-borrower="Sara B."]').waitFor();
+    await page.locator('#dClose').click();
+    await page.locator('#mBody .hello', { hasText: 'Sara B.' }).waitFor();
+    await page.locator('#mLeft').click(); // Chiudi
+    // From a book's past loans to the person.
+    await page.locator('[data-tab="libreria"]').click();
+    await openBook(page, latest.book);
+    await page.locator('#dInfo [data-borrower="Sara B."]').click();
+    await page.locator('#mBody .hello', { hasText: 'Sara B.' }).waitFor();
     assert.deepEqual(errors, []);
     await ctx.close();
   },
