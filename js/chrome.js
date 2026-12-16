@@ -47,7 +47,9 @@ function badgesOf(b, st) {
 }
 export function rowHTML(b, sub, opts = {}) {
   const st = statusOf(b);
-  const badges = (opts.tag || '') + (opts.noBadges ? '' : badgesOf(b, opts.framed && isMine(b, st) ? { k: '' } : st));
+  // `notHeld`: "Ce l'hai tu" goes without saying (the book you're reading).
+  const hideHeld = (opts.framed || opts.notHeld) && isMine(b, st);
+  const badges = (opts.tag || '') + (opts.noBadges ? '' : badgesOf(b, hideHeld ? { k: '' } : st));
   const shelf =
     !opts.noShelf && b.shelves.length && st.k === 'shelf' ? `<span class="rs">${esc(shelvesLabel(b))}</span>` : '';
   return `<button type="button" class="row brow${opts.framed ? frameOf(b) : ''}${D.open?.id === b.id ? ' held' : ''}" data-id="${esc(b.id)}"${opts.loan ? ` data-loan="${esc(opts.loan)}"` : ''}><span class="cbox">${coverHTML(b, digitalOnly(b))}</span><span class="rt"><b>${esc(b.title)}</b>${sub === '' ? '' : `<span>${esc(sub ?? (b.author || 'Autore non indicato'))}</span>`}${shelf}${badges ? `<span class="badges">${badges}</span>` : ''}${opts.extra || ''}</span>${ICON.chev}</button>`;

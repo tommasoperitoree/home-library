@@ -128,6 +128,7 @@ Nothing left from the December 2026 review.
 ### Reading: Io, Sto leggendo, Da leggere, Letti
 
 - Io ("I miei libri"): the counts (in lettura, da leggere, con te, prestati) in one strip of equal columns, each jumping to its section; Sto leggendo cards (cover, "da N giorni", where it is, Finito / Smetto) or, when none, the next of Da leggere with "Inizio a leggerlo"; the year card (books finished this year, a bar per month, all-time count); Da leggere strip; In giro strip (lent, late first, then in hand); recently added. The series strip moved to Famiglia → Serie [#54]. [#23] [#26] [#34]
+- The book you're reading isn't said twice: not again under Con te (nor in its count), and on an author's or a series' list it's tagged Stai leggendo, not also Ce l'hai tu. Starting a book doesn't take it: "Lo prendo io" stays its own step. [#77]
 - Letti: Ultimi 12 mesi / Sempre (grouped by year, each year's heading staying at the left while its books pass). [#23] [#26] [#28]
 - Sto leggendo = ReadLog rows with Started and no Finished (`setReading` with a start date, which can be moved back; `on: false` removes that row). Starting removes the book from that person's ToRead; `setRead` closes the open row with the finish date (else adds a Finished-only row); undoing Letto removes the finished rows and keeps a re-read in progress. JSON `rn`. [#23] [#25]
 - ReadLog sheet (BookID, Reader, Started, Finished): "Sto leggendo" asks the day you started, "Letto" the day you finished; Famiglia counts this year's reads. [#10] [#23]
@@ -348,3 +349,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#74]: https://github.com/tommasoperitoree/home-library/pull/74
 [#75]: https://github.com/tommasoperitoree/home-library/pull/75
 [#76]: https://github.com/tommasoperitoree/home-library/pull/76
+[#77]: https://github.com/tommasoperitoree/home-library/pull/77

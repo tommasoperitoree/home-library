@@ -183,7 +183,8 @@ export function renderIo() {
     v.__h = '';
     return bindChooser(v, () => renderAll());
   }
-  const held = S.books.filter((b) => b.heldBy === S.me);
+  // Con te: what you have, but the book you're reading, which has its card at the top.
+  const held = S.books.filter((b) => b.heldBy === S.me && !(S.me in b.reading));
   const lent = S.loans.filter((l) => l.lentBy === S.me);
   const read = S.books.filter((b) => b.readBy.includes(S.me));
   const byFinish = (a, b) => readOn(b, S.me).localeCompare(readOn(a, S.me)) || a._t.localeCompare(b._t);
@@ -475,10 +476,13 @@ export function openSeries(name, back) {
   openModal({
     title: name,
     left: back ? { label: 'Indietro', fn: back } : { label: 'Chiudi', fn: closeModal },
-    body: `<p class="lead">${plural(s.list.length, 'volume', 'volumi')} in casa</p><div class="group">${s.list.map((b) => rowHTML(b, `${b.seriesNo ? 'Volume ' + b.seriesNo + ' · ' : ''}${b.author || ''}`, { tag: meTag(b) })).join('')}</div>`,
+    body: `<p class="lead">${plural(s.list.length, 'volume', 'volumi')} in casa</p><div class="group">${s.list.map((b) => rowHTML(b, `${b.seriesNo ? 'Volume ' + b.seriesNo + ' · ' : ''}${b.author || ''}`, meOpts(b))).join('')}</div>`,
   });
   bindModalBooks(() => openSeries(name, back));
 }
+// rowHTML's options on the author's and series' lists: where the book stands
+// for you; "Stai leggendo" says you have it, so "Ce l'hai tu" goes.
+const meOpts = (b) => ({ tag: meTag(b), notHeld: !!S.me && S.me in b.reading });
 // Where a book stands for you, as a tag on the author's and series' lists.
 export function meTag(b) {
   if (!S.me) return '';
@@ -522,15 +526,15 @@ export function openAuthor(name, back) {
       ${readers.length ? `<p class="gh">Chi l'ha letto</p><div class="group pad"><span class="faces-inl">${readers.map(([m, n]) => `${face(m, 22)}<span>${esc(m)} · ${n}</span>`).join('')}</span></div>` : ''}
       ${sec(
         'In casa',
-        mine.map((b) => rowHTML(b, sub(b), { tag: meTag(b) })),
+        mine.map((b) => rowHTML(b, sub(b), meOpts(b))),
       )}
       ${sec(
         'Letti, prestati da altri',
-        lent.map((b) => rowHTML(b, sub(b), { tag: meTag(b) })),
+        lent.map((b) => rowHTML(b, sub(b), meOpts(b))),
       )}
       ${sec(
         'Non più in casa',
-        left.map((b) => rowHTML(b, sub(b), { tag: meTag(b) })),
+        left.map((b) => rowHTML(b, sub(b), meOpts(b))),
       )}
       ${sec(
         'Da comprare',

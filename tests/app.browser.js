@@ -1415,3 +1415,27 @@ test('🔍 finds anything, by kind; a result goes back to the search', { timeout
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test(
+  "the book you're reading: Stai leggendo, not also Ce l'hai tu, nor again under Con te",
+  { timeout: 60000 },
+  async () => {
+    // In the demo Marco is reading Il nome della rosa (B0002), which he also took.
+    const ctx = await phoneCtx();
+    const { page, errors } = await phone(ctx, 'io');
+    await page.goto(base + '/?demo');
+    await page.locator('#v-io .now-k').waitFor();
+    await page.waitForTimeout(800);
+    assert.equal(await page.locator('#s-held [data-id="B0002"]').count(), 0, 'not again under Con te');
+    assert.ok(await page.locator('#s-held [data-id="B0006"]').count(), 'the other book he has is');
+    assert.equal(await page.locator('.ipill[data-go="s-held"] b').innerText(), '1');
+    await page.locator('#searchTab').click();
+    await page.locator('#gq').fill('eco');
+    await page.locator('#gRes [data-r="author"]').first().click();
+    const row = page.locator('#mBody [data-id="B0002"]');
+    await row.waitFor();
+    assert.deepEqual(await row.locator('.badge').allTextContents(), ['Stai leggendo']);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  },
+);
