@@ -7,12 +7,12 @@
 // first write. A book that reaches Books (typed in, or scanned with its ISBN)
 // leaves the list.
 //
-// Amazon has no free catalogue API, and its product pages often answer
-// Apps Script with a CAPTCHA, so a pasted Amazon link is read for its ASIN:
-// for a printed book that is its ISBN-10, and the usual catalogues
-// (lookupIsbn_, enrich.gs) fill in the rest. A Kindle-only ASIN (B0…) has
-// no ISBN: the product page is tried once for a title, otherwise the person
-// types it in.
+// Amazon has no free catalogue API, and reading its product pages is against
+// its terms (and they often answer Apps Script with a CAPTCHA), so a pasted
+// Amazon link is read only for its ASIN: for a printed book that is its
+// ISBN-10, and the usual catalogues (lookupIsbn_, enrich.gs) fill in the
+// rest. A Kindle-only ASIN (B0…) has no ISBN: the title comes from the words
+// Amazon shares before the link, otherwise the person types it in.
 
 const WISH_HEADERS = ['WishID', 'Title', 'Author', 'ISBN', 'Cover URL', 'Link', 'RequestedBy', 'Added', 'Notes'];
 
@@ -263,31 +263,8 @@ function _resolveAmazon_(url) {
   return '';
 }
 
-// What a product page says about itself (title, author, cover), best effort:
-// Amazon often answers scripts with a CAPTCHA page. {} then.
-function _amazonPage_(url) {
-  let html = '';
-  try {
-    const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15', 'Accept-Language': 'it-IT,it;q=0.9' } });
-    if (r.getResponseCode() !== 200) return {};
-    html = r.getContentText();
-  } catch (e) {
-    return {};
-  }
-  const text = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, '\'').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
-  const pt = html.match(/id="productTitle"[^>]*>([\s\S]*?)<\/span>/);
-  const by = html.match(/class="author[^"]*"[\s\S]{0,400}?<a[^>]*>([\s\S]*?)<\/a>/);
-  const img = html.match(/data-old-hires="(https:\/\/[^"]+)"/) || html.match(/id="(?:ebooksImgBlkFront|imgBlkFront|landingImage)"[^>]*src="(https:\/\/[^"]+)"/);
-  const out = {};
-  if (pt) out.title = tidyTitle_(text(pt[1]));
-  if (by) out.author = text(by[1]);
-  if (img && /^https:\/\/[^/]*(?:media-amazon|ssl-images-amazon)\.com\//.test(img[1])) out.cover = img[1];
-  return out;
-}
-
 // The words Amazon puts before the link when a product is shared, which are
-// often the only place the title is when the page itself won't answer (a
-// Kindle edition behind a CAPTCHA):
+// the only place the title is for a Kindle edition (no ISBN):
 //   "Il nome della rosa : Eco, Umberto: Amazon.it: Libri https://…"
 //   "Un libro eBook : Rossi, Mario: Amazon.it: Kindle Store https://…"
 //   "Amazon.it: Il nome della rosa - Eco, Umberto - Libri https://…"
@@ -317,8 +294,8 @@ function titleFromShared_(raw) {
 }
 
 // GET ?action=amazon&url=…: what a pasted Amazon link points at.
-//   { ok, link, asin, isbn, info }  info: lookupIsbn_'s, or the product page's
-//   { title, author, coverUrl }, or null when nothing could be read.
+//   { ok, link, asin, isbn, info }  info: lookupIsbn_'s, or the shared text's
+//   { title, author, coverUrl: '' }, or null when nothing could be read.
 function amazonLookup_(raw) {
   const pasted = String(raw || '').match(/https?:\/\/\S+/);
   if (!pasted || !isAmazonUrl_(pasted[0])) return { error: 'Non è un link di Amazon' };
@@ -331,9 +308,7 @@ function amazonLookup_(raw) {
     const info = lookupIsbn_(isbn); // enrich.gs
     if (info) return { ok: true, link, asin, isbn, info };
   }
-  const page = _amazonPage_(link);
-  if (page.title) return { ok: true, link, asin, isbn, info: { title: page.title, author: page.author || '', coverUrl: page.cover || '' } };
-  // Amazon wouldn't show the page: the title Amazon wrote in the shared text, if any.
+  // No ISBN (a Kindle edition) or no catalogue knows it: the title Amazon wrote in the shared text, if any.
   const said = titleFromShared_(raw);
   return { ok: true, link, asin, isbn, info: said ? { title: said.title, author: said.author, coverUrl: '' } : null };
 }
@@ -356,8 +331,8 @@ function _handleWishShortcut(params) {
   const info = r.info || {};
   const by = String(params.by || '').trim();
   const ss = openLibrary_();
-  // Amazon wouldn't say which book it is (a Kindle-only page that answered with
-  // a CAPTCHA): the row keeps the link, the title is fixed later in the app.
+  // Nothing says which book it is (a Kindle edition shared without its title):
+  // the row keeps the link, the title is fixed later in the app.
   const title = info.title || 'Da Amazon (' + r.asin + ')';
   const saved = saveWish_(ss, {
     title,

@@ -1134,7 +1134,7 @@ t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
   const pages = {
     'https://amzn.eu/d/abc1234': { code: 301, headers: { Location: 'https://www.amazon.it/dp/8845292614?ref=x' } },
     'https://amzn.eu/d/evil': { code: 301, headers: { Location: 'https://example.com/dp/8845292614' } },
-    'https://www.amazon.it/dp/B0CKINDLE1': { code: 200, body: '<span id="productTitle" class="a"> Un libro : solo Kindle </span><span class="author notFaded"><a class="a-link-normal" href="/x">Mario Rossi</a></span><img id="ebooksImgBlkFront" src="https://m.media-amazon.com/images/I/abc.jpg">' },
+    'https://www.amazon.it/dp/B0CKINDLE1': { code: 200, body: '<span id="productTitle" class="a"> Un libro : solo Kindle </span>' },
   };
   const R = makeRuntime({ fetch: (url) => pages[url] || { code: 404 } });
   const { ctx } = R;
@@ -1152,10 +1152,15 @@ t('Amazon links: ASIN, ISBN, short links followed only to Amazon', () => {
   assert.equal(r.isbn, '9788845292613');
   assert.equal(r.link, 'https://www.amazon.it/dp/8845292614');
   assert.equal(r.info.title, 'Il nome della rosa');
+  // A Kindle edition: its product page is never read; the shared words give the title, or nothing does.
+  let before = R.fetched.length;
   r = R.get({ action: 'amazon', url: 'https://www.amazon.it/dp/B0CKINDLE1' });
   assert.equal(r.isbn, '');
-  assert.deepEqual({ ...r.info }, { title: 'Un libro. Solo Kindle', author: 'Mario Rossi', coverUrl: 'https://m.media-amazon.com/images/I/abc.jpg' });
-  const before = R.fetched.length;
+  assert.equal(r.info, null);
+  r = R.get({ action: 'amazon', url: 'Un libro : Rossi, Mario: Amazon.it: Kindle Store https://www.amazon.it/dp/B0CKINDLE1' });
+  assert.deepEqual({ ...r.info }, { title: 'Un libro', author: 'Mario Rossi', coverUrl: '' });
+  assert.ok(!R.fetched.slice(before).some((u) => u.includes('/dp/')), 'no product page fetched');
+  before = R.fetched.length;
   assert.match(R.get({ action: 'amazon', url: 'https://amzn.eu/d/evil' }).error, /prodotto/);
   assert.ok(!R.fetched.slice(before).some((u) => u.includes('example.com')), 'never fetched off Amazon');
   assert.match(R.get({ action: 'amazon', url: 'https://example.com/dp/8845292614' }).error, /Amazon/);
