@@ -4,7 +4,7 @@
 import * as api from './api.js';
 import { coverInner, safeCover, isPhoto, findCover, fillMissing, applyFound, onDeadCover } from './covers.js';
 import { $$, plural, toast, tick } from './ui.js';
-import { S, sigOf, setData, derive, mergeBook, ref } from './state.js';
+import { S, sigOf, setData, derive, mergeBook, ref, editionsOf, editionWith, workReadBy } from './state.js';
 import { renderAll } from './chrome.js';
 import { mergeWish } from './wishlist.js';
 import { D, refreshDetail } from './book.js';
@@ -63,7 +63,9 @@ export async function refresh(quiet) {
 // the script takes seconds to answer, and nobody should wait for it. Its
 // answer comes back through api.onAnswer (below). Rejects, after telling the
 // person, only when the change can't be made at all (the guess refuses it).
-export async function act(action, payload, okMsg) {
+// `undo`: the writes that take the change back (the builders below), offered
+// as Annulla in the toast.
+export async function act(action, payload, okMsg, undo) {
   if (!api.canWrite()) {
     openConnect(true);
     throw new Error('NO_TOKEN');
@@ -86,9 +88,10 @@ export async function act(action, payload, okMsg) {
     renderAll();
     refreshDetail();
     const msg = okMsg ? (typeof okMsg === 'function' ? okMsg(r) : okMsg) : '';
+    const back = undo?.length ? () => runUndo(undo) : undefined;
     if (r.queued && S.offline)
-      toast(`${msg ? msg + ' · ' : ''}salvato sul telefono, lo invio quando torna la connessione`, 3600);
-    else if (msg) toast(msg);
+      toast(`${msg ? msg + ' · ' : ''}salvato sul telefono, lo invio quando torna la connessione`, 3600, back);
+    else if (msg) toast(msg, undefined, back);
     tick(true);
     return r;
   } catch (e) {
@@ -266,6 +269,136 @@ export function humanError(m) {
   return m || 'Operazione non riuscita';
 }
 export const withId = (b, extra) => ({ ...ref(b), ...extra, __id: b.id });
+
+/* ---------- undo (U7) ---------- */
+// Annulla sends the inverse change through act, as any other write: shown at
+// once, sent in order after the change it takes back. Each builder below
+// reads the book as it is before the change and returns the writes that put
+// it back, [[action, payload], …], or nothing when it can't be put back
+// exactly (then no Annulla). Lending, returning, adding and removing a book
+// have no inverse: those keep their own way back.
+export async function runUndo(steps) {
+  try {
+    for (let i = 0; i < steps.length; i++)
+      await act(steps[i][0], steps[i][1], i === steps.length - 1 ? 'Annullato' : undefined);
+  } catch {
+    /* act told the person */
+  }
+}
+const live = (b) => S.byId.get(b.id) || b;
+
+// The fields of a book an updateBook patch can change, as they are now.
+const PATCH_OF = {
+  title: (b) => b.title,
+  author: (b) => b.author,
+  publisher: (b) => b.publisher,
+  year: (b) => b.year,
+  language: (b) => b.lang,
+  isbn: (b) => b.isbn,
+  notes: (b) => b.notes,
+  seriesName: (b) => b.series,
+  seriesOrder: (b) => b.seriesNo,
+  cover: (b) => b.cover,
+  copies: (b) => b.copies,
+  library: (b) => b.shelves.join(', '),
+  format: (b) => (b.formats || []).join(', '),
+  borrowedFrom: (b) => b.borrowedFrom,
+  subjects: (b) => b.subjects,
+};
+export const undoPatch = (b, patch) => {
+  const old = {};
+  for (const k in patch) if (PATCH_OF[k]) old[k] = PATCH_OF[k](b);
+  // A shelf back: its copies too.
+  if ('library' in patch) old.copies = b.copies;
+  if ('title' in patch) return [['updateBook', { ...withId(b, { patch: old }), title: patch.title }]];
+  return [['updateBook', withId(b, { patch: old })]];
+};
+
+// Letto, Sto leggendo and Da leggere as they are for you on this work.
+function readingNow(b) {
+  const out = [];
+  const now = editionWith(b, 'reading');
+  if (now) out.push(['setReading', withId(now, { member: S.me, on: true, date: now.reading[S.me] })]);
+  const listed = editionWith(b, 'toRead');
+  if (listed) out.push(['setToRead', withId(listed, { member: S.me, on: true })]);
+  return out;
+}
+// Marked read (`b` the edition marked). Not after an earlier read of the
+// work: taking "Letto" away takes every read of it with it.
+export const undoRead = (b) =>
+  S.me && !workReadBy(b) ? [['setRead', withId(b, { member: S.me, read: false })], ...readingNow(b)] : undefined;
+// "Letto" taken away: each edition's read back, with its day. Not while
+// you're reading it again: marking it read would finish that.
+export const undoUnread = (b) =>
+  S.me && !editionWith(b, 'reading')
+    ? editionsOf(b)
+        .filter((e) => e.readBy.includes(S.me))
+        .map((e) => ['setRead', withId(e, { member: S.me, read: true, date: e.readOn[S.me] || undefined })])
+    : undefined;
+// Sto leggendo on (`b` the edition), or its day changed.
+export const undoStart = (b) => {
+  const now = editionWith(b, 'reading');
+  if (now) return [['setReading', withId(now, { member: S.me, on: true, date: now.reading[S.me] })]];
+  const listed = editionWith(b, 'toRead');
+  return [
+    ['setReading', withId(b, { member: S.me, on: false })],
+    ...(listed ? [['setToRead', withId(listed, { member: S.me, on: true })]] : []),
+  ];
+};
+// Sto leggendo off (`now` the edition being read).
+export const undoStop = (now) =>
+  now?.reading?.[S.me] ? [['setReading', withId(now, { member: S.me, on: true, date: now.reading[S.me] })]] : undefined;
+// Da leggere switched (`b` the edition switched), and Sto leggendo with it.
+export const undoToRead = (b, on) => [
+  ['setToRead', withId(b, { member: S.me, on: !on })],
+  ...(on && editionWith(b, 'reading') ? readingNow(b).filter((x) => x[0] === 'setReading') : []),
+];
+// A copy taken: back where it was, or to whoever had it.
+export const undoTake = (b, s) =>
+  s.takeFrom
+    ? [['setHeldBy', withId(live(b), { member: s.takeFrom, on: true, takeFrom: S.me })]]
+    : [['setHeldBy', withId(live(b), { member: S.me, on: false })]];
+// A copy put back on the shelf it came from: taken again. Put back elsewhere, the copy moved: no Annulla.
+export const undoPutBack = (b, who, shelf) => [['setHeldBy', withId(live(b), { member: who, on: true, from: shelf })]];
+// One copy moved from `from` to `to`.
+export const undoMove = (b, from, to) =>
+  from && from !== to ? [['setLibrary', withId(live(b), { library: from, from: to })]] : undefined;
+export const undoAddCopy = (b, shelf) => [['removeShelf', withId(live(b), { library: shelf })]];
+export const undoRemoveCopy = (b, shelf) => [
+  ['addCopyToShelf', { ...withId(live(b)), isbn: b.isbn, library: shelf, __id: undefined }],
+];
+export const undoCover = (b) => [['setCover', withId(b, { cover: b.cover })]];
+// No longer ours (or given back): in the house again, on its shelves. Who had a copy in hand isn't kept.
+export const undoGone = (b) => {
+  const out = [['markGone', withId(b, { reason: '' })]];
+  const patch = {};
+  if (b.shelves.length) Object.assign(patch, { library: b.shelves.join(', '), copies: b.copies });
+  if ((b.formats || []).length) patch.format = b.formats.join(', ');
+  if (Object.keys(patch).length) out.push(['updateBook', withId(b, { patch })]);
+  return out;
+};
+export const undoNotGone = (b) => [['markGone', withId(b, { reason: b.gone })]];
+// Linked as another edition: unlinked again, if it was a book on its own.
+export const undoLink = (other) =>
+  editionsOf(other).length === 1 ? [['unlinkEdition', { id: other.bookId, title: other.title }]] : undefined;
+export const undoUnlink = (b) => {
+  const rest = editionsOf(b).find((e) => e.id !== b.id);
+  return rest ? [['linkEditions', { main: rest.bookId, other: b.bookId, title: b.title }]] : undefined;
+};
+export const undoRemoveWish = (w) => [
+  [
+    'saveWish',
+    {
+      title: w.title,
+      author: w.author,
+      isbn: w.isbn,
+      cover: w.cover,
+      link: w.link,
+      requestedBy: w.by,
+      notes: w.notes,
+    },
+  ],
+];
 
 /* ---------- covers ---------- */
 // Missing covers are the sheet's job (backfillBooks, apps-script/covers.gs):

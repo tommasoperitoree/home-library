@@ -28,7 +28,7 @@ import {
   workReaders,
   editionPairs,
 } from './state.js';
-import { act, withId } from './sync.js';
+import { act, withId, undoLink, undoPatch } from './sync.js';
 import { cellHTML, rowHTML, notice } from './chrome.js';
 import { openReview, openEdit } from './add.js';
 import { openConnect } from './check.js';
@@ -484,7 +484,12 @@ export function openEditionPairs() {
     go.disabled = true;
     try {
       if (go.dataset.link !== undefined)
-        await act('linkEditions', { main: a.bookId, other: b.bookId, title: a.title }, `«${a.title}»: 2 edizioni`);
+        await act(
+          'linkEditions',
+          { main: a.bookId, other: b.bookId, title: a.title },
+          `«${a.title}»: 2 edizioni`,
+          undoLink(b),
+        );
       else await act('keepApart', { a: a.bookId, b: b.bookId, title: a.title }, 'Restano due libri diversi');
     } catch {
       go.disabled = false;
@@ -520,7 +525,12 @@ function openReviewList() {
     if (nb) {
       e.stopPropagation();
       try {
-        await act('updateBook', withId(nb, { patch: { author: NO_AUTHOR } }), `${nb.title}: ${NO_AUTHOR}`);
+        await act(
+          'updateBook',
+          withId(nb, { patch: { author: NO_AUTHOR } }),
+          `${nb.title}: ${NO_AUTHOR}`,
+          undoPatch(nb, { author: NO_AUTHOR }),
+        );
       } catch {
         return;
       }
