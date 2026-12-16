@@ -28,15 +28,88 @@ function _shelvesAt_(t, i) {
   return t.col('library') >= 0 ? splitShelves_(t.values[i][t.col('library')]) : [];
 }
 
-// Writes Library, then raises Copies if there are now more shelves than copies.
-function _setShelves_(t, i, shelves) {
-  const c = t.col('library');
-  if (c < 0) return;
-  const v = joinShelves_(shelves);
-  t.sheet.getRange(i + 1, c + 1).setValue(cellText_(v));
-  t.values[i][c] = v;
-  _keepCopies_(t, i);
+// The copies on each shelf, in Library's order (fitCounts / shelfCounts /
+// perShelfText / moveOne in js/rules.js). Copies Per Shelf says it ("1, 2");
+// without it, one each and the extra copies on the first. They always add up
+// to Copies (never fewer than one a shelf): more go on the first shelf, fewer
+// come off the first ones with two or more.
+function fitCounts_(counts, total) {
+  const c = counts.slice();
+  let d = total - c.reduce((a, n) => a + n, 0);
+  if (c.length && d > 0) c[0] += d;
+  for (let i = 0; d < 0 && i < c.length; i++)
+    while (d < 0 && c[i] > 1) {
+      c[i]--;
+      d++;
+    }
+  return c;
+}
+// Copies Per Shelf as written, one at least on each shelf (a missing one: one).
+function alignedCounts_(shelves, per) {
+  const p = String(per === null || per === undefined ? '' : per)
+    .split(',')
+    .map((x) => Math.floor(Number(x.trim())));
+  return shelves.map((_, i) => (p[i] >= 1 ? p[i] : 1));
+}
+const shelfCounts_ = (shelves, copies, per) => fitCounts_(alignedCounts_(shelves, per), copiesFor_(copies, shelves));
+// Copies Per Shelf: nothing when Copies already says it (one on each shelf but the first).
+const perShelfText_ = (counts) => (counts.slice(1).every((n) => n === 1) ? '' : counts.join(', '));
+// One copy from shelf k to `to` (in place): a shelf left with none goes, `to`
+// taking its place if it's new.
+function _moveOne_(list, counts, k, to) {
+  const j = list.indexOf(to);
+  if (j === k) return;
+  counts[k]--;
+  if (j >= 0) counts[j]++;
+  if (counts[k] > 0) {
+    if (j < 0) {
+      list.push(to);
+      counts.push(1);
+    }
+  } else if (j >= 0) {
+    list.splice(k, 1);
+    counts.splice(k, 1);
+  } else {
+    list[k] = to;
+    counts[k] = 1;
+  }
+}
+const _cellAt_ = (t, i, k) => (t.col(k) >= 0 ? t.values[i][t.col(k)] : '');
+const _countsAt_ = (t, i) =>
+  shelfCounts_(_shelvesAt_(t, i), _cellAt_(t, i, 'copies'), _cellAt_(t, i, 'copiespershelf'));
+
+// Library, Copies (their sum, never below one) and Copies Per Shelf from the
+// shelves and their copies; then _ownedNow_.
+function _writeCounts_(t, i, shelves, counts) {
+  if (t.col('library') < 0) return;
+  _setCell_(t, i, 'library', joinShelves_(shelves));
+  if (t.col('copies') >= 0) {
+    const n = shelves.length ? counts.reduce((a, x) => a + x, 0) : copiesFor_(_cellAt_(t, i, 'copies'), []);
+    if ((Number(_cellAt_(t, i, 'copies')) || 0) !== n) _setCell_(t, i, 'copies', n);
+  }
+  const per = shelves.length ? perShelfText_(counts) : '';
+  if (per) _ensurePerShelfColumn_(t);
+  if (t.col('copiespershelf') >= 0 && String(_cellAt_(t, i, 'copiespershelf')) !== per)
+    _setCell_(t, i, 'copiespershelf', per);
   _ownedNow_(t, i);
+}
+// Copies Per Shelf, as plain text: "1, 2" must never become the number 1.2.
+function _ensurePerShelfColumn_(t) {
+  if (t.col('copiespershelf') >= 0) return t.col('copiespershelf');
+  const c = _ensureColumn_(t, 'Copies Per Shelf');
+  const r = t.sheet.getRange(1, c + 1, Math.max(1, t.sheet.getMaxRows()), 1);
+  if (r.setNumberFormat) r.setNumberFormat('@');
+  return c;
+}
+
+// New shelves (an edit): each keeps its copies, a new one has one; Copies
+// stays, raised to the shelves. `old` and `was`: the shelves and their copies
+// before the edit (default: the row as it is).
+function _setShelves_(t, i, shelves, old, was) {
+  old = old || _shelvesAt_(t, i);
+  was = was || _countsAt_(t, i);
+  const counts = shelves.map((s) => (old.indexOf(s) >= 0 ? was[old.indexOf(s)] : 1));
+  _writeCounts_(t, i, shelves, fitCounts_(counts, copiesFor_(_cellAt_(t, i, 'copies'), shelves)));
 }
 
 // A book lent to us ("Da altri"), or one no longer in the house (Gone), that
@@ -56,29 +129,19 @@ function _ownedNow_(t, i) {
   if (bc >= 0 && t.values[i][bc] !== '') _setCell_(t, i, 'borrowedfrom', '');
 }
 
-// Copies ≥ number of shelves, ≥ 1. Returns the copies now in the row.
-function _keepCopies_(t, i) {
-  const c = t.col('copies');
-  if (c < 0) return 1;
-  const now = Number(t.values[i][c]) || 0;
-  const want = copiesFor_(now, _shelvesAt_(t, i));
-  if (want !== now) _setCell_(t, i, 'copies', want);
-  return want;
-}
-
-// A copy comes back to `to` (putting it back, a returned loan). Already one of
-// its shelves: nothing changes. Otherwise the copy that was on `from` (when
-// given and that shelf has no spare copy) or a spare copy (Copies > shelves)
-// lands there; failing both, the first shelf's copy moves.
+// A copy comes back to `to` (put back, a returned loan) from `from`, the
+// shelf it left. Back where it was, or from a shelf not known to one it's
+// already on: nothing changes. Otherwise it moves from there (or the first).
 function _placeCopy_(t, i, to, from) {
   to = String(to || '').trim();
-  const shelves = _shelvesAt_(t, i);
-  if (!to || shelves.indexOf(to) >= 0) return;
-  const copies = t.col('copies') >= 0 ? Number(t.values[i][t.col('copies')]) || 1 : 1;
+  if (!to) return;
+  const shelves = _shelvesAt_(t, i),
+    counts = _countsAt_(t, i);
+  if (!shelves.length) return _writeCounts_(t, i, [to], [copiesFor_(_cellAt_(t, i, 'copies'), [])]);
   const k = shelves.indexOf(String(from || '').trim());
-  if (!shelves.length || copies > shelves.length) shelves.push(to);
-  else shelves[k >= 0 ? k : 0] = to;
-  _setShelves_(t, i, shelves);
+  if (k < 0 ? shelves.indexOf(to) >= 0 : shelves[k] === to) return;
+  _moveOne_(shelves, counts, k < 0 ? 0 : k, to);
+  _writeCounts_(t, i, shelves, counts);
 }
 
 function isbnKey_(raw) {
@@ -110,6 +173,7 @@ function _findBooksByIsbn_(ss, isbn) {
       library: joinShelves_(shelves),
       shelves,
       copies: copiesFor_(get(r, 'copies'), shelves),
+      perShelf: shelfCounts_(shelves, get(r, 'copies'), get(r, 'copiespershelf')),
       cover: String(get(r, 'coverurl') || '').trim(),
       heldBy: String(get(r, 'heldby') || '').trim(),
     });
@@ -123,21 +187,30 @@ function _findBooksByIsbn_(ss, isbn) {
 function _addCopiesAt_(t, i, library, delta) {
   library = String(library || '').trim();
   const shelves = _shelvesAt_(t, i);
-  const c = t.col('copies');
   // Digital only or lent to us: no paper copy yet, so the first shelf brings one, not two.
-  const gone = t.col('gone') >= 0 && String(t.values[i][t.col('gone')] || '').trim() !== '';
-  const paperless =
-    !shelves.length && (gone || (t.col('format') >= 0 && normalizeFormats_(t.values[i][t.col('format')]).length > 0));
-  const had = c >= 0 && !paperless ? copiesFor_(t.values[i][c], shelves) : paperless ? 0 : 1;
+  const gone = String(_cellAt_(t, i, 'gone') || '').trim() !== '';
+  const paperless = !shelves.length && (gone || normalizeFormats_(_cellAt_(t, i, 'format')).length > 0);
+  const had = paperless ? 0 : copiesFor_(_cellAt_(t, i, 'copies'), shelves);
   const isNew = !!library && shelves.indexOf(library) < 0;
-  if (isNew) shelves.push(library);
-  if (c >= 0) {
-    const copies = Math.max(1, shelves.length, had + delta);
-    t.sheet.getRange(i + 1, c + 1).setValue(copies);
-    t.values[i][c] = copies;
-  }
-  if (isNew) _setShelves_(t, i, shelves);
-  return { row: i + 1, copies: c >= 0 ? t.values[i][c] : 1, status: isNew ? 'shelfAdded' : 'incremented' };
+  let counts = _countsAt_(t, i);
+  if (!shelves.length) {
+    if (library) {
+      shelves.push(library);
+      counts = [Math.max(1, had + delta)];
+    } else if (t.col('copies') >= 0) _setCell_(t, i, 'copies', Math.max(1, had + delta));
+  } else if (isNew) {
+    shelves.push(library);
+    counts.push(Math.max(1, delta));
+  } else if (library) {
+    const k = shelves.indexOf(library);
+    counts[k] = Math.max(1, counts[k] + delta);
+  } else counts = fitCounts_(counts, Math.max(1, shelves.length, had + delta));
+  _writeCounts_(t, i, shelves, counts);
+  return {
+    row: i + 1,
+    copies: copiesFor_(_cellAt_(t, i, 'copies'), _shelvesAt_(t, i)),
+    status: isNew ? 'shelfAdded' : 'incremented',
+  };
 }
 
 // The row of this ISBN to add copies to: the one already on `library`, else the first.
@@ -176,10 +249,10 @@ function handleSetCopies(ss, p) {
     const match = _findBooksByIsbn_(ss, p.isbn).find((m) => m.shelves.indexOf(String(p.library || '').trim()) >= 0);
     if (!match) return jsonResponse({ error: 'book not found on this shelf' });
     const t = _booksTable_(ss);
-    t.sheet.getRange(match.row, t.col('copies') + 1).setValue(copies);
-    t.values[match.row - 1][t.col('copies')] = copies;
-    const now = _keepCopies_(t, match.row - 1);
-    return _bookResponse_(ss, match.row, { copies: now });
+    const i = match.row - 1;
+    _setCell_(t, i, 'copies', copies);
+    _setShelves_(t, i, _shelvesAt_(t, i)); // the shelves' copies made to add up
+    return _bookResponse_(ss, match.row, { copies: copiesFor_(_cellAt_(t, i, 'copies'), _shelvesAt_(t, i)) });
   });
 }
 

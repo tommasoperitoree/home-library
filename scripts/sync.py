@@ -286,6 +286,10 @@ def parse_books(workbook):
         copies = max(int(copies) if isinstance(copies, (int, float)) else 1, len(shelves), 1)
         if copies > 1:
             book['copies'] = copies
+        # The copies on each shelf, as typed (the app makes them add up: shelfCounts in js/rules.js).
+        per_shelf = text(cell('copiespershelf'))
+        if per_shelf and len(shelves) > 1:
+            book['pc'] = per_shelf
 
         # Digital copies we own (Kindle, Apple Books…), like normalizeFormats_() in api.gs.
         formats = normalize_formats(text(cell('format')))

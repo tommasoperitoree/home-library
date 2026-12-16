@@ -39,6 +39,7 @@ function _bookReader_(header, reads, toRead, reading, order) {
     'subjects',
     'notes',
     'copies',
+    'copiespershelf',
     'readby',
     'format',
     'borrowedfrom',
@@ -74,8 +75,11 @@ function _bookReader_(header, reads, toRead, reading, order) {
     put('cover', str('coverurl'));
     put('subjects', str('subjects'));
     put('notes', str('notes'));
-    const copies = copiesFor_(raw('copies'), splitShelves_(str('library')));
+    const shelves = splitShelves_(str('library'));
+    const copies = copiesFor_(raw('copies'), shelves);
     if (copies > 1) book.copies = copies;
+    // The copies on each shelf, when Copies alone doesn't say it (one each, the rest on the first).
+    put('pc', shelves.length ? perShelfText_(shelfCounts_(shelves, raw('copies'), raw('copiespershelf'))) : '');
     put('f', joinShelves_(normalizeFormats_(str('format'))));
     put('bf', str('borrowedfrom'));
     put('g', str('gone'));
@@ -392,6 +396,8 @@ function handleUpdateBook(ss, p) {
     const i = _needBookIndex_(t, p);
     const rowNum = i + 1;
     const oldTitle = String(t.values[i][t.col('title')] || '').trim();
+    const oldShelves = _shelvesAt_(t, i),
+      oldCounts = _countsAt_(t, i);
     if ('format' in patch) _ensureColumn_(t, 'Format');
     if ('borrowedFrom' in patch && String(patch.borrowedFrom || '').trim()) _ensureColumn_(t, 'BorrowedFrom');
     _editRow_(t, i, () => {
@@ -412,7 +418,8 @@ function handleUpdateBook(ss, p) {
         if (key === 'subjects') v = formatSubjects_(Array.isArray(patch[key]) ? patch[key] : v);
         _setCell_(t, i, colKey, v);
       }
-      if ('copies' in patch || 'library' in patch) _keepCopies_(t, i);
+      // Each shelf keeps its copies, a new one has one; they add up to Copies.
+      if ('copies' in patch || 'library' in patch) _setShelves_(t, i, _shelvesAt_(t, i), oldShelves, oldCounts);
       _ownedNow_(t, i);
     });
     const newTitle = patch.title ? tidyTitle_(patch.title) : '';
@@ -485,6 +492,7 @@ function handleMarkGone(ss, p) {
       _setCell_(t, i, 'heldby', '');
       _setCell_(t, i, 'heldfrom', '');
       _setCell_(t, i, 'copies', '');
+      _setCell_(t, i, 'copiespershelf', '');
       if (t.col('format') >= 0)
         _setCell_(
           t,
@@ -603,37 +611,48 @@ function handleSetLibrary(ss, p) {
     const t = _booksTable_(ss);
     const i = _needBookIndex_(t, p);
     if (t.col('library') < 0) return jsonResponse({ error: 'Books sheet missing Library column' });
-    const shelves = _shelvesAt_(t, i);
+    const shelves = _shelvesAt_(t, i),
+      counts = _countsAt_(t, i);
     const to = String(p.library || '').trim();
     const from = String(p.from || '').trim();
     let k = shelves.indexOf(from);
     if (k < 0) k = 0;
-    if (!to) shelves.splice(k, 1);
-    else if (shelves.length) shelves[k] = to;
-    else shelves.push(to);
-    _setShelves_(t, i, shelves);
+    if (!to) {
+      // That shelf goes; its copies to the first.
+      if (shelves.length) {
+        const n = counts[k];
+        shelves.splice(k, 1);
+        counts.splice(k, 1);
+        if (counts.length) counts[0] += n;
+      }
+    } else if (shelves.length) _moveOne_(shelves, counts, k, to);
+    else {
+      shelves.push(to);
+      counts.push(copiesFor_(_cellAt_(t, i, 'copies'), []));
+    }
+    _writeCounts_(t, i, shelves, counts);
     return _bookResponse_(ss, i + 1);
   });
 }
 
-// "Togli da questo scaffale": that shelf no longer has a copy (it left the
-// house): one copy less. A book's only shelf can't go this way.
+// "Togli una copia da questo scaffale" (it left the house): one copy less
+// there, the shelf going with its last one. A book's only copy can't go this way.
 function handleRemoveShelf(ss, p) {
   return withLock_(() => {
     const t = _booksTable_(ss);
     const i = _needBookIndex_(t, p);
-    const shelves = _shelvesAt_(t, i);
+    const shelves = _shelvesAt_(t, i),
+      counts = _countsAt_(t, i);
     const k = shelves.indexOf(String(p.library || '').trim());
     if (k < 0) return jsonResponse({ error: 'Il libro non è in questo scaffale' });
-    if (shelves.length < 2) return jsonResponse({ error: 'È il suo unico scaffale: usa Cambia scaffale' });
-    shelves.splice(k, 1);
-    const c = t.col('copies');
-    if (c >= 0) {
-      const copies = Math.max(shelves.length, (Number(t.values[i][c]) || 1) - 1);
-      t.sheet.getRange(i + 1, c + 1).setValue(copies);
-      t.values[i][c] = copies;
+    // One copy fewer there; the shelf goes with its last one, never the book's last shelf.
+    if (counts[k] > 1) counts[k]--;
+    else {
+      if (shelves.length < 2) return jsonResponse({ error: 'È il suo unico scaffale: usa Cambia scaffale' });
+      shelves.splice(k, 1);
+      counts.splice(k, 1);
     }
-    _setShelves_(t, i, shelves);
+    _writeCounts_(t, i, shelves, counts);
     return _bookResponse_(ss, i + 1);
   });
 }

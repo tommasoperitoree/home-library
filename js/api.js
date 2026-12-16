@@ -13,7 +13,7 @@
 
 import { LS, toISO, todayISO, sleep } from './ui.js';
 import { VERSION } from './version.js';
-import { splitShelves, copiesFor, localScript, heldOf, heldCells } from './rules.js';
+import { splitShelves, copiesFor, localScript, heldOf, heldCells, shelfCounts, perShelfText } from './rules.js';
 
 export const DEFAULT_URL =
   'https://script.google.com/macros/s/AKfycbwLQtleZ5vkGoxp9N_3UsejNOIAlzVv6Hw_9u5pY6t4vhKXIWVJ1BX-aZm1ygC-mcJz/exec';
@@ -117,6 +117,7 @@ export function fromApi(c, i = 0) {
     subjects: String(c.subjects || ''),
     notes: String(c.notes || ''),
     copies: copiesFor(c.copies, shelves),
+    perShelf: shelfCounts(shelves, c.copies, c.pc), // the copies on each shelf, in the same order
     formats: splitShelves(c.f),
     borrowedFrom: String(c.bf || ''),
     gone: String(c.g || ''),
@@ -493,6 +494,8 @@ function toApi(b) {
   if (b.subjects) c.subjects = b.subjects;
   if (b.notes) c.notes = b.notes;
   if (b.copies > 1) c.copies = b.copies;
+  const pc = b.shelves.length ? perShelfText(b.perShelf || []) : '';
+  if (pc) c.pc = pc;
   if (b.formats?.length) c.f = b.formats.join(', ');
   if (b.borrowedFrom) c.bf = b.borrowedFrom;
   if (b.gone) c.g = b.gone;

@@ -31,12 +31,21 @@ function onEdit(e) {
       last = first + e.range.getNumColumns() - 1;
     const hit = (c) => c > 0 && c >= first && c <= last;
     const libC = header.indexOf('library') + 1,
-      copiesC = header.indexOf('copies') + 1;
-    if (name === 'Books' && libC && copiesC && (hit(libC) || hit(copiesC))) {
+      copiesC = header.indexOf('copies') + 1,
+      perC = header.indexOf('copiespershelf') + 1;
+    // Library, Copies and Copies Per Shelf kept adding up (shelves.gs): Copies is
+    // never fewer than the shelves; Copies Per Shelf typed by hand sets Copies.
+    if (name === 'Books' && libC && copiesC && (hit(libC) || hit(copiesC) || hit(perC))) {
       for (let r = e.range.getRow(); r < e.range.getRow() + e.range.getNumRows(); r++) {
-        const n = splitShelves_(sheet.getRange(r, libC).getValue()).length; // api.gs
-        const cell = sheet.getRange(r, copiesC);
-        if (n && !((Number(cell.getValue()) || 0) >= n)) cell.setValue(n);
+        const shelves = splitShelves_(sheet.getRange(r, libC).getValue());
+        if (!shelves.length) continue;
+        const cell = sheet.getRange(r, copiesC),
+          perCell = perC ? sheet.getRange(r, perC) : null;
+        const per = perCell ? perCell.getValue() : '';
+        const counts = hit(perC) ? alignedCounts_(shelves, per) : shelfCounts_(shelves, cell.getValue(), per);
+        const n = counts.reduce((a, x) => a + x, 0);
+        if ((Number(cell.getValue()) || 0) !== n) cell.setValue(n);
+        if (perCell && String(per) !== perShelfText_(counts)) perCell.setValue(perShelfText_(counts));
       }
     }
     const stampC = (header.indexOf('added') >= 0 ? header.indexOf('added') : header.indexOf('scannedtime')) + 1;
@@ -84,7 +93,7 @@ function setupDropdowns() {
         (todo
           ? `\n\nAi menu già fatti mancano questi valori: aggiungili a mano (Dati → Convalida dei dati → la regola della colonna), così lo stile resta:\n${todo}`
           : '') +
-        `\n\nPer più scaffali e più argomenti per libro: Dati → Convalida dei dati → la regola della colonna Library (poi Subjects, Format) → Stile di visualizzazione "Chip" → spunta "Consenti selezioni multiple".`,
+        `\n\nPer più scaffali e più argomenti per libro, e più persone con una copia: Dati → Convalida dei dati → la regola della colonna Library (poi Subjects, Format, Held By, Held From) → Stile di visualizzazione "Chip" → spunta "Consenti selezioni multiple".`,
       SpreadsheetApp.getUi().ButtonSet.OK,
     );
   } catch (e) {
@@ -107,6 +116,12 @@ function setupDropdowns_(ss) {
   });
   const date = () => ({ rule: SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build() });
   const books = ss.getSheetByName('Books');
+  // The columns the app fills only when first needed, made now so their menus can be set up too.
+  if (books && books.getLastRow() >= 1) {
+    const t = _booksTable_(ss); // books.gs
+    _ensureColumn_(t, 'Held From'); // rows.gs
+    _ensurePerShelfColumn_(t); // shelves.gs
+  }
   const inSheet = [];
   if (books) {
     const v = books.getDataRange().getValues();
@@ -148,6 +163,15 @@ function setupDropdowns_(ss) {
       subjects: list(SUBJECTS),
     },
   };
+  // Free text the app fills: no menu there. Sheets copies a column's menu into
+  // one inserted beside it (Format's into BorrowedFrom), and a name or "1, 2"
+  // would then be flagged as wrong.
+  if (books && books.getMaxRows() > 1) {
+    const h = books.getRange(1, 1, 1, books.getLastColumn()).getValues()[0].map(normalizeHeaderKey);
+    ['borrowedfrom', 'copiespershelf'].forEach((k) => {
+      if (h.indexOf(k) >= 0) books.getRange(2, h.indexOf(k) + 1, books.getMaxRows() - 1, 1).clearDataValidations();
+    });
+  }
   const out = { set: 0, kept: 0, missing: [] };
   for (const name in rules) {
     const sh = ss.getSheetByName(name);
@@ -433,16 +457,23 @@ function duplicatesPlan_(ss) {
     if (distinct('heldby', (v) => String(v || '').trim()) > 1) why.push('in mano a persone diverse');
     const title = String(get(rows[0], 'title')).trim();
     if (why.length) return plan.doubtful.push({ rows, title, why: why.join(', ') });
-    const shelves = [];
-    let copies = 0;
+    // The shelves of all the rows, each with the copies the rows had there.
+    const shelves = [],
+      counts = [];
     rows.forEach((i) => {
       const own = splitShelves_(get(i, 'library'));
-      own.forEach((s) => {
-        if (shelves.indexOf(s) < 0) shelves.push(s);
+      const n = shelfCounts_(own, get(i, 'copies'), get(i, 'copiespershelf'));
+      own.forEach((s, k) => {
+        const at = shelves.indexOf(s);
+        if (at >= 0) counts[at] += n[k];
+        else {
+          shelves.push(s);
+          counts.push(n[k]);
+        }
       });
-      copies += copiesFor_(get(i, 'copies'), own);
     });
-    plan.merge.push({ rows, title, shelves, copies });
+    const copies = counts.reduce((a, x) => a + x, 0);
+    plan.merge.push({ rows, title, shelves, copies, per: perShelfText_(counts) });
   });
   const byTitle = (a, b) => _foldKey_(a.title).localeCompare(_foldKey_(b.title));
   plan.merge.sort(byTitle);
@@ -479,6 +510,7 @@ function duplicatesText_(plan) {
 function mergeDuplicates_(ss) {
   const plan = duplicatesPlan_(ss);
   const t = plan.table;
+  if (plan.merge.some((g) => g.per)) _ensurePerShelfColumn_(t); // shelves.gs
   const c = (k) => t.col(k);
   const gone = {}; // BookID → the BookID it became
   const drop = [];
@@ -488,7 +520,7 @@ function mergeDuplicates_(ss) {
     const row = t.values[keep].slice();
     const others = g.rows.slice(1);
     t.header.forEach((k, j) => {
-      if (['bookid', 'library', 'copies', 'notes', 'added', 'scannedtime'].indexOf(k) >= 0) return;
+      if (['bookid', 'library', 'copies', 'copiespershelf', 'notes', 'added', 'scannedtime'].indexOf(k) >= 0) return;
       if (isBlank(row[j])) {
         const o = others.find((i) => !isBlank(t.values[i][j]));
         if (o !== undefined) row[j] = t.values[o][j];
@@ -496,6 +528,7 @@ function mergeDuplicates_(ss) {
     });
     if (c('library') >= 0) row[c('library')] = joinShelves_(g.shelves);
     if (c('copies') >= 0) row[c('copies')] = g.copies;
+    if (c('copiespershelf') >= 0) row[c('copiespershelf')] = g.per;
     if (c('notes') >= 0) {
       const notes = [];
       g.rows.forEach((i) => {

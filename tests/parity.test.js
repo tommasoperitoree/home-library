@@ -131,6 +131,23 @@ test('parity: every write gives the same library through the script and through 
     ],
     ['Sara puts hers back', 'setHeldBy', () => ({ id, title: t, member: 'Sara', on: false, library: shelfA })],
     ['Marco takes one again', 'setHeldBy', () => ({ id, title: t, member: 'Marco', on: true, from: shelfA })],
+    // Copies per shelf: one more on a shelf it's on, one moved, one fewer, back elsewhere, edits.
+    ['a copy more where it is', 'addCopyToShelf', () => ({ id, title: t, library: shelfA })],
+    ['and another', 'addCopies', () => ({ id, title: t, delta: 1 })],
+    ['one copy moved', 'setLibrary', () => ({ id, title: t, from: shelfA, library: shelfB })],
+    ['one fewer there', 'removeShelf', () => ({ id, title: t, library: shelfA })],
+    [
+      'his back elsewhere',
+      'setHeldBy',
+      () => ({ id, title: t, member: 'Marco', on: false, from: shelfA, library: shelfB }),
+    ],
+    [
+      'shelves edited',
+      'updateBook',
+      () => ({ id, title: t, patch: { library: `Mensola - corridoio, ${shelfB}, ${shelfA}` } }),
+    ],
+    ['copies edited', 'updateBook', () => ({ id, title: t, patch: { copies: 5 } })],
+    ['copies edited down', 'updateBook', () => ({ id, title: t, patch: { copies: 2 } })],
     ['one shelf less', 'removeShelf', () => ({ id, title: t, library: shelfA })],
     ['moved', 'setLibrary', () => ({ id, title: t, library: shelfA })],
     [

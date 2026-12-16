@@ -242,6 +242,10 @@ function makeSheet(name, rows, count = () => {}) {
       setDataValidation: (rule) => {
         validations[col] = rule;
       },
+      clearDataValidations: () => {
+        delete validations[col];
+      },
+      setNumberFormat: () => {},
       getDataValidation: () => {
         const r = validations[col];
         return r

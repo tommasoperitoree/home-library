@@ -293,13 +293,15 @@ $('#dHead').addEventListener('pointercancel', endDrag);
 const inforow = (k, v, raw) =>
   v ? `<div class="row plain"><span>${k}</span><span class="rv">${raw ? v : esc(v)}</span></div>` : '';
 
-// kind: copy (a new copy), move (one copy, from D.pending.from), from (which
-// copy moves), remove (which shelf loses its copy), putback / return.
+// kind: copy (a new copy, on another shelf), plus (a new copy, on any shelf),
+// move (one copy, from D.pending.from), from (which copy moves), remove (which
+// shelf loses one), putback / return.
 function shelfPickerHTML(b, kind) {
   const p = D.pending || {};
   const title =
     {
       copy: paperless(b) ? 'In quale scaffale lo mettiamo?' : 'In quale scaffale va la nuova copia?',
+      plus: 'In quale scaffale va la nuova copia?',
       from: 'Quale copia sposti?',
       remove: 'Da quale scaffale la togli?',
       move: b.shelves.length > 1 && p.from ? `Sposta la copia di ${esc(shelfShort(p.from))} in` : 'Sposta in',
@@ -310,10 +312,14 @@ function shelfPickerHTML(b, kind) {
     : kind === 'copy'
       ? shelvesAll().filter((s) => !b.shelves.includes(s))
       : [...b.shelves, ...shelvesAll().filter((s) => !b.shelves.includes(s))];
-  const mark = (s) => (!own && kind !== 'copy' && b.shelves.includes(s) ? ICON.check : '');
-  return `<p class="gh">${title}</p><div class="group">${list.map((s) => `<button type="button" class="row plain" data-shelf="${esc(s)}"><span>${esc(s)}</span>${mark(s)}</button>`).join('')}
+  // The book's own shelves say how many copies they have.
+  const n = (s) => (b.shelves.includes(s) ? b.perShelf[b.shelves.indexOf(s)] || 1 : 0);
+  const mark = (s) =>
+    (n(s) > 1 || (kind === 'remove' && n(s)) ? `<span class="rv">${plural(n(s), 'copia', 'copie')}</span>` : '') +
+    (!own && kind !== 'copy' && n(s) ? ICON.check : '');
+  return `<p class="gh">${title}</p><div class="group">${list.map((s) => `<button type="button" class="row plain go" data-shelf="${esc(s)}"><span class="lbl">${esc(s)}</span>${mark(s)}</button>`).join('')}
     ${own ? '' : '<form class="row" data-newshelf><input name="n" placeholder="Un altro scaffale…" autocomplete="off" class="inl"><button class="tb strong">Usa</button></form>'}</div>
-    ${kind === 'remove' ? '<p class="foot">Quello scaffale non ha più una copia: ne conto una in meno.</p>' : ''}
+    ${kind === 'remove' ? '<p class="foot">Ne conto una in meno lì; uno scaffale senza più copie esce dalla lista.</p>' : ''}
     <div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`;
 }
 
@@ -514,7 +520,6 @@ function infoHTML(b) {
               : `<button type="button" class="row" data-act="move">Cambia scaffale</button>
       <button type="button" class="row" data-act="copy">Aggiungi una copia in un altro scaffale</button>`
       }
-      ${b.shelves.length > 1 ? '<button type="button" class="row" data-act="remove">Togli la copia da uno scaffale</button>' : ''}
       <button type="button" class="row" data-act="cover">${safeCover(b.cover) ? 'Cambia copertina' : 'Cerca la copertina'}</button>
       <button type="button" class="row" data-act="edit">Modifica i dati</button>
       ${away(b) || S.loanOf.has(b.id) ? '' : '<button type="button" class="row" data-act="gone">Non è più nostro…</button>'}
@@ -674,11 +679,14 @@ async function chooseShelf(shelf) {
         withId(b, {
           member: p.who || S.me,
           on: false,
-          ...(!b.shelves.includes(shelf) ? { library: shelf, from: p.from || undefined } : {}),
+          // Back elsewhere than where it came from: the copy moves (a shelf not known: only to a new one).
+          ...((p.from ? shelf !== p.from : !b.shelves.includes(shelf))
+            ? { library: shelf, from: p.from || undefined }
+            : {}),
         }),
         `Rimesso in ${shelfShort(shelf)}`,
       );
-    else if (p.kind === 'copy')
+    else if (p.kind === 'copy' || p.kind === 'plus')
       await act(
         'addCopyToShelf',
         { ...withId(b), isbn: b.isbn, library: shelf, __id: undefined },
@@ -689,7 +697,13 @@ async function chooseShelf(shelf) {
             : `Una copia in più in ${shelfShort(shelf)}`,
       );
     else if (p.kind === 'remove')
-      await act('removeShelf', withId(b, { library: shelf }), `Una copia in meno: non più in ${shelfShort(shelf)}`);
+      await act(
+        'removeShelf',
+        withId(b, { library: shelf }),
+        (b.perShelf[b.shelves.indexOf(shelf)] || 1) > 1
+          ? `Una copia in meno in ${shelfShort(shelf)}`
+          : `Una copia in meno: non più in ${shelfShort(shelf)}`,
+      );
     else
       await act(
         'setLibrary',
@@ -828,6 +842,11 @@ dInfo.addEventListener('click', async (e) => {
   // A difference, not a number: two people pressing + at once add up.
   if (a === 'minus' || a === 'plus') {
     if (a === 'minus' && b.copies <= minCopies(b)) return;
+    // On more than one shelf: which one gets the copy, or loses it.
+    if (b.shelves.length > 1) {
+      D.pending = { kind: a === 'plus' ? 'plus' : 'remove' };
+      return setMode('shelf');
+    }
     return act('addCopies', withId(b, { delta: a === 'plus' ? 1 : -1 })).catch(() => {});
   }
   if (a === 'edit') {

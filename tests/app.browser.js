@@ -1508,3 +1508,37 @@ test('several copies: pick the shelf, one each, put back where it came from', { 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('copies per shelf: + and − ask which shelf; the shelves say their copies', { timeout: 90000 }, async () => {
+  // Il piccolo principe (B0027): one copy on each of two shelves.
+  const B = 'Cubotti - camera';
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx, 'libreria');
+  await page.goto(base + '/?demo');
+  await page.locator('#v-libreria .cell').first().waitFor();
+  await page.waitForTimeout(800);
+  const per = () =>
+    page.evaluate(async () => {
+      const b = (await import('/js/state.js')).S.byId.get('B0027');
+      return [b.copies, ...b.perShelf];
+    });
+  await page.locator('#searchTab').click();
+  await page.locator('#gq').fill('piccolo principe');
+  await page.locator('#gRes [data-id="B0027"]').click();
+  await page.locator('[data-act="plus"]').click();
+  await page.locator('#dInfo', { hasText: 'In quale scaffale va la nuova copia?' }).waitFor();
+  await page.locator('#dInfo [data-shelf="' + B + '"]').click();
+  await page.locator('[data-act="plus"]').waitFor();
+  assert.deepEqual(await per(), [3, 1, 2]);
+  assert.match(await page.locator('#dInfo').innerText(), /Camera \(2\)/);
+  // − asks too, and says what each shelf has.
+  await page.locator('[data-act="minus"]').click();
+  const row = page.locator('#dInfo [data-shelf="' + B + '"]');
+  await row.waitFor();
+  assert.match(await row.innerText(), /2 copie/);
+  await row.click();
+  await page.locator('[data-act="minus"]').waitFor();
+  assert.deepEqual(await per(), [2, 1, 1]);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

@@ -120,6 +120,7 @@ const bookSig = (b) =>
     b.author,
     b.shelves,
     b.copies,
+    b.perShelf,
     b.held,
     b.cover,
     b.subjects,
