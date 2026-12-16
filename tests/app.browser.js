@@ -251,7 +251,8 @@ test('a script newer than the app: the app says so once, and reloads the next ti
   const { page, errors } = await phone(ctx);
   const code = Buffer.from(JSON.stringify({ t: 'tok' })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   await page.goto(base + '/#connect=' + code);
-  await toast(page, 'versione nuova');
+  // Said on the tab, where it stays (a toast can be replaced by the next one).
+  await page.locator('#libNotice .warn', { hasText: 'versione nuova' }).waitFor({ timeout: 30000 });
   // Away and back: the app reloads itself.
   const reloaded = page.waitForEvent('load');
   await page.evaluate(() => {
