@@ -4,7 +4,7 @@
   "description": "Libreria di casa: the app has no dependencies; these are tools for development (Playwright for the browser test, Prettier and ESLint).",
   "scripts": {
     "test": "node --test",
-    "test:app": "node --test tests/app.browser.js",
+    "test:app": "node --test tests/app.browser.js tests/logic.browser.js",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write . && eslint --fix ."
   },

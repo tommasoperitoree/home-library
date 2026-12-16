@@ -180,7 +180,7 @@ const wishToApi = (w) =>
       notes: w.notes,
     }).filter(([, v]) => v),
   );
-function normalize(raw) {
+export function normalize(raw) {
   return {
     books: (raw.books || []).map(fromApi),
     loans: (raw.loans || []).map(loanFromApi),

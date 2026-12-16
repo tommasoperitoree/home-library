@@ -10,43 +10,12 @@
 const test = require('node:test');
 const assert = require('assert');
 const fs = require('fs');
-const http = require('http');
 const path = require('path');
 const { makeRuntime } = require('./harness');
 
-const ROOT = path.join(__dirname, '..');
-const TYPES = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.json': 'application/json',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.webmanifest': 'application/manifest+json',
-};
+const { ROOT, serve, close } = require('./serve');
 
-let browser, server, base;
-
-// The app's files, as GitHub Pages serves them.
-function serve() {
-  return new Promise((resolve) => {
-    server = http
-      .createServer((req, res) => {
-        const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-        const file = path.join(ROOT, url === '/' ? 'index.html' : url);
-        if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-          res.writeHead(404);
-          return res.end();
-        }
-        res.writeHead(200, {
-          'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
-          'Cache-Control': 'no-store',
-        });
-        fs.createReadStream(file).pipe(res);
-      })
-      .listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`));
-  });
-}
+let browser, base;
 
 test.before(async () => {
   const { chromium } = require('playwright');
@@ -56,7 +25,7 @@ test.before(async () => {
 });
 test.after(async () => {
   await browser?.close();
-  server?.close();
+  close();
 });
 
 // A phone-sized page as Marco, on the given tab. Fails the test on any page error.
