@@ -244,7 +244,6 @@ async function refresh(quiet) {
     if (changed) setData(d); else S.updatedAt = d.updatedAt || S.updatedAt;
     S.loaded = true; S.offline = false; S.lastLoad = Date.now();
     if (changed) { api.saveCache(S); renderAll(); refreshDetail(); }
-    whenQuiet(backgroundCovers);
   } catch (e) {
     console.warn(e);
     // Not connected, or the link was replaced: the library isn't shown at all.
@@ -377,9 +376,10 @@ function humanError(m) {
 }
 const withId = (b, extra) => ({ ...ref(b), ...extra, __id: b.id });
 
-/* ---------- covers in the background ---------- */
-// After the covers on screen had their turn, and when the browser is idle.
-const whenQuiet = (fn) => setTimeout(() => (window.requestIdleCallback || ((f) => f()))(() => fn(), { timeout: 4000 }), 8000);
+/* ---------- covers ---------- */
+// Missing covers are the sheet's job (backfillBooks, apps-script/covers.gs):
+// phones don't search for them on their own, over mobile data. ⋯ → Cerca le
+// copertine still does it by hand.
 
 // A cover link that answers 404 (many old Open Library ones do): look for
 // another, or clear it so the sheet's own backfill tries again later.
@@ -403,7 +403,7 @@ async function heal(url) {
     api.saveCache(S);
   }
 }
-// Resolves to the number of covers found, or null when the sheet can't be reached.
+// ⋯ → Cerca le copertine. Resolves to the number of covers found, or null when the sheet can't be reached.
 async function backgroundCovers(force) {
   if (S.offline || !S.loaded) return force ? null : 0;
   const save = async (b, url) => {
@@ -1128,7 +1128,7 @@ function renderFamily() {
     <div class="group">${MEMBERS.map((m) => {
       const s = memberStats(m.name);
       const parts = [s.held && `${s.held} con sé`, s.lent && plural(s.lent, 'prestato', 'prestati'), s.read && `${plural(s.read, 'letto', 'letti')}${s.year ? `, ${s.year} nel ${YEAR}` : ''}`].filter(Boolean);
-      return `<button type="button" class="row brow person" data-m="${esc(m.name)}">${face(m.name, 44)}<span class="rt"><b>${esc(m.name)}${m.name === S.me ? ' <span class="badge held">Tu</span>' : ''}</b><span>${parts.join(' · ') || 'Nessun libro fuori posto'}</span></span>${ICON.chev}</button>`;
+      return `<button type="button" class="row brow person" data-m="${esc(m.name)}">${face(m.name, 44)}<span class="rt"><b>${esc(m.name)}${m.name === S.me ? ' <span class="badge held">Tu</span>' : ''}</b><span>${parts.join(' · ') || 'Ancora nessun libro letto'}</span></span>${ICON.chev}</button>`;
     }).join('')}</div>
     <h2 class="sect">Da comprare</h2>
     <div class="group"><button type="button" class="row plain go" id="wishList"><span>${S.wish.length ? 'La lista dei desideri' : 'Aggiungi un libro che vorremmo'}</span><span class="rv">${S.wish.length || ''}</span>${ICON.chev}</button></div>
@@ -1545,7 +1545,7 @@ function infoHTML(b) {
     <div class="dbadges">${b.series ? `<button type="button" class="badge series" data-act="series">${esc(b.series)}${b.seriesNo ? ' · ' + esc(b.seriesNo) : ''}</button>` : ''}${b.lang !== 'Italian' ? `<span class="badge">${esc(langLabel(b.lang))}</span>` : ''}${b.year ? `<span class="badge">${esc(b.year)}</span>` : ''}</div>`;
   const status = `<div class="status ${st.k}${st.late > 0 ? ' late' : ''}"><span class="dotc"></span><span><b>${esc(st.text)}</b>${l
     ? `<small>${esc(l.lentBy ? `da ${l.lentBy} · ` : '')}dal ${fmtDay(l.date, true)}${l.due ? ` · rientro ${fmtDay(l.due, true)}` : ''}${st.late > 0 ? ` · in ritardo di ${plural(st.late, 'giorno', 'giorni')}` : ''}${l.notes ? ` · ${esc(l.notes)}` : ''}</small>`
-    : st.k === 'held' && b.shelves.length ? `<small>Il suo posto è ${b.shelves.map(esc).join(' o ')}</small>` : ''}</span>${st.k === 'held' ? face(b.heldBy, 30) : ''}</div>`;
+    : st.k === 'held' && b.shelves.length ? `<small>Il suo posto è ${b.shelves.map((s) => esc(shelfShort(s))).join(' o ')}</small>` : ''}</span>${st.k === 'held' ? face(b.heldBy, 30) : ''}</div>`;
 
   if (D.mode === 'who') return head + `<p class="gh">Chi sei?</p>${chooserHTML()}<div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`;
   if (D.mode === 'lend') {
@@ -1608,7 +1608,7 @@ function infoHTML(b) {
   const subs = subjectsOf(b);
   const subjects = b.stub ? '' : `<p class="gh">Argomenti</p><div class="chips wrap">${subs.map((x) => `<button type="button" class="chip t" data-subj="${esc(x)}">${esc(x)}</button>`).join('')}${api.canWrite() ? `<button type="button" class="chip t add" data-act="subj">${subs.length ? 'Modifica' : 'Aggiungi argomenti'}</button>` : subs.length ? '' : '<span class="foot">Nessuno</span>'}</div>`;
   const info = b.stub ? '' : `<div class="group">
-      ${paperless(b) ? '' : inforow(b.shelves.length > 1 ? 'Scaffali' : 'Scaffale', b.shelves.join(', ') || 'Nessuno')}
+      ${paperless(b) ? '' : inforow(b.shelves.length > 1 ? 'Scaffali' : 'Scaffale', shelvesLabel(b) || 'Nessuno')}
       ${paperless(b) ? '' : `<div class="row plain"><span>Copie</span><span class="stepper"><button type="button" data-act="minus" aria-label="Una copia in meno"${b.copies <= minCopies(b) ? ' disabled' : ''}>−</button><output>${b.copies}</output><button type="button" data-act="plus" aria-label="Una copia in più">+</button></span></div>`}
       ${inforow('Digitale', ownFormats(b).join(', '))}${notOurs(b) ? inforow('Prestato da', b.borrowedFrom || 'Non si sa') : ''}
       ${inforow('Sta leggendo', Object.keys(b.reading || {}).length ? `<span class="faces-inl">${Object.keys(b.reading).map((n) => `${face(n, 22)}<span>${esc(n)}</span>`).join('')}</span>` : '', true)}${inforow('Letto da', readers, true)}${inforow('Editore', b.publisher)}${inforow('Anno', b.year)}${inforow('Lingua', langLabel(b.lang))}${inforow('ISBN', b.isbn)}${inforow('Soggetti', subs.length ? '' : b.subjects)}${inforow('Note', b.notes)}${inforow('Aggiunto', fmtDay(b.added, true))}

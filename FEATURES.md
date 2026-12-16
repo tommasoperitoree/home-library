@@ -35,18 +35,11 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 ### Screens and looks
 
-- **U3 One spelling of a shelf on a book's page** [S]. The status card says "Cubotti · Soggiorno", the Scaffale row below "Cubotti - soggiorno" (`infoHTML` uses the raw key): `shelfShort` in both.
 - **U4 Lock screen without the app's chrome** [S]. It shows the tab bar, + and ⋯, and a stray "I miei libri" title above "Libreria di casa" (`renderLocked` returns before the title is set).
-- **U5 Famiglia's empty text** [S]. A person with no activity reads "Nessun libro fuori posto": say "Ancora niente" or similar.
 - **U1 Books higher up on Libreria** [S]. On a 320×640 phone the first book starts 73% down the screen. "Libri da completare" could become a badge on ⋯, and the toolbar tighter.
 - **U2 Accessibility** [S]. Secondary text below the 4.5:1 contrast minimum (about 70 elements on Libreria); sizes in px, so the iPhone's text-size setting does nothing (use rem); 62 cell labels that don't contain their visible text.
 - **U6 A computer layout** [M]. On a computer it's a stretched phone: a sidebar for the tabs above ~1000 px, the A–Z index next to the grid, a fuller book sheet.
 - **Shared-element transitions between tabs**. A fade today; View Transitions where supported. Polish: after the rest.
-
-### Covers and the wishlist
-
-- **U8 Drop the browser's cover search** [S]. Eight seconds after opening, every phone looks for up to 60 missing covers over mobile data, repeating the script's backfill. Skip it on cellular or Save-Data, or drop it now that the backfill is reliable.
-- **Drop the Amazon page fetch** [S]. Reading product pages with a browser User-Agent (`wishlist.gs`) is fragile and against Amazon's terms. Keep the ASIN and the shared text's title.
 
 ### Security and data safety
 
@@ -177,14 +170,14 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 
 ### Da comprare: the wishlist
 
-- A **Wishlist** sheet (WishID, Title, Author, ISBN, Cover URL, Link, RequestedBy, Added, Notes), one shared list where each book says who asked for it. Add from + → "Un libro che vorremmo": paste an Amazon link (amzn.eu short links too; pasting one in the ISBN field works as well), type an ISBN, or search by title and author (Google Books and Open Library). Amazon has no free API, so the script reads the link's ASIN (for a printed book, its ISBN-10) and the usual catalogues fill in the rest; a Kindle-only ASIN tries the product page and otherwise opens the form with the link kept (`amazon` lookup, `saveWish`, `removeWish`). [#32]
+- A **Wishlist** sheet (WishID, Title, Author, ISBN, Cover URL, Link, RequestedBy, Added, Notes), one shared list where each book says who asked for it. Add from + → "Un libro che vorremmo": paste an Amazon link (amzn.eu short links too; pasting one in the ISBN field works as well), type an ISBN, or search by title and author (Google Books and Open Library). Amazon has no free API, so the script reads the link's ASIN (for a printed book, its ISBN-10) and the usual catalogues fill in the rest; a Kindle-only ASIN takes the title from the words Amazon shares, or opens the form with the link kept; product pages are never read (against Amazon's terms) [#53] (`amazon` lookup, `saveWish`, `removeWish`). [#32]
 - Shown as a strip in Io (yours first), in Famiglia (Da comprare, grouped by person) and on each person's page (Vorrebbe). A wish opens on Amazon (or an Amazon search when there's no link), and "L'abbiamo comprato" opens the add form: once the book is in Books, by that form or by scanning its ISBN onto a shelf, it leaves the list. [#32]
 - Share → Da comprare: an iOS Shortcut in the share sheet sends the shared Amazon link and who wants it to the script (`action: 'wish'` with the Shortcut's secret), which adds the wish as the app would and answers with a notification. Recipe in the README. [#33] [#34]
-- When the product page won't answer, the title and author come from the words Amazon shares before the link (`titleFromShared_`, also for a link pasted in the app); with none, "Da Amazon (ASIN)" with the link kept, and sharing the same link again with a title fills that row in. [#37]
+- For a Kindle edition, the title and author come from the words Amazon shares before the link (`titleFromShared_`, also for a link pasted in the app); with none, "Da Amazon (ASIN)" with the link kept, and sharing the same link again with a title fills that row in. [#37]
 
 ### Covers
 
-- Covers everywhere: real covers when known (bottom-aligned at their own aspect ratio), cloth-bound drawn covers otherwise; background search from the browser, saved to the sheet. [#9]
+- Covers everywhere: real covers when known (bottom-aligned at their own aspect ratio), cloth-bound drawn covers otherwise; the sheet's backfill finds missing ones, and ⋯ → Cerca le copertine searches from the phone by hand, saved to the sheet. Phones no longer search on their own after opening (it spent mobile data repeating the backfill). [#9] [#53]
 - Sources: IBS/laFeltrinelli first (Italian ISBNs), then Open Library, Google Books, Amazon, Libraccio; every image measured, placeholders rejected (square "Copertina in arrivo", 1×1, Google's 128×170). Same sources in the script and the browser (`covers.gs`: one cover search for every path: scanner, enrichment, iOS Shortcut, lookup). [#9] [#10] [#18]
 - Sharp-first (≥ 300 px wide beats an earlier thumbnail); Apple Books search for books without ISBN; `upgradeCovers` (one-time, from the editor) replaces dead and blurry ones in one pass (blurry only by the same ISBN). [#18]
 - Copertine → Cerca le copertine mancanti takes over the automatic search instead of finding nothing. [#14]
@@ -325,3 +318,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#50]: https://github.com/tommasoperitoree/home-library/pull/50
 [#51]: https://github.com/tommasoperitoree/home-library/pull/51
 [#52]: https://github.com/tommasoperitoree/home-library/pull/52
+[#53]: https://github.com/tommasoperitoree/home-library/pull/53
