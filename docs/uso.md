@@ -1,0 +1,66 @@
+# Come si usa la Libreria di casa
+
+Tutti i libri di casa sul telefono: dove sono, chi li ha, a chi li abbiamo prestati e chi li ha letti. Quello che fai nell'app finisce nel foglio Google di famiglia; non serve aprirlo.
+
+## Per cominciare
+
+1. **Collega il telefono.** Apri il link di collegamento che ti hanno mandato (chi l'ha già può ritrovarlo in ⋯ → Collegamento). Va aperto una volta sola: poi l'app se lo ricorda. Il link contiene la chiave di casa: non mandarlo a chi non vive qui.
+2. **Mettila nella schermata Home.** Su iPhone: apri l'app in Safari → Condividi → Aggiungi alla schermata Home. Su Android: in Chrome → ⋮ → Installa app.
+3. **Dì chi sei.** La prima volta l'app ti chiede chi sei: tocca la tua faccia. Per cambiare persona, tocca la faccia accanto al titolo in Io.
+
+Vuoi solo provare? https://tommasoperitoree.github.io/home-library/?demo apre una libreria inventata: puoi toccare tutto, non si salva niente.
+
+## Le quattro schede
+
+- **Libreria**: tutti i libri, come copertine o come elenco. Cerca per titolo, autore, serie, ISBN o scaffale; filtra per scaffale, lingua, argomento; ordina per titolo, autore, data o scaffale.
+- **Io**: i tuoi libri. In alto quello che stai leggendo, poi il tuo anno di letture, la tua lista **Da leggere**, i libri che hai prestato o che hai in mano, quelli che hai letto.
+- **Prestiti**: tutti i libri fuori casa, prima quelli in ritardo.
+- **Famiglia**: cosa ha, ha prestato e ha letto ognuno di noi, i libri di ogni scaffale. Tocca **Autori** o **Serie** per l'elenco completo.
+
+## La pagina di un libro
+
+Tocca una copertina. La pagina dice dov'è il libro e chi ce l'ha, e da lì puoi:
+
+- **Lo prendo io** quando lo togli dallo scaffale, e **Rimetti a posto** quando lo rimetti (l'app ti propone il suo scaffale).
+- **Presta**: scrivi a chi, e se vuoi entro quando. Quando torna: **Segna restituito** (da Prestiti, tocca il libro per aprirlo).
+- **Da leggere**, **Sto leggendo**, **Letto**: dove sei tu con questo libro. Toccali di nuovo per annullare. Quando lo finisci, scegli il giorno.
+- **Cambia scaffale**, **Copie** per contarle, **Aggiungi una copia in un altro scaffale**.
+- **Argomenti**, **Cambia copertina**, **Modifica** per correggere titolo, autore e il resto.
+- **Non è più nostro…** se l'abbiamo regalato, venduto o perso: resta con chi l'ha letto, ma esce dalla libreria. Se torna: **È tornato**.
+- **Rimuovi: aggiunto per sbaglio** solo per un libro inserito per errore (cancella anche chi l'ha letto).
+
+Sotto ci sono gli altri libri della stessa serie e dello stesso autore. Tocca il nome dell'autore per vedere tutti i suoi libri.
+
+## Aggiungere libri
+
+Tocca **+**, scegli lo scaffale, poi:
+
+- **Scansiona il codice a barre**: tieni i libri davanti alla fotocamera uno dopo l'altro. Titolo, autore, editore e copertina arrivano da soli.
+- Oppure fotografa il retro, scrivi l'ISBN o dettalo.
+- Un libro senza ISBN: **Inserisci a mano**. La copertina la cerca l'app.
+
+Se il libro c'è già, l'app te lo dice e ti fa aggiungere una copia. Un codice che nessun catalogo conosce resta in cima a Libreria, tra i "libri da completare": toccalo e scrivi titolo e autore.
+
+**Libri digitali**: come scaffale scegli Digitale · Kindle (o Apple Books…). **Libri che ci hanno prestato**: scegli Da altri e scrivi chi te l'ha dato; contano tra le tue letture ma non tra i libri di casa. Quando lo ridai: **L'abbiamo restituito**. Se lo compriamo: **L'abbiamo comprato**.
+
+## Da comprare
+
+La lista dei libri che vorremmo. Incolla un link di Amazon (nell'app Amazon: Condividi → Copia), scrivi un ISBN o cerca per titolo e autore. Quando arriva: **L'abbiamo comprato**, e il libro va sullo scaffale. Con la scorciatoia "Da comprare" sull'iPhone puoi aggiungerlo direttamente da Amazon (Condividi → Da comprare).
+
+## Controllare uno scaffale
+
+⋯ → Scaffali → **Controlla uno scaffale**: scansiona i libri dello scaffale uno dopo l'altro. L'app ti dice quali non ha visto, quali sono di un altro scaffale (un tocco e li sposti qui) e quali codici non sono in libreria (un tocco e li aggiungi). Puoi fermarti e continuare dopo.
+
+## Copertine
+
+Un libro senza copertina ne ha una disegnata col titolo. Per cercarle: ⋯ → **Copertine**. Se una è sbagliata, o il libro non ce l'ha da nessuna parte: apri il libro → **Cambia copertina** → sceglila, oppure **Fotografa la copertina** e trascina i quattro angoli su quelli del libro.
+
+## Senza connessione
+
+Funziona anche offline, con l'ultima copia scaricata. Quello che cambi si vede subito e resta sul telefono; un avviso dice quante modifiche aspettano, e partono da sole appena torna la connessione. Non si perde niente.
+
+## Se qualcosa non va
+
+- **"C'è una versione nuova dell'app"**: tocca **Aggiorna ora**, oppure si aggiorna da sola la prossima volta che la riapri.
+- **"Collega questo dispositivo"**: il telefono ha perso il collegamento. Riapri il link di collegamento.
+- **Un dato sbagliato** (titolo, autore, scaffale): apri il libro → Modifica. Si può sempre correggere anche nel foglio.
