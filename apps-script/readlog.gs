@@ -27,8 +27,12 @@ function formatReadBy_(names) {
 // is that date column in both. ReadLog may also have Started: a row with
 // Started and no Finished is a book being read now; Finished alone is an old
 // read with no known start. New ReadLogs get BookID | Reader | Started | Finished.
+// In a request (_request_, api.gs) each log is read once: later calls get the
+// same object, and every write here keeps its `values` in step with the sheet.
 const PERSON_LOGS = { ReadLog: 'Finished', ToRead: 'Added' };
 function _personLog_(ss, name, create) {
+  const kept = _request_ && _request_.logs[name];
+  if (kept) return kept;
   let sheet = ss.getSheetByName(name);
   if (!sheet && create) {
     sheet = ss.insertSheet(name);
@@ -40,7 +44,7 @@ function _personLog_(ss, name, create) {
   if (!sheet) return null;
   const values = sheet.getDataRange().getValues();
   const header = values[0].map(normalizeHeaderKey);
-  return {
+  const log = {
     sheet,
     values,
     c: {
@@ -50,7 +54,11 @@ function _personLog_(ss, name, create) {
       started: header.indexOf('started'),
     },
   };
+  if (_request_) _request_.logs[name] = log;
+  return log;
 }
+// A log whose columns just changed is read again.
+const _forgetLog_ = (name) => _request_ && delete _request_.logs[name];
 const _readLog_ = (ss, create) => _personLog_(ss, 'ReadLog', create);
 // The ReadLog with a Started column: an older one gets it just before
 // Finished (BookID | Reader | Started | Finished), or at the end.
@@ -61,6 +69,7 @@ function _readLogWithStart_(ss) {
       log.sheet.insertColumnBefore(log.c.finished + 1);
       log.sheet.getRange(1, log.c.finished + 1).setValue('Started');
     } else log.sheet.getRange(1, log.values[0].length + 1).setValue('Started');
+    _forgetLog_('ReadLog');
     log = _readLog_(ss, false);
   }
   return log;
@@ -118,14 +127,26 @@ const readingByBook_ = (ss) => {
 };
 
 // Deletes a log's rows of a book (of one reader, or all with reader null);
-// `keep(row)`, if given, spares the rows it says yes to.
+// `keep(row)`, if given, spares the rows it says yes to. Neighbouring rows go
+// in one deleteRows, from the bottom up.
 function _deleteFromLog_(log, id, reader, keep) {
   if (!log || log.c.id < 0) return;
+  const gone = [];
   for (let r = log.values.length - 1; r >= 1; r--) {
     if (String(log.values[r][log.c.id] || '').trim() !== id) continue;
     if (reader !== null && String(log.values[r][log.c.reader] || '').trim() !== reader) continue;
     if (keep && keep(log.values[r])) continue;
-    log.sheet.deleteRow(r + 1);
+    gone.push(r);
+  }
+  for (let k = 0; k < gone.length; ) {
+    let e = k;
+    while (e + 1 < gone.length && gone[e + 1] === gone[e] - 1) e++;
+    const top = gone[e],
+      n = e - k + 1;
+    if (n === 1) log.sheet.deleteRow(top + 1);
+    else log.sheet.deleteRows(top + 1, n);
+    log.values.splice(top, n);
+    k = e + 1;
   }
 }
 /** All of a book's ReadLog rows (reads and reading now). */
@@ -158,6 +179,13 @@ function _appendToLog_(log, id, reader, date, col) {
   const c = log.c[col || 'finished'];
   if (c >= 0) row[c] = _asDate_(date);
   log.sheet.appendRow(cellRow_(row));
+  log.values.push(row);
+}
+// Sets a date cell of log row index r (`col`: 'finished' or 'started').
+function _setLogDate_(log, r, col, date) {
+  const v = _asDate_(date);
+  log.sheet.getRange(r + 1, log.c[col] + 1).setValue(v);
+  log.values[r][log.c[col]] = v;
 }
 // The member's open row for the book (Started, no Finished), or -1.
 function _openRow_(log, id, reader) {
@@ -197,7 +225,7 @@ function handleSetRead(ss, p) {
     if (p.read !== false) {
       const log = _readLog_(ss, true);
       const open = _openRow_(log, id, member);
-      if (open > 0) log.sheet.getRange(open + 1, log.c.finished + 1).setValue(_asDate_(_dayParam_(p.date)));
+      if (open > 0) _setLogDate_(log, open, 'finished', _dayParam_(p.date));
       else _appendToLog_(log, id, member, _dayParam_(p.date));
       _deleteToRead_(ss, id, member); // finished: off their Da leggere
     } else _deleteFinished_(ss, id, member);
@@ -251,6 +279,10 @@ function handleSetToReadOrder(ss, p) {
       return [k >= 0 ? k + 1 : ''];
     });
     if (col.length) log.sheet.getRange(2, c + 1, col.length, 1).setValues(col);
+    log.values.forEach((row, r) => {
+      if (r) row[c] = col[r - 1][0];
+      else if (!row[c]) row[c] = 'Priority';
+    });
     return jsonResponse({ ok: true, order });
   });
 }
@@ -271,7 +303,7 @@ function handleSetReading(ss, p) {
     else {
       const log = _readLogWithStart_(ss);
       const open = _openRow_(log, id, member);
-      if (open > 0) log.sheet.getRange(open + 1, log.c.started + 1).setValue(_asDate_(_dayParam_(p.date)));
+      if (open > 0) _setLogDate_(log, open, 'started', _dayParam_(p.date));
       else _appendToLog_(log, id, member, _dayParam_(p.date), 'started');
       _deleteToRead_(ss, id, member);
     }
