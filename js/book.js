@@ -569,11 +569,13 @@ function bindInfo() {
       btn.disabled = true;
       const again = S.me in b.reading;
       try {
-        await act(
-          'setReading',
-          withId(b, { member: S.me, on: true, date: sf.date.value || todayISO() }),
-          again ? 'Data di inizio cambiata' : 'Buona lettura!',
-        );
+        if (again)
+          await act(
+            'setReading',
+            withId(b, { member: S.me, on: true, date: sf.date.value }),
+            'Data di inizio cambiata',
+          );
+        else await startReading(b, sf.date.value || todayISO());
         D.mode = 'view';
         refreshDetail();
       } catch {
@@ -827,6 +829,20 @@ dInfo.addEventListener('click', async (e) => {
       .catch(() => {});
   }
 });
+
+// Sto leggendo, from the book's page or Io's next-up card. A paper book on its
+// shelf comes off it with you, as "Lo prendo io" would: Con te, and Rimetti a
+// posto when you're done. Not one lent out or with someone else, and not one we
+// also have on the Kindle (which copy is being read?), digital or lent to us.
+export async function startReading(b, date) {
+  const take = !paperless(b) && !ownFormats(b).length && !S.loanOf.get(b.id) && !b.heldBy;
+  await act(
+    'setReading',
+    withId(b, { member: S.me, on: true, ...(date ? { date } : {}) }),
+    take ? "Buona lettura! Ce l'hai tu" : 'Buona lettura!',
+  );
+  if (take) await act('setHeldBy', withId(S.byId.get(b.id) || b, { heldBy: S.me })); // the book as it is now
+}
 
 export function searchFor(text) {
   S.q = text;

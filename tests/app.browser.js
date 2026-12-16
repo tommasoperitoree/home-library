@@ -1417,8 +1417,8 @@ test('🔍 finds anything, by kind; a result goes back to the search', { timeout
 });
 
 test(
-  "the book you're reading: Stai leggendo, not also Ce l'hai tu, nor again under Con te",
-  { timeout: 60000 },
+  "the book you're reading: Stai leggendo, not also Ce l'hai tu; starting a shelf book takes it",
+  { timeout: 90000 },
   async () => {
     // In the demo Marco is reading Il nome della rosa (B0002), which he also took.
     const ctx = await phoneCtx();
@@ -1426,15 +1426,30 @@ test(
     await page.goto(base + '/?demo');
     await page.locator('#v-io .now-k').waitFor();
     await page.waitForTimeout(800);
-    assert.equal(await page.locator('#s-held [data-id="B0002"]').count(), 0, 'not again under Con te');
-    assert.ok(await page.locator('#s-held [data-id="B0006"]').count(), 'the other book he has is');
-    assert.equal(await page.locator('.ipill[data-go="s-held"] b').innerText(), '1');
+    // Con te: off its shelf like the others, it goes back too.
+    assert.ok(await page.locator('#s-held [data-id="B0002"]').count(), 'under Con te');
+    assert.equal(await page.locator('.ipill[data-go="s-held"] b').innerText(), '2');
     await page.locator('#searchTab').click();
     await page.locator('#gq').fill('eco');
     await page.locator('#gRes [data-r="author"]').first().click();
     const row = page.locator('#mBody [data-id="B0002"]');
     await row.waitFor();
     assert.deepEqual(await row.locator('.badge').allTextContents(), ['Stai leggendo']);
+    await page.locator('#mLeft').click();
+    // Starting a book on its shelf (I promessi sposi) takes it; one also on the Kindle (Se questo è un uomo) doesn't.
+    const start = async (q, id) => {
+      await page.locator('#gq').fill(q);
+      await page.locator(`#gRes [data-id="${id}"]`).click();
+      await page.locator('[data-act="reading"]').click();
+      await page.locator('#startF .fill').click();
+      await page.locator('[data-act="reading"][aria-pressed="true"]').waitFor();
+      const held = await page.evaluate(async (i) => (await import('/js/state.js')).S.byId.get(i).heldBy, id);
+      await page.keyboard.press('Escape'); // back to the search
+      await page.locator('#gq').waitFor();
+      return held;
+    };
+    assert.equal(await start('promessi', 'B0001'), 'Marco');
+    assert.equal(await start('se questo', 'B0013'), '', 'which copy? it stays where it is');
     assert.deepEqual(errors, []);
     await ctx.close();
   },

@@ -48,7 +48,7 @@ import { act, queuedNow, humanError, withId } from './sync.js';
 import { cellHTML, rowHTML, stripHTML, notice, renderAll } from './chrome.js';
 import { setHTML, NO_AUTHOR } from './libreria.js';
 import { wishesSorted, wishFor, wishCellHTML, wishRowHTML, bindWishes, openWishList, openWish } from './wishlist.js';
-import { openDetail, refreshDetail, searchFor } from './book.js';
+import { openDetail, refreshDetail, searchFor, startReading } from './book.js';
 
 /* =====================================================================
    Io
@@ -183,8 +183,8 @@ export function renderIo() {
     v.__h = '';
     return bindChooser(v, () => renderAll());
   }
-  // Con te: what you have, but the book you're reading, which has its card at the top.
-  const held = S.books.filter((b) => b.heldBy === S.me && !(S.me in b.reading));
+  // Con te: every book off its shelf with you, the one you're reading too: all go back.
+  const held = S.books.filter((b) => b.heldBy === S.me);
   const lent = S.loans.filter((l) => l.lentBy === S.me);
   const read = S.books.filter((b) => b.readBy.includes(S.me));
   const byFinish = (a, b) => readOn(b, S.me).localeCompare(readOn(a, S.me)) || a._t.localeCompare(b._t);
@@ -299,7 +299,7 @@ export function renderIo() {
     (s) =>
       (s.onclick = () => {
         const b = book(s, 'start');
-        if (b) act('setReading', withId(b, { member: S.me, on: true }), 'Buona lettura!').catch(() => {});
+        if (b) startReading(b).catch(() => {});
       }),
   );
   bindWishes(v);
