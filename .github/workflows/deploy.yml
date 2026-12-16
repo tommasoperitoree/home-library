@@ -5,7 +5,7 @@ name: Deploy Apps Script
 # version and point the existing web app deployment at it, so its URL (the
 # app's and the iOS Shortcut's) never changes.
 #
-# Setup (README → Automatic deploys):
+# Setup (docs/setup.md → Automatic deploys):
 #   secret   CLASPRC_JSON    the ~/.clasprc.json written by `clasp login`
 #   variable SCRIPT_ID       Apps Script → Project Settings → Script ID
 #   variable DEPLOYMENT_ID   Deploy → Manage deployments → the web app's ID
@@ -49,7 +49,7 @@ jobs:
           [ -n "$CLASPRC_JSON" ] || missing="$missing secret CLASPRC_JSON,"
           [ -n "$SCRIPT_ID" ] || missing="$missing variable SCRIPT_ID,"
           [ -n "$DEPLOYMENT_ID" ] || missing="$missing variable DEPLOYMENT_ID,"
-          if [ -n "$missing" ]; then echo "::error::Not set up:$missing see README → Automatic deploys"; exit 1; fi
+          if [ -n "$missing" ]; then echo "::error::Not set up:$missing see docs/setup.md → Automatic deploys"; exit 1; fi
           printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
           chmod 600 "$HOME/.clasprc.json"
 
