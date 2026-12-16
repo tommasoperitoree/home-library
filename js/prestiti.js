@@ -2,7 +2,7 @@
 // Part of the app split by screen: app.js starts it, state.js holds what they share.
 
 import { MEMBERS } from './family.js';
-import { $, $$, esc, fold, plural, isPhone, ICON, face, fmtDay, openModal, closeModal } from './ui.js';
+import { $, $$, esc, fold, plural, isPhone, ICON, face, fmtDay, openModal, closeModal, modalBody } from './ui.js';
 import { S, bookOfLoan, bookOfPast, lateBy, paperless } from './state.js';
 import { bindModalBooks } from './io.js';
 import { rowHTML, notice } from './chrome.js';
@@ -40,7 +40,7 @@ export function renderLoans() {
     <div class="btns left"><button type="button" class="bt tinted sm" id="newLoan">${ICON.plus}Nuovo prestito</button></div>
     ${lenders.length > 1 ? `<div class="chips"><button type="button" class="chip${!S.loanF ? ' on' : ''}" data-f="">Tutti</button>${lenders.map((n) => `<button type="button" class="chip${S.loanF === n ? ' on' : ''}" data-f="${esc(n)}">${face(n, 22)}${esc(n)}</button>`).join('')}</div>` : ''}
     ${shown.length ? `<div class="group">${shown.map(lrow).join('')}</div>` : S.loans.length ? '' : '<div class="empty"><b>Tutto in casa</b>Quando presti un libro a qualcuno fuori casa lo trovi qui, con la data di rientro.</div>'}
-    ${people.length ? `<p class="gh">Chi ha avuto i nostri libri</p><div class="group">${people.map(personRow).join('')}</div>` : ''}`;
+    ${people.length ? `<div class="group"><button type="button" class="row brow" id="borrowers"><span class="rt"><b>Chi ha avuto i nostri libri</b><span>${plural(people.length, 'persona', 'persone')} fuori casa</span></span>${ICON.chev}</button></div>` : ''}`;
   if (!setHTML(v, html)) return; // the same as on screen: its covers stay as they are
   $$('.chip', v).forEach(
     (b) =>
@@ -50,7 +50,8 @@ export function renderLoans() {
       }),
   );
   $('#newLoan').onclick = openLoanPicker;
-  $$('[data-borrower]', v).forEach((x) => (x.onclick = () => openBorrower(x.dataset.borrower)));
+  const who = $('#borrowers', v);
+  if (who) who.onclick = () => openBorrowers();
 }
 
 // Everyone outside the house who has had a book of ours (F2), those who have
@@ -72,12 +73,27 @@ export function borrowersAll() {
   return [...by.values()].sort((a, b) => (b.now.length > 0) - (a.now.length > 0) || b.last.localeCompare(a.last));
 }
 const personRow = (p) =>
-  `<button type="button" class="row brow" data-borrower="${esc(p.name)}"><span class="rt"><b>${esc(p.name)}</b><span>${[
+  `<button type="button" class="row brow person" data-borrower="${esc(p.name)}">${face(p.name, 44)}<span class="rt"><b>${esc(p.name)}</b><span>${[
     p.now.length ? plural(p.now.length, 'libro', 'libri') + ' ora' : '',
     plural(p.now.length + p.past.length, 'prestito', 'prestiti') + ' in tutto',
   ]
     .filter(Boolean)
     .join(' · ')}</span></span>${ICON.chev}</button>`;
+
+// Everyone who has had our books, a page of its own (from Prestiti): each
+// opens their page, which comes back here.
+export function openBorrowers() {
+  const people = borrowersAll();
+  openModal({
+    title: 'Chi ha avuto i nostri libri',
+    left: { label: 'Chiudi', fn: closeModal },
+    body: `<p class="lead">${plural(people.length, 'persona', 'persone')} fuori casa · chi ha un libro ora per primo</p><div class="group">${people.map(personRow).join('')}</div>`,
+  });
+  modalBody().onclick = (e) => {
+    const x = e.target.closest('[data-borrower]');
+    if (x) openBorrower(x.dataset.borrower, openBorrowers);
+  };
+}
 
 // What one person outside the house has had: what they have now, then what
 // they gave back, the latest first. A book opened here comes back here.

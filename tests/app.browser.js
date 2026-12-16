@@ -119,7 +119,10 @@ test('demo: open a book, lend it, return it, mark it read', { timeout: 90000 }, 
   await closeBook(page);
   assert.equal(await page.locator('#v-prestiti .brow', { hasText: b.t }).count(), 0, 'returned: out of Prestiti');
   // …and in its history (F2): the book's Prestiti passati, Sara among who had our books.
-  await page.locator('#v-prestiti [data-borrower="Sara"]').waitFor();
+  await page.locator('#v-prestiti #borrowers').click();
+  await page.locator('#mBody [data-borrower="Sara"]').waitFor();
+  await page.locator('#mLeft').click(); // Chiudi
+  await page.locator('#modal').waitFor({ state: 'hidden' });
   await openBook(page, b.t);
   await page.locator('#dInfo [data-borrower="Sara"]').waitFor();
   await closeBook(page);
@@ -189,7 +192,14 @@ test(
     const ctx = await phoneCtx();
     const { page, errors } = await phone(ctx, 'prestiti');
     await page.goto(base + '/?demo');
-    const who = page.locator('#v-prestiti [data-borrower="Sara B."]');
+    // Prestiti has one row for them, not the list itself.
+    const people = new Set([...loans, ...past].map((l) => l.borrowedBy)).size;
+    const entry = page.locator('#v-prestiti #borrowers');
+    await entry.waitFor();
+    assert.match(await entry.innerText(), new RegExp(`${people} persone`));
+    assert.equal(await page.locator('#v-prestiti [data-borrower]').count(), 0, 'no list on Prestiti');
+    await entry.click();
+    const who = page.locator('#mBody [data-borrower="Sara B."]');
     await who.waitFor();
     const all = loans.filter(sara).length + past.filter(sara).length;
     assert.match(await who.innerText(), new RegExp(`${all} prestiti in tutto`));
@@ -204,6 +214,9 @@ test(
     await page.locator('#dInfo [data-borrower="Sara B."]').waitFor();
     await page.locator('#dClose').click();
     await page.locator('#mBody .hello', { hasText: 'Sara B.' }).waitFor();
+    // Indietro: back to the list of people.
+    await page.locator('#mLeft', { hasText: 'Indietro' }).click();
+    await page.locator('#mBody [data-borrower="Sara B."]').waitFor();
     await page.locator('#mLeft').click(); // Chiudi
     // From a book's past loans to the person.
     await page.locator('[data-tab="libreria"]').click();
