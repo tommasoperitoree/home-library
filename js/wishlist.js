@@ -97,7 +97,7 @@ export function openWish(w, back) {
     left: back ? { label: 'Indietro', fn: back } : { label: 'Chiudi', fn: closeModal },
     body: `<div class="rvcov"><span class="cbox">${coverHTML(w)}</span></div>
       <div class="hello wish"><b>${esc(w.title)}</b><p>${esc(w.author || 'Autore non indicato')}</p>
-        ${w.by ? `<p class="who">${face(w.by, 20)}<span>Lo vorrebbe ${esc(w.by === S.me ? 'tu' : w.by)}${w.added ? ` · dal ${fmtDay(w.added, true)}` : ''}</span></p>` : w.added ? `<p>Nella lista dal ${fmtDay(w.added, true)}</p>` : ''}
+        ${w.by ? `<p class="who">${face(w.by, 20)}<span>${w.by === S.me ? 'Lo vorresti tu' : 'Lo vorrebbe ' + esc(w.by)}${w.added ? ` · dal ${fmtDay(w.added, true)}` : ''}</span></p>` : w.added ? `<p>Nella lista dal ${fmtDay(w.added, true)}</p>` : ''}
         ${w.notes ? `<p class="note">${esc(w.notes)}</p>` : ''}</div>
       ${have.length ? `<p class="warn">Ce l'abbiamo già: ${have.map((b) => esc(shelvesLabel(b) || ownFormats(b).join(', ') || 'senza scaffale')).join('; ')}.</p>` : ''}
       <div class="btns"><a class="bt fill" href="${esc(wishLink(w))}" target="_blank" rel="noopener noreferrer">${ICON.link}${w.link ? 'Apri su Amazon' : 'Cerca su Amazon'}</a></div>

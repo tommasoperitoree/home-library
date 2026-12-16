@@ -1,6 +1,11 @@
 // Rows and small helpers shared by every file: appending a Books row, cell
 // values, dates, ISBNs. Part of the project described in api.gs.
 
+// "1 libro", "2 libri": the app's plural (js/ui.js), for messages in the sheet.
+function plural_(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // ROWS AND FORMULAS
 // ─────────────────────────────────────────────────────────────────────────

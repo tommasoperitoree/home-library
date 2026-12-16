@@ -121,7 +121,7 @@ export function openBorrower(name, back) {
       plural(p.now.length + p.past.length, 'prestito', 'prestiti') + ' in tutto',
     ].join(' · ')}</p></div>
       ${sec(
-        "Ce l'ha ora",
+        p.now.length > 1 ? 'Ce li ha ora' : "Ce l'ha ora",
         p.now.map((l) => row(l, bookOfLoan(l))),
       )}
       ${sec(
