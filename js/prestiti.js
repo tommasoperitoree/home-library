@@ -40,7 +40,7 @@ export function renderLoans() {
     <div class="btns left"><button type="button" class="bt tinted sm" id="newLoan">${ICON.plus}Nuovo prestito</button></div>
     ${lenders.length > 1 ? `<div class="chips"><button type="button" class="chip${!S.loanF ? ' on' : ''}" data-f="">Tutti</button>${lenders.map((n) => `<button type="button" class="chip${S.loanF === n ? ' on' : ''}" data-f="${esc(n)}">${face(n, 22)}${esc(n)}</button>`).join('')}</div>` : ''}
     ${shown.length ? `<div class="group">${shown.map(lrow).join('')}</div>` : S.loans.length ? '' : '<div class="empty"><b>Tutto in casa</b>Quando presti un libro a qualcuno fuori casa lo trovi qui, con la data di rientro.</div>'}
-    ${people.length ? `<div class="group"><button type="button" class="row brow" id="borrowers"><span class="rt"><b>Chi ha avuto i nostri libri</b><span>${plural(people.length, 'persona', 'persone')} fuori casa</span></span>${ICON.chev}</button></div>` : ''}`;
+    ${people.length ? `<div class="group"><button type="button" class="row plain go" id="borrowers"><span>Chi ha avuto i nostri libri</span><span class="rv">${plural(people.length, 'persona', 'persone')}</span>${ICON.chev}</button></div>` : ''}`;
   if (!setHTML(v, html)) return; // the same as on screen: its covers stay as they are
   $$('.chip', v).forEach(
     (b) =>
@@ -87,7 +87,7 @@ export function openBorrowers() {
   openModal({
     title: 'Chi ha avuto i nostri libri',
     left: { label: 'Chiudi', fn: closeModal },
-    body: `<p class="lead">${plural(people.length, 'persona', 'persone')} fuori casa · chi ha un libro ora per primo</p><div class="group">${people.map(personRow).join('')}</div>`,
+    body: `<p class="lead">${plural(people.length, 'persona', 'persone')} · prima chi ha un libro ora</p><div class="group">${people.map(personRow).join('')}</div>`,
   });
   modalBody().onclick = (e) => {
     const x = e.target.closest('[data-borrower]');
