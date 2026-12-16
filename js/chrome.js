@@ -11,6 +11,7 @@ import { renderLoans } from './prestiti.js';
 import { renderFamily } from './famiglia.js';
 import { D } from './book.js';
 import { openConnect } from './check.js';
+import { openSearch } from './search.js';
 
 /* =====================================================================
    Building blocks
@@ -95,12 +96,8 @@ $$('.tab').forEach(
     (b.onclick = () =>
       S.tab === b.dataset.tab ? scrollTo({ top: 0, behavior: RM.matches ? 'auto' : 'smooth' }) : setTab(b.dataset.tab)),
 );
-// Focus in the same tap, or iOS won't bring up the keyboard.
-$('#searchTab').onclick = () => {
-  if (S.tab !== 'libreria') setTab('libreria');
-  $('#q').focus({ preventScroll: true });
-  $('#q').scrollIntoView({ block: 'center', behavior: RM.matches ? 'auto' : 'smooth' });
-};
+// 🔍 finds anything (search.js); Libreria's own field filters its grid.
+$('#searchTab').onclick = () => openSearch();
 
 // A device without the link sees no library: only how to connect, or the demo.
 function renderLocked() {

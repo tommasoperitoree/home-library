@@ -80,6 +80,7 @@ async function inApp(fn, ...args) {
       state: await import('/js/state.js'),
       lib: await import('/js/libreria.js'),
       check: await import('/js/check.js'),
+      search: await import('/js/search.js'),
     };
     Object.assign(m.state.S, { q: '', shelfF: '', langF: '', subjF: '', avail: 'all', sort: 'title', me: 'Marco' });
     m.state.setData(m.api.normalize(JSON.parse(JSON.stringify(lib))));
@@ -256,4 +257,39 @@ test('shelf check: seen, missing, out, misplaced, unknown; all well once everyth
   // Until December 2026 this was never true: the report tested a function's length.
   assert.equal(r.end.allWell, true);
   assert.deepEqual(r.end.ok, ['B1', 'B10', 'B2']);
+});
+
+test('search (🔍): each kind in its own section, best match first; an ISBN finds its book', async () => {
+  const r = await inApp((m) => {
+    const ids = (x) => x.map((b) => b.id);
+    const q = m.search.searchAll;
+    return {
+      calvino: { books: ids(q('calvino').books), authors: q('calvino').authors.map((a) => a.name) },
+      // A title that starts with the words beats one that only has them somewhere.
+      rosa: ids(q('rosa').books)[0],
+      nome: ids(q('il nome').books)[0],
+      // Marco (family) and Márquez (author), each in its section; accents don't matter.
+      mar: { family: q('mar').family, authors: q('mar').authors.map((a) => a.name) },
+      // Luca of the family and Luca B., who borrowed a book, are two people.
+      luca: { family: q('luca').family, people: q('luca').people.map((p) => p.name) },
+      series: q('antenati').series.map((s) => s.name),
+      isbn10: { isbn: q('88-06-21935-9').isbn, books: ids(q('88-06-21935-9').books) },
+      unknown: q('9780000000002'),
+      empty: Object.values(q('  ')).every((v) => !v || !v.length),
+      nothing: Object.values(q('zzzz')).every((v) => !v || !v.length),
+    };
+  });
+  assert.deepEqual(r.calvino, { books: ['B3', 'B4'], authors: ['Italo Calvino'] });
+  assert.equal(r.rosa, 'B1');
+  assert.equal(r.nome, 'B1');
+  assert.ok(r.mar.family.includes('Marco'), 'Marco: ' + r.mar.family);
+  assert.deepEqual(r.mar.authors, ['Gabriel García Márquez']);
+  assert.ok(r.luca.family.includes('Luca'));
+  assert.deepEqual(r.luca.people, ['Luca B.']);
+  assert.deepEqual(r.series, ['I nostri antenati']);
+  assert.deepEqual(r.isbn10, { isbn: '9788806219352', books: ['B2'] });
+  assert.equal(r.unknown.isbn, '9780000000002', 'an ISBN we lack is still read as one');
+  assert.deepEqual(r.unknown.books, []);
+  assert.ok(r.empty, 'nothing typed, nothing found');
+  assert.ok(r.nothing);
 });

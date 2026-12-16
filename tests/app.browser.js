@@ -1380,3 +1380,38 @@ test(
     }
   },
 );
+
+test('🔍 finds anything, by kind; a result goes back to the search', { timeout: 60000 }, async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx, 'io');
+  await page.goto(base + '/?demo');
+  await page.locator('#v-io .cell, #v-io .row').first().waitFor();
+  await page.waitForTimeout(800);
+  await page.locator('#searchTab').click();
+  await page.locator('#gq').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'gq', 'the field has the keyboard');
+  await page.locator('#gq').fill('calvino');
+  const heads = await page.locator('#gRes .gh').allTextContents();
+  assert.deepEqual(heads.slice(0, 2), ['Libri', 'Autori'], 'books first: ' + heads);
+  // An author opens, and Indietro comes back to the same search.
+  await page.locator('#gRes [data-r="author"]').first().click();
+  await page.locator('#mBody', { hasText: 'Italo Calvino' }).locator('[data-asearch]').waitFor(); // the author's page
+  await page.locator('#mLeft').click();
+  await page.locator('#gq').waitFor();
+  assert.equal(await page.locator('#gq').inputValue(), 'calvino');
+  // A person who borrowed from us.
+  await page.locator('#gq').fill('sara');
+  await page.locator('#gRes [data-r="person"]').first().waitFor();
+  // A subject opens Libreria on it.
+  await page.locator('#gq').fill('poesia');
+  await page.locator('#gRes [data-r="subject"]').first().click();
+  await page.locator('#v-libreria.on').waitFor();
+  await page.waitForTimeout(500);
+  const n = await page.locator('#v-libreria .cell[data-id]').count();
+  assert.equal(n, 5, 'the 5 poetry books');
+  // Empty again: the searches made.
+  await page.locator('#searchTab').click();
+  await page.locator('#gRes [data-r="recent"]').first().waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
