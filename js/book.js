@@ -1,0 +1,814 @@
+// A book's page, and taps on books anywhere in the views that open it.
+// Part of the app split by screen: app.js starts it, state.js holds what they share.
+
+import * as api from './api.js';
+import { SUBJECTS, subjectsOf, shelfShort, langLabel } from './family.js';
+import { coverHTML, coverInner, clothOf, safeCover } from './covers.js';
+import {
+  $,
+  $$,
+  esc,
+  plural,
+  isPhone,
+  RM,
+  ICON,
+  face,
+  SPRING,
+  EXIT,
+  lock,
+  unlock,
+  todayISO,
+  fmtDay,
+  closeMenu,
+  toast,
+  tick,
+} from './ui.js';
+import {
+  S,
+  surname,
+  authorsOf,
+  personKey,
+  byPerson,
+  derive,
+  stubBook,
+  readOn,
+  statusOf,
+  shelvesLabel,
+  ownFormats,
+  digitalOnly,
+  notOurs,
+  gone,
+  away,
+  paperless,
+  minCopies,
+  homeOf,
+  shelvesAll,
+} from './state.js';
+import { refresh, act, withId } from './sync.js';
+import { cellHTML, setTab, renderAll } from './chrome.js';
+import { renderLib, NO_AUTHOR } from './libreria.js';
+import { chooserHTML, bindChooser, startedOn, sinceLabel, openSeries, openAuthor } from './io.js';
+import { readForm, openEdit, openCoverPicker } from './add.js';
+import { openConnect } from './check.js';
+
+/* ---------- clicks on books anywhere in the views ---------- */
+document.addEventListener('click', (e) => {
+  const c = e.target.closest('.view [data-id]');
+  if (!c) return;
+  const b = S.byId.get(c.dataset.id) || (c.dataset.loan && stubBook(S.loans.find((x) => x.id === c.dataset.loan)));
+  if (b) openDetail(b, c);
+});
+
+/* =====================================================================
+   The book page
+   ===================================================================== */
+
+export const D = { open: null, anims: [], closing: false, mode: 'view', pending: null, after: null };
+const det = $('#detail'),
+  dsheet = $('#dsheet'),
+  scrim = $('#scrim'),
+  fly = $('#fly'),
+  dInfo = $('#dInfo'),
+  dSlot = $('#dSlot'),
+  dbody = $('#dbody');
+const inView = (r) => r && r.bottom > 0 && r.top < innerHeight && r.width > 0;
+const placeFly = (r, b) => {
+  const [c, t] = clothOf(b);
+  fly.innerHTML = coverInner(b);
+  fly.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;--c:${c};--t:${t}`;
+  fly.hidden = false;
+};
+// The page's backdrop: the cover itself, blurred, or the cloth colour.
+function paintHead(b) {
+  const src = safeCover(b.cover);
+  const h = $('#dHead');
+  h.style.setProperty('--hc', clothOf(b)[0]);
+  h.style.setProperty('--hbg', src ? `url("${src.replace(/["\\]/g, '')}")` : 'none');
+}
+const toward = (a, b) =>
+  `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})`;
+
+export async function openDetail(b, cell, mode) {
+  if (!b) return;
+  if (D.open) {
+    // another book from inside the page (same author, same series)
+    D.open = { id: b.id, b };
+    D.mode = mode || 'view';
+    dSlot.innerHTML = coverHTML(b);
+    paintHead(b);
+    renderInfo(false);
+    if (!RM.matches) dbody.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 220 });
+    return;
+  }
+  closeMenu();
+  D.open = { id: b.id, b };
+  D.closing = false;
+  D.mode = mode || 'view';
+  D.pending = null;
+  dSlot.innerHTML = coverHTML(b);
+  paintHead(b);
+  dInfo.innerHTML = infoHTML(b);
+  det.hidden = false;
+  dbody.scrollTop = 0;
+  lock();
+  const src = cell?.querySelector('.cv');
+  const r0 = src?.getBoundingClientRect();
+  const slot = dSlot.querySelector('.cv');
+  const r1 = slot.getBoundingClientRect();
+  const rm = RM.matches;
+  const opt = { duration: rm ? 200 : SPRING.duration, easing: rm ? 'ease' : SPRING.easing, fill: 'both' };
+  const anims = [
+    dsheet.animate(
+      rm
+        ? [{ opacity: 0 }, { opacity: 1 }]
+        : isPhone()
+          ? [{ transform: 'translateY(100%)' }, { transform: 'none' }]
+          : [
+              { transform: 'translateY(24px) scale(.96)', opacity: 0 },
+              { transform: 'none', opacity: 1 },
+            ],
+      opt,
+    ),
+    scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out', fill: 'both' }),
+  ];
+  cell?.classList.add('held');
+  if (!rm && inView(r0) && r1.width) {
+    placeFly(r1, b);
+    slot.style.visibility = 'hidden';
+    anims.push(fly.animate([{ transform: toward(r0, r1) }, { transform: 'none' }], opt));
+  }
+  D.anims = anims;
+  await Promise.all(anims.map((a) => a.finished)).catch(() => {});
+  if (D.closing || !D.open) return;
+  anims.forEach((a) => a.cancel());
+  D.anims = [];
+  slot.style.visibility = '';
+  fly.hidden = true;
+  bindInfo();
+  if (D.mode === 'lend') $('#lendWho')?.focus();
+  else $('#dClose').focus({ preventScroll: true });
+}
+
+export async function closeDetail(fade) {
+  if (!D.open || D.closing) return;
+  D.closing = true;
+  if (D.anims.length) {
+    D.anims.forEach((a) => a.reverse());
+    await Promise.all(D.anims.map((a) => a.finished)).catch(() => {});
+    return finishClose();
+  }
+  const b = D.open.b;
+  const slot = dSlot.querySelector('.cv');
+  const r1 = slot.getBoundingClientRect();
+  const src = $(`.view.on [data-id="${CSS.escape(D.open.id)}"] .cv`);
+  const r0 = src?.getBoundingClientRect();
+  const rm = RM.matches || fade;
+  const cur = getComputedStyle(dsheet).transform,
+    op = getComputedStyle(scrim).opacity;
+  const opt = { duration: rm ? 200 : 440, easing: EXIT, fill: 'both' };
+  const anims = [
+    dsheet.animate(
+      rm
+        ? [{ opacity: 1 }, { opacity: 0 }]
+        : isPhone()
+          ? [{ transform: cur === 'none' ? 'none' : cur }, { transform: 'translateY(100%)' }]
+          : [
+              { transform: 'none', opacity: 1 },
+              { transform: 'translateY(24px) scale(.96)', opacity: 0 },
+            ],
+      opt,
+    ),
+    scrim.animate([{ opacity: op }, { opacity: 0 }], { ...opt, easing: 'ease-out' }),
+  ];
+  dsheet.style.transform = '';
+  scrim.style.opacity = '';
+  if (!rm && inView(r0) && inView(r1)) {
+    placeFly(r1, b);
+    slot.style.visibility = 'hidden';
+    anims.push(fly.animate([{ transform: 'none' }, { transform: toward(r0, r1) }], opt));
+  }
+  await Promise.all(anims.map((a) => a.finished)).catch(() => {});
+  finishClose();
+}
+function finishClose() {
+  [dsheet, scrim, fly].forEach((el) => el.getAnimations().forEach((a) => a.cancel()));
+  dsheet.style.transform = '';
+  scrim.style.opacity = '';
+  fly.hidden = true;
+  det.hidden = true;
+  const id = D.open?.id;
+  D.open = null;
+  D.anims = [];
+  D.closing = false;
+  D.mode = 'view';
+  unlock();
+  $$('.held').forEach((c) => c.classList.remove('held'));
+  if (id) $(`.view.on [data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+}
+function renderInfo(keep = true) {
+  const st = keep ? dbody.scrollTop : 0;
+  dInfo.innerHTML = infoHTML(D.open.b);
+  dbody.scrollTop = st;
+  bindInfo();
+}
+export function refreshDetail() {
+  if (!D.open || D.closing) return;
+  const b = S.byId.get(D.open.id) || S.books.find((x) => x.row && x.row === D.open.b.row && x.title === D.open.b.title);
+  if (!b) {
+    if (!D.open.b.stub) closeDetail(true);
+    else renderInfo();
+    return;
+  }
+  if (safeCover(b.cover) !== safeCover(D.open.b.cover) && !D.anims.length) {
+    dSlot.innerHTML = coverHTML(b);
+    paintHead(b);
+  }
+  D.open = { id: b.id, b };
+  renderInfo();
+}
+const setMode = (m) => {
+  D.mode = m;
+  if (D.open && !D.closing) renderInfo();
+};
+$('#dClose').onclick = () => closeDetail();
+scrim.onclick = () => closeDetail();
+
+// Drag the sheet down by its cover to close it (phones), with rubber-banding upwards.
+const project = (v) => ((v / 1000) * 0.998) / (1 - 0.998);
+const rubber = (o, dim) => (o * dim * 0.55) / (dim + 0.55 * Math.abs(o));
+let drag = null;
+$('#dHead').addEventListener('pointerdown', (e) => {
+  if (!isPhone() || !D.open || D.closing || D.anims.length || dbody.scrollTop > 4) return;
+  drag = { y0: e.clientY, dy: 0, on: false, h: [], H: dsheet.offsetHeight };
+  $('#dHead').setPointerCapture(e.pointerId);
+});
+$('#dHead').addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dy = e.clientY - drag.y0;
+  if (!drag.on && Math.abs(dy) < 8) return;
+  drag.on = true;
+  drag.dy = dy;
+  const y = dy >= 0 ? dy : -rubber(-dy, drag.H);
+  dsheet.style.transform = `translateY(${y}px)`;
+  scrim.style.opacity = String(1 - (Math.max(0, y) / drag.H) * 0.9);
+  drag.h.push([performance.now(), e.clientY]);
+  if (drag.h.length > 6) drag.h.shift();
+});
+function endDrag() {
+  const d = drag;
+  drag = null;
+  if (!d || !d.on) return;
+  const a = d.h[0],
+    z = d.h[d.h.length - 1];
+  const vel = a && z && z[0] > a[0] ? ((z[1] - a[1]) / (z[0] - a[0])) * 1000 : 0;
+  if (d.dy + project(vel) > d.H * 0.3) return closeDetail();
+  const cur = dsheet.style.transform,
+    op = scrim.style.opacity;
+  dsheet.style.transform = '';
+  scrim.style.opacity = '';
+  dsheet.animate([{ transform: cur }, { transform: 'none' }], { duration: SPRING.duration, easing: SPRING.easing });
+  scrim.animate([{ opacity: op }, { opacity: 1 }], { duration: 240 });
+}
+$('#dHead').addEventListener('pointerup', endDrag);
+$('#dHead').addEventListener('pointercancel', endDrag);
+
+const inforow = (k, v, raw) =>
+  v ? `<div class="row plain"><span>${k}</span><span class="rv">${raw ? v : esc(v)}</span></div>` : '';
+
+// kind: copy (a new copy), move (one copy, from D.pending.from), from (which
+// copy moves), remove (which shelf loses its copy), putback / return.
+function shelfPickerHTML(b, kind) {
+  const p = D.pending || {};
+  const title =
+    {
+      copy: paperless(b) ? 'In quale scaffale lo mettiamo?' : 'In quale scaffale va la nuova copia?',
+      from: 'Quale copia sposti?',
+      remove: 'Da quale scaffale la togli?',
+      move: b.shelves.length > 1 && p.from ? `Sposta la copia di ${esc(shelfShort(p.from))} in` : 'Sposta in',
+    }[kind] || 'Dove lo rimetti?';
+  const own = kind === 'from' || kind === 'remove';
+  const list = own
+    ? b.shelves
+    : kind === 'copy'
+      ? shelvesAll().filter((s) => !b.shelves.includes(s))
+      : [...b.shelves, ...shelvesAll().filter((s) => !b.shelves.includes(s))];
+  const mark = (s) => (!own && kind !== 'copy' && b.shelves.includes(s) ? ICON.check : '');
+  return `<p class="gh">${title}</p><div class="group">${list.map((s) => `<button type="button" class="row plain" data-shelf="${esc(s)}"><span>${esc(s)}</span>${mark(s)}</button>`).join('')}
+    ${own ? '' : '<form class="row" data-newshelf><input name="n" placeholder="Un altro scaffale…" autocomplete="off" class="inl"><button class="tb strong">Usa</button></form>'}</div>
+    ${kind === 'remove' ? '<p class="foot">Quello scaffale non ha più una copia: ne conto una in meno.</p>' : ''}
+    <div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`;
+}
+
+function infoHTML(b) {
+  const st = statusOf(b),
+    l = st.l;
+  const mineRead = S.me && b.readBy.includes(S.me);
+  const head = `${b.stub ? '<span class="badge">Non è nel catalogo</span>' : ''}<h2 id="dTitle">${esc(b.title)}</h2>
+    ${
+      b.author
+        ? `<p class="dau">${authorsOf(b.author)
+            .map((n) => `<button type="button" data-author="${esc(n)}">${esc(n)}</button>`)
+            .join(', ')}</p>`
+        : '<p class="dau none">Autore non indicato</p>'
+    }
+    <div class="dbadges">${b.series ? `<button type="button" class="badge series" data-act="series">${esc(b.series)}${b.seriesNo ? ' · ' + esc(b.seriesNo) : ''}</button>` : ''}${b.lang !== 'Italian' ? `<span class="badge">${esc(langLabel(b.lang))}</span>` : ''}${b.year ? `<span class="badge">${esc(b.year)}</span>` : ''}</div>`;
+  const status = `<div class="status ${st.k}${st.late > 0 ? ' late' : ''}"><span class="dotc"></span><span><b>${esc(st.text)}</b>${
+    l
+      ? `<small>${esc(l.lentBy ? `da ${l.lentBy} · ` : '')}dal ${fmtDay(l.date, true)}${l.due ? ` · rientro ${fmtDay(l.due, true)}` : ''}${st.late > 0 ? ` · in ritardo di ${plural(st.late, 'giorno', 'giorni')}` : ''}${l.notes ? ` · ${esc(l.notes)}` : ''}</small>`
+      : st.k === 'held' && b.shelves.length
+        ? `<small>Il suo posto è ${b.shelves.map((s) => esc(shelfShort(s))).join(' o ')}</small>`
+        : ''
+  }</span>${st.k === 'held' ? face(b.heldBy, 30) : ''}</div>`;
+
+  if (D.mode === 'who')
+    return (
+      head +
+      `<p class="gh">Chi sei?</p>${chooserHTML()}<div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`
+    );
+  if (D.mode === 'lend') {
+    // Who has a book now, then everyone who ever had one (the sheet keeps returned loans).
+    const known = [...new Set([...S.loans.map((x) => x.borrowedBy), ...(S.borrowers || [])].filter(Boolean))];
+    return (
+      head +
+      status +
+      `<p class="gh">Presta a qualcuno fuori casa</p><form id="lendF"><div class="group form">
+      <label class="row"><span>A chi</span><input id="lendWho" name="who" autocomplete="off" placeholder="Nome" required list="borrowers"></label>
+      <label class="row"><span>Rientro</span><input name="due" type="date" min="${todayISO()}"></label>
+      <label class="row"><span>Note</span><input name="notes" autocomplete="off" placeholder="Facoltative"></label></div>
+      <datalist id="borrowers">${known.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+      <p class="foot">Lo presta ${esc(S.me)}.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">Presta</button></div></form>`
+    );
+  }
+  if (D.mode === 'confirm') {
+    const home = homeOf(b, l);
+    return (
+      head +
+      status +
+      `<div class="group pad"><b>Rimetterlo in ${esc(home)}?</b></div><div class="btns"><button type="button" class="bt gray" data-act="otherShelf">Altro scaffale</button><button type="button" class="bt fill" data-act="confirmShelf">Sì, lì</button></div><div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`
+    );
+  }
+  if (D.mode === 'shelf') return head + status + shelfPickerHTML(b, D.pending?.kind);
+  if (D.mode === 'read') {
+    const started = startedOn(b, S.me);
+    return (
+      head +
+      `<p class="gh">Quando l'hai finito?</p><form id="readF"><div class="group form"><label class="row"><span>Finito il</span><input name="date" type="date" value="${todayISO()}"${started ? ` min="${started}"` : ''} max="${todayISO()}" required></label></div>${started ? `<p class="foot up">Iniziato il ${esc(fmtDay(started, true))}.</p>` : ''}
+      <p class="foot">Lo segno come letto da ${esc(S.me)}.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">Segna letto</button></div></form>`
+    );
+  }
+  if (D.mode === 'start') {
+    const was = startedOn(b, S.me);
+    return (
+      head +
+      `<p class="gh">${was ? "Quando l'hai iniziato?" : 'Da quando lo stai leggendo?'}</p><form id="startF"><div class="group form"><label class="row"><span>Iniziato il</span><input name="date" type="date" value="${was || todayISO()}" max="${todayISO()}" required></label></div>
+      <p class="foot">Lo segno tra i libri che ${esc(S.me)} sta leggendo.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">${was ? 'Salva' : 'Inizio a leggerlo'}</button></div></form>`
+    );
+  }
+  if (D.mode === 'gone') {
+    return (
+      head +
+      `<p class="gh">Perché non è più in casa?</p><div class="group">${api.GONE_REASONS.map((r) => `<button type="button" class="row" data-act="goneAs" data-reason="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+      <p class="foot">Resta tra le letture di chi l'ha letto e nei Da leggere; esce dalla libreria e dai conti. Se torna, «È tornato» lo rimette su uno scaffale.</p>
+      <div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button></div>`
+    );
+  }
+  if (D.mode === 'subj') {
+    const on = subjectsOf(b);
+    return (
+      head +
+      `<p class="gh">Argomenti · fino a 3</p><div class="chips wrap" id="subjPick">${SUBJECTS.map((x) => `<button type="button" class="chip t" data-ps="${esc(x)}" aria-pressed="${on.includes(x)}">${esc(x)}</button>`).join('')}</div>
+      <div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button type="button" class="bt fill" data-act="saveSubj">Salva</button></div>`
+    );
+  }
+
+  const acts = [];
+  if (!b.stub) {
+    if (st.k === 'loan')
+      acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
+    else {
+      if (st.k === 'held')
+        acts.push('<button type="button" class="row strong" data-act="putback">Rimetti a posto</button>');
+      // A digital-only book, or one lent to us, isn't ours to take or lend.
+      if (!paperless(b)) {
+        if (!S.me || b.heldBy !== S.me)
+          acts.push('<button type="button" class="row" data-act="take">Lo prendo io</button>');
+        acts.push('<button type="button" class="row" data-act="lend">Presta a qualcuno</button>');
+      }
+    }
+  } else if (l) acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
+
+  // Other books by each of its authors (the first two), co-written ones too.
+  const shownOther = new Set([b.id]);
+  const sameAuthor = b.stub
+    ? []
+    : authorsOf(b.author)
+        .filter((n) => personKey(n) !== personKey(NO_AUTHOR))
+        .slice(0, 2)
+        .map((n) => {
+          const list = S.books
+            .filter((x) => !shownOther.has(x.id) && byPerson(personKey(n))(x) && (!b.series || x.series !== b.series))
+            .sort((x, y) => x._s.localeCompare(y._s) || x._t.localeCompare(y._t));
+          list.forEach((x) => shownOther.add(x.id));
+          return { n, list };
+        })
+        .filter((x) => x.list.length);
+  const sameSeries = b.series
+    ? S.books.filter((x) => x.id !== b.id && x.series === b.series).sort((x, y) => x._s.localeCompare(y._s))
+    : [];
+  const readers = b.readBy.length
+    ? `<span class="faces-inl">${b.readBy.map((n) => `${face(n, 22)}<span>${esc(n)}${readOn(b, n) ? ' · ' + esc(fmtDay(readOn(b, n))) : ''}</span>`).join('')}</span>`
+    : '';
+  const subs = subjectsOf(b);
+  const subjects = b.stub
+    ? ''
+    : `<p class="gh">Argomenti</p><div class="chips wrap">${subs.map((x) => `<button type="button" class="chip t" data-subj="${esc(x)}">${esc(x)}</button>`).join('')}${api.canWrite() ? `<button type="button" class="chip t add" data-act="subj">${subs.length ? 'Modifica' : 'Aggiungi argomenti'}</button>` : subs.length ? '' : '<span class="foot">Nessuno</span>'}</div>`;
+  const info = b.stub
+    ? ''
+    : `<div class="group">
+      ${paperless(b) ? '' : inforow(b.shelves.length > 1 ? 'Scaffali' : 'Scaffale', shelvesLabel(b) || 'Nessuno')}
+      ${paperless(b) ? '' : `<div class="row plain"><span>Copie</span><span class="stepper"><button type="button" data-act="minus" aria-label="Una copia in meno"${b.copies <= minCopies(b) ? ' disabled' : ''}>−</button><output>${b.copies}</output><button type="button" data-act="plus" aria-label="Una copia in più">+</button></span></div>`}
+      ${inforow('Digitale', ownFormats(b).join(', '))}${notOurs(b) ? inforow('Prestato da', b.borrowedFrom || 'Non si sa') : ''}
+      ${inforow(
+        'Sta leggendo',
+        Object.keys(b.reading || {}).length
+          ? `<span class="faces-inl">${Object.keys(b.reading)
+              .map((n) => `${face(n, 22)}<span>${esc(n)}</span>`)
+              .join('')}</span>`
+          : '',
+        true,
+      )}${inforow('Letto da', readers, true)}${inforow('Editore', b.publisher)}${inforow('Anno', b.year)}${inforow('Lingua', langLabel(b.lang))}${inforow('ISBN', b.isbn)}${inforow('Soggetti', subs.length ? '' : b.subjects)}${inforow('Note', b.notes)}${inforow('Aggiunto', fmtDay(b.added, true))}
+    </div>
+    ${subjects}
+    ${sameSeries.length ? `<div class="shelf-h"><h2>${esc(b.series)}</h2></div><div class="strip in">${sameSeries.map((x) => cellHTML(x, x.seriesNo ? 'Volume ' + x.seriesNo : '')).join('')}</div>` : ''}
+    ${sameAuthor
+      .map(
+        (x) =>
+          `<div class="shelf-h"><h2>Altri di ${esc(surname(x.n))}</h2><button type="button" class="tb" data-author="${esc(x.n)}">Vedi tutti</button></div><div class="strip in">${x.list
+            .slice(0, 24)
+            .map((y) => cellHTML(y, ''))
+            .join('')}</div>`,
+      )
+      .join('')}
+    <div class="group">
+      ${
+        notOurs(b)
+          ? `<button type="button" class="row" data-act="copy">L'abbiamo comprato: scegli lo scaffale</button>
+      ${gone(b) ? '<button type="button" class="row" data-act="notGone">Ce l\'abbiamo ancora</button>' : '<button type="button" class="row" data-act="giveBack">L\'abbiamo restituito</button>'}`
+          : gone(b)
+            ? '<button type="button" class="row" data-act="copy">È tornato: scegli lo scaffale</button>'
+            : digitalOnly(b)
+              ? '<button type="button" class="row" data-act="copy">Ce l\'abbiamo anche di carta: scegli lo scaffale</button>'
+              : `<button type="button" class="row" data-act="move">Cambia scaffale</button>
+      <button type="button" class="row" data-act="copy">Aggiungi una copia in un altro scaffale</button>`
+      }
+      ${b.shelves.length > 1 ? '<button type="button" class="row" data-act="remove">Togli la copia da uno scaffale</button>' : ''}
+      <button type="button" class="row" data-act="cover">${safeCover(b.cover) ? 'Cambia copertina' : 'Cerca la copertina'}</button>
+      <button type="button" class="row" data-act="edit">Modifica i dati</button>
+      ${away(b) || S.loanOf.has(b.id) ? '' : '<button type="button" class="row" data-act="gone">Non è più nostro…</button>'}
+      <button type="button" class="row red" data-act="del">Rimuovi: aggiunto per sbaglio</button>
+    </div>`;
+  // Your reading of it: on your list, open on your nightstand, finished. Tap again to undo.
+  const mineNow = S.me && S.me in b.reading,
+    mineNext = S.me && S.me in b.toRead;
+  const rnote = !S.me
+    ? 'Scegli chi sei per segnare le tue letture.'
+    : mineNow
+      ? `Lo stai leggendo${startedOn(b, S.me) ? ' ' + sinceLabel(startedOn(b, S.me)) : ''}${mineRead ? ` · l'hai già letto${readOn(b, S.me) ? ' il ' + fmtDay(readOn(b, S.me), true) : ''}` : ''}.`
+      : mineRead
+        ? `Letto da te${readOn(b, S.me) ? ' il ' + fmtDay(readOn(b, S.me), true) : ''}.`
+        : mineNext
+          ? `Nella tua lista Da leggere${b.toRead[S.me] ? ' dal ' + fmtDay(b.toRead[S.me]) : ''}.`
+          : '';
+  const rstate = b.stub
+    ? ''
+    : `<div class="rstate" role="group" aria-label="La tua lettura">
+      <button type="button" data-act="toread" aria-pressed="${!!mineNext}">${ICON.plus}<span>Da leggere</span></button>
+      <button type="button" data-act="reading" aria-pressed="${!!mineNow}">${ICON.book}<span>Sto leggendo</span></button>
+      <button type="button" data-act="read" aria-pressed="${!!mineRead}">${ICON.check}<span>Letto</span></button>
+    </div>${rnote ? `<p class="foot rnote">${esc(rnote)}${mineNow ? ' <button type="button" class="linkbtn" data-act="startDate">Cambia data</button>' : ''}</p>` : ''}`;
+  const writeBox = api.canWrite()
+    ? `${rstate}<div class="group">${acts.join('')}</div>`
+    : S.offline
+      ? '<p class="warn">Sei offline: le modifiche tornano disponibili quando il foglio risponde.</p>'
+      : '<div class="group"><button type="button" class="row" data-act="connect">Collega questo dispositivo per modificare</button></div>';
+  return head + status + writeBox + info;
+}
+
+function needMe(then) {
+  if (S.me) return then();
+  D.after = then;
+  setMode('who');
+}
+
+function bindInfo() {
+  if (!D.open) return;
+  const b = D.open.b;
+  if (D.mode === 'who')
+    bindChooser(dInfo, () => {
+      renderAll();
+      const t = D.after;
+      D.after = null;
+      D.mode = 'view';
+      refreshDetail();
+      t?.();
+    });
+  const lf = $('#lendF', dInfo);
+  if (lf)
+    lf.onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target,
+        btn = f.querySelector('.fill');
+      btn.disabled = true;
+      try {
+        const v = readForm(f);
+        await act(
+          'lendBook',
+          {
+            id: b.bookId || undefined,
+            title: b.title,
+            library: b.shelf,
+            lentBy: S.me,
+            borrowedBy: v.who,
+            expectedReturn: v.due,
+            notes: v.notes,
+          },
+          `Prestato a ${v.who}`,
+        );
+        D.mode = 'view';
+        refreshDetail();
+      } catch {
+        btn.disabled = false;
+      }
+    };
+  const sf = $('#startF', dInfo);
+  if (sf)
+    sf.onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = sf.querySelector('.fill');
+      btn.disabled = true;
+      const again = S.me in b.reading;
+      try {
+        await act(
+          'setReading',
+          withId(b, { member: S.me, on: true, date: sf.date.value || todayISO() }),
+          again ? 'Data di inizio cambiata' : 'Buona lettura!',
+        );
+        D.mode = 'view';
+        refreshDetail();
+      } catch {
+        btn.disabled = false;
+      }
+    };
+  const rf = $('#readF', dInfo);
+  if (rf)
+    rf.onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = rf.querySelector('.fill');
+      btn.disabled = true;
+      try {
+        await act(
+          'setRead',
+          withId(b, { member: S.me, read: true, date: rf.date.value || todayISO() }),
+          'Segnato come letto',
+        );
+        D.mode = 'view';
+        refreshDetail();
+      } catch {
+        btn.disabled = false;
+      }
+    };
+  const ns = $('[data-newshelf]', dInfo);
+  if (ns)
+    ns.onsubmit = (e) => {
+      e.preventDefault();
+      const n = ns.n.value.trim();
+      if (n) chooseShelf(n);
+    };
+  $$('[data-shelf]', dInfo).forEach((x) => (x.onclick = () => chooseShelf(x.dataset.shelf)));
+}
+
+async function chooseShelf(shelf) {
+  const b = D.open.b,
+    p = D.pending || {},
+    l = statusOf(b).l;
+  if (p.kind === 'from') {
+    D.pending = { kind: 'move', from: shelf };
+    return renderInfo();
+  }
+  D.mode = 'view';
+  D.pending = null;
+  try {
+    if (p.kind === 'return') {
+      await act(
+        'returnBook',
+        { loanId: l.id, id: b.bookId || undefined, title: b.title, library: shelf, from: l.shelf || undefined },
+        `Restituito · in ${shelfShort(shelf)}`,
+      );
+      S.loans = S.loans.filter((x) => x.id !== l.id);
+      derive();
+      api.saveCache(S);
+      renderAll();
+      if (b.stub) {
+        const nb = S.books.find((x) => x.title === b.title);
+        if (nb) D.open = { id: nb.id, b: nb };
+      }
+    } else if (p.kind === 'putback')
+      await act(
+        'setHeldBy',
+        withId(b, { heldBy: '', ...(!b.shelves.includes(shelf) ? { library: shelf } : {}) }),
+        `Rimesso in ${shelfShort(shelf)}`,
+      );
+    else if (p.kind === 'copy')
+      await act(
+        'addCopyToShelf',
+        { ...withId(b), isbn: b.isbn, library: shelf, __id: undefined },
+        notOurs(b)
+          ? `Ora è nostro · in ${shelfShort(shelf)}`
+          : gone(b)
+            ? `È tornato · in ${shelfShort(shelf)}`
+            : `Una copia in più in ${shelfShort(shelf)}`,
+      );
+    else if (p.kind === 'remove')
+      await act('removeShelf', withId(b, { library: shelf }), `Una copia in meno: non più in ${shelfShort(shelf)}`);
+    else
+      await act(
+        'setLibrary',
+        withId(b, { library: shelf, from: p.from || b.shelf || undefined }),
+        `Spostato in ${shelfShort(shelf)}`,
+      );
+  } catch {
+    /* already reported */
+  }
+  refreshDetail();
+}
+
+dInfo.addEventListener('click', async (e) => {
+  const strip = e.target.closest('.strip [data-id]');
+  if (strip) {
+    const nb = S.byId.get(strip.dataset.id);
+    if (nb) openDetail(nb);
+    return;
+  }
+  const subj = e.target.closest('[data-subj]');
+  if (subj) {
+    await closeDetail(true);
+    S.q = '';
+    S.shelfF = '';
+    S.langF = '';
+    S.avail = 'all';
+    S.subjF = subj.dataset.subj;
+    if ($('#q')) $('#q').value = '';
+    return setTab('libreria');
+  }
+  const ps = e.target.closest('[data-ps]');
+  if (ps) {
+    const on = ps.getAttribute('aria-pressed') !== 'true';
+    if (on && $$('#subjPick [aria-pressed="true"]').length >= 3) return toast('Al massimo tre argomenti');
+    ps.setAttribute('aria-pressed', String(on));
+    return tick();
+  }
+  const au = e.target.closest('[data-author]');
+  if (au) {
+    await closeDetail(true);
+    return openAuthor(au.dataset.author);
+  }
+  const t = e.target.closest('[data-act]');
+  if (!t || !D.open) return;
+  const b = D.open.b,
+    a = t.dataset.act,
+    l = statusOf(b).l;
+  if (a === 'back') {
+    D.mode = 'view';
+    D.pending = null;
+    return refreshDetail();
+  }
+  if (a === 'connect') return openConnect(true);
+  if (a === 'series') {
+    await closeDetail(true);
+    return openSeries(b.series);
+  }
+  if (!api.canWrite()) return openConnect(true);
+  if (a === 'take') return needMe(() => act('setHeldBy', withId(b, { heldBy: S.me }), "Ce l'hai tu").catch(() => {}));
+  if (a === 'lend')
+    return needMe(() => {
+      setMode('lend');
+      setTimeout(() => $('#lendWho')?.focus(), 40);
+    });
+  if (a === 'putback') {
+    D.pending = { kind: 'putback' };
+    return setMode(homeOf(b, null) ? 'confirm' : 'shelf');
+  }
+  if (a === 'return') {
+    D.pending = { kind: 'return' };
+    return setMode(homeOf(b, l) ? 'confirm' : 'shelf');
+  }
+  if (a === 'confirmShelf') return chooseShelf(homeOf(b, l));
+  if (a === 'otherShelf') return setMode('shelf');
+  if (a === 'move') {
+    D.pending = b.shelves.length > 1 ? { kind: 'from' } : { kind: 'move', from: b.shelf };
+    return setMode('shelf');
+  }
+  if (a === 'copy') {
+    D.pending = { kind: 'copy' };
+    return setMode('shelf');
+  }
+  if (a === 'remove') {
+    D.pending = { kind: 'remove' };
+    return setMode('shelf');
+  }
+  if (a === 'read') {
+    if (S.me && b.readBy.includes(S.me))
+      return act('setRead', withId(b, { member: S.me, read: false }), 'Tolto dai letti').catch(() => {});
+    return needMe(() => setMode('read'));
+  }
+  if (a === 'toread')
+    return needMe(async () => {
+      const on = !(S.me in b.toRead);
+      // On the list again means not reading it now.
+      if (on && S.me in b.reading) await act('setReading', withId(b, { member: S.me, on: false })).catch(() => {});
+      return act(
+        'setToRead',
+        withId(b, { member: S.me, on }),
+        on ? 'Aggiunto a Da leggere' : 'Tolto da Da leggere',
+      ).catch(() => {});
+    });
+  if (a === 'reading')
+    return needMe(() => {
+      if (S.me in b.reading)
+        return act('setReading', withId(b, { member: S.me, on: false }), 'Tolto da Sto leggendo').catch(() => {});
+      return setMode('start');
+    });
+  if (a === 'startDate') return needMe(() => setMode('start'));
+  if (a === 'subj') return setMode('subj');
+  if (a === 'saveSubj') {
+    const picked = $$('#subjPick [aria-pressed="true"]').map((x) => x.dataset.ps);
+    D.mode = 'view';
+    if (picked.join(', ') === subjectsOf(b).join(', ')) return refreshDetail();
+    return act('updateBook', withId(b, { patch: { subjects: picked.join(', ') } }), 'Argomenti salvati').catch(() =>
+      refreshDetail(),
+    );
+  }
+  // A difference, not a number: two people pressing + at once add up.
+  if (a === 'minus' || a === 'plus') {
+    if (a === 'minus' && b.copies <= minCopies(b)) return;
+    return act('addCopies', withId(b, { delta: a === 'plus' ? 1 : -1 })).catch(() => {});
+  }
+  if (a === 'edit') {
+    await closeDetail(true);
+    return openEdit(b);
+  }
+  if (a === 'cover') return openCoverPicker(b);
+  if (a === 'gone') {
+    if (l) return toast('Il libro è in prestito: segna prima la restituzione', 3600);
+    return setMode('gone');
+  }
+  if (a === 'goneAs' || a === 'giveBack') {
+    const reason = a === 'giveBack' ? api.GIVEN_BACK : t.dataset.reason;
+    D.mode = 'view';
+    return act(
+      'markGone',
+      withId(b, { reason }),
+      a === 'giveBack' ? 'Restituito: resta tra le letture' : `${reason}: resta tra le letture`,
+    )
+      .catch(() => {})
+      .finally(refreshDetail);
+  }
+  if (a === 'notGone')
+    return act('markGone', withId(b, { reason: '' }), 'Di nuovo tra i prestati da altri').catch(() => {});
+  if (a === 'del') {
+    if (l) return toast('Il libro è in prestito: segna prima la restituzione', 3600);
+    if (!t.dataset.armed) {
+      // Removing also erases its reads, Sto leggendo and Da leggere (they point at its BookID): say whose.
+      const who = [...new Set([...b.readBy, ...Object.keys(b.reading), ...Object.keys(b.toRead)])];
+      const list = who.length > 1 ? who.slice(0, -1).join(', ') + ' e ' + who[who.length - 1] : who[0];
+      t.dataset.armed = '1';
+      t.textContent = who.length
+        ? `Tocca di nuovo: si perdono anche le letture e i Da leggere di ${list}. Regalato, venduto o perso? Usa «Non è più nostro»`
+        : 'Tocca di nuovo per rimuoverlo';
+      t.classList.add('strong');
+      return;
+    }
+    await closeDetail(true);
+    act('deleteBook', withId(b), `«${b.title}» rimosso`)
+      .then(() => {
+        S.books = S.books.filter((x) => x.id !== b.id);
+        derive();
+        api.saveCache(S);
+        renderAll();
+        refresh(true); // the rows below it moved up one
+      })
+      .catch(() => {});
+  }
+});
+
+export function searchFor(text) {
+  S.q = text;
+  S.shelfF = '';
+  S.langF = '';
+  S.subjF = '';
+  S.avail = 'all';
+  setTab('libreria');
+  $('#q').value = text;
+  $('#qClear').hidden = false;
+  renderLib();
+}

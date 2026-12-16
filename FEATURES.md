@@ -50,8 +50,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 ### Code health
 
 - **M2b One cover search** [S]. The cover search is in both `js/covers.js` and `covers.gs`. *Done when:* one of them is gone or a test runs both on the same books.
-- **M1 `app.js` split by screen, Prettier and ESLint** [M]. 2,500 lines, many over 300 characters, no linter. One formatting PR, then one PR per screen (`libreria.js`, `io.js`, `prestiti.js`, `famiglia.js`, `detail.js`, `add.js`, `check.js`).
-- **M5 Tests for the app's own logic** [S]. Sorting, search, author matching, `statusOf`, the shelf check (after M1 moves them out of `app.js`).
+- **M5 Tests for the app's own logic** [S]. Sorting, search, author matching, `statusOf`, the shelf check (now in `state.js`, `libreria.js`, `check.js`).
 - **M4 Docs by audience** [S]. Family (Italian, how to use it), owner (setup) and developer docs apart; a short README.
 
 ## Timeline
@@ -230,6 +229,7 @@ A new idea goes under its topic. A finished one leaves this list and becomes a l
 - `tests/` checks the script's and `sync.py`'s output against each other, and the script's rules. [#9]
 - A test for the app itself: `tests/app.browser.js` (Playwright, `npm run test:app`, its own CI job). On `?demo`: open a book, lend it, return it, mark it read; the toolbar; the A–Z index's place at three screen sizes. Against the real `.gs` code through the harness: offline read + lend + a book added and read, then back online, everything in the sheet with real BookIDs. [#36] [#41] [#42]
 - One set of rules, checked: the app's guess of a change (`js/rules.js`, out of `api.js` so Node can run it) and the script are run through the same 28 changes on the same library, and every book, loan and wish compared after each; new titles and authors are now tidied in the app too, so a book no longer changes on screen when the sheet answers; the starting lists (family, shelves, subjects, languages, formats, why a book left) are checked equal in all their copies. [#59]
+- `app.js` split by screen: `state.js`, `sync.js`, `chrome.js`, one file per tab, `book.js`, `add.js`, `add-scan.js`, `menu.js`, `check.js`, with `app.js` only starting them. Done by a script from the parser's scope analysis (imports and exports worked out, not typed), checked token by token against the old file; Prettier and ESLint (`npm run lint`, in CI) first. [#61] [#62]
 - The app published by `.github/workflows/pages.yml`: `scripts/stamp.mjs` builds the site from the app's own files only and stamps its version (the number of commits on `main`) into the offline cache's name, its file list (every file under `js/` and `css/`) and `js/version.js`; the script is stamped the same way and sends `v` with every answer, so an app older than the script says so once and reloads the next time it comes back to the screen. [#57]
 - Apps Script deployed by `.github/workflows/deploy.yml` (clasp) on merge, one at a time: a deploy still waiting is replaced by the next merge's, which carries the same code and more. No backup yet beyond the sheet's version history (F9). [#24]
 - The December 2026 review (code, security, UX), its fixes and this roadmap. [#44] [#47] [#48] [#49] [#50] [#51]
@@ -326,3 +326,5 @@ Things weighed and settled, so they aren't reopened by accident.
 [#56]: https://github.com/tommasoperitoree/home-library/pull/56
 [#57]: https://github.com/tommasoperitoree/home-library/pull/57
 [#59]: https://github.com/tommasoperitoree/home-library/pull/59
+[#61]: https://github.com/tommasoperitoree/home-library/pull/61
+[#62]: https://github.com/tommasoperitoree/home-library/pull/62
