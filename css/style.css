@@ -250,6 +250,7 @@ button.row.strong { font-weight: 600; }
 .row.ic { justify-content: flex-start; gap: 12px; }
 .row.ic .lbl { flex: 1; min-width: 0; padding: 12px 0; }
 .row.ic + .row.ic::before { left: 50px; }
+.group.after { margin-top: 22px; } /* a box after a form's wide button */
 /* the book's actions: each group two side by side when there's room, a hairline between */
 .tools { container: tools / inline-size; }
 @container tools (min-width: 480px) {
