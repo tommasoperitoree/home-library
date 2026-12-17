@@ -246,6 +246,20 @@ button.row, label.row { cursor: pointer; color: var(--tint); }
 button.row:active { background: var(--fill); }
 button.row.red { color: var(--red); }
 button.row.strong { font-weight: 600; }
+/* an action with its icon in front: the hairline starts at the label */
+.row.ic { justify-content: flex-start; gap: 12px; }
+.row.ic .lbl { flex: 1; min-width: 0; padding: 12px 0; }
+.row.ic + .row.ic::before { left: 50px; }
+/* the book's actions: each group two side by side when there's room, a hairline between */
+.tools { container: tools / inline-size; }
+@container tools (min-width: 480px) {
+  .tools .group { display: grid; grid-template-columns: 1fr 1fr; }
+  .tools .row.ic + .row.ic::before { content: none; }
+  .tools .row.ic:nth-child(n + 3)::before { content: ""; left: 50px; }
+  .tools .row.ic:nth-child(even)::after { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; border-left: .5px solid var(--sep); }
+  .tools .row.ic:only-child { grid-column: 1 / -1; }
+}
+
 .row.plain { color: var(--label); }
 .row.go .rv { margin-left: auto; }
 .row.go .lbl { flex: 1; min-width: 0; } /* a label after a face takes the room */
@@ -602,11 +616,15 @@ h3.yr small { font: 400 0.7647rem var(--sys); color: var(--label2); }
 .yrow .cell { scroll-snap-align: start; }
 #s-read .grid { margin-bottom: 30px; }
 /* the book page: your reading of it */
-.rstate { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 18px; }
-.rstate button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 64px; padding: 8px 4px; border: 0; border-radius: 16px; background: var(--cell); color: var(--tint); font-size: 0.7647rem; font-weight: 600; cursor: pointer; transition: background .15s, color .15s; }
+.rstate { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 0 0 18px; }
+.rstate button { grid-column: span 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 64px; padding: 8px 4px; border: 0; border-radius: 16px; background: var(--cell); color: var(--tint); font-size: 0.7647rem; font-weight: 600; line-height: 1.2; text-align: center; cursor: pointer; transition: background .15s, color .15s; }
 .rstate button svg.i { width: 22px; height: 22px; }
+.rstate button small { margin-top: -3px; font-size: 0.7059rem; font-weight: 500; opacity: .75; overflow-wrap: anywhere; }
 .rstate button[aria-pressed="true"] { background: var(--tint); color: var(--on-tint); }
 .rstate button:active { transform: scale(.97); }
+/* copy tiles (no pressed state): two share a row, one runs across it */
+.rstate.w3 button:not([aria-pressed]) { grid-column: span 3; }
+.rstate.w6 button:not([aria-pressed]) { grid-column: span 6; flex-direction: row; gap: 8px; min-height: 52px; }
 .rnote { margin: -8px 4px 18px; }
 .linkbtn { padding: 0; border: 0; background: none; color: var(--tint); font: inherit; cursor: pointer; }
 /* side by side from tablet width up: what you're reading, and your year */
