@@ -458,27 +458,33 @@ function infoHTML(b) {
     );
   }
 
+  // What happens to the copy, as tiles beside your reading: who has it, lending it.
+  const tile = (a, icon, label, extra = '', sub = '') =>
+    `<button type="button" data-act="${a}"${extra}>${icon}<span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
   const acts = [];
   if (!b.stub) {
-    if (st.k === 'loan')
-      acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
+    if (st.k === 'loan') acts.push(tile('return', ICON.back, 'Segna restituito'));
     else {
       // Your copy, then anyone else's, back on its shelf.
       const who = holders(b);
-      if (heldByMe(b))
-        acts.push('<button type="button" class="row strong" data-act="putback">Rimetti a posto</button>');
+      if (heldByMe(b)) acts.push(tile('putback', ICON.shelf, 'Rimetti a posto'));
       for (const n of who.filter((x) => x !== S.me))
         acts.push(
-          `<button type="button" class="row${heldByMe(b) ? '' : ' strong'}" data-act="putback" data-who="${esc(n)}">${who.length === 1 ? 'Rimetti a posto' : `Rimetti a posto la copia di ${esc(n)}`}</button>`,
+          tile(
+            'putback',
+            ICON.shelf,
+            'Rimetti a posto',
+            ` data-who="${esc(n)}"`,
+            who.length === 1 ? '' : `di ${esc(n)}`,
+          ),
         );
       // A digital-only book, or one lent to us, isn't ours to take or lend.
       if (!paperless(b)) {
-        if (!heldByMe(b) && takeSources(b).length)
-          acts.push('<button type="button" class="row" data-act="take">Lo prendo io</button>');
-        acts.push('<button type="button" class="row" data-act="lend">Presta a qualcuno</button>');
+        if (!heldByMe(b) && takeSources(b).length) acts.push(tile('take', ICON.take, 'Lo prendo io'));
+        acts.push(tile('lend', ICON.loans, 'Presta'));
       }
     }
-  } else if (l) acts.push('<button type="button" class="row strong" data-act="return">Segna restituito</button>');
+  } else if (l) acts.push(tile('return', ICON.back, 'Segna restituito'));
 
   // Other books by each of its authors (the first two), co-written ones too.
   const shownOther = new Set(editionsOf(b).map((x) => x.id));
@@ -514,6 +520,25 @@ function infoHTML(b) {
   const pastHTML = past.length
     ? `<p class="gh">Prestiti passati</p><div class="group">${past.map((l) => `<button type="button" class="row" data-borrower="${esc(l.borrowedBy)}"><span>${esc(l.borrowedBy)}</span><span class="rv">${esc(`${fmtDay(l.date) || '—'} → ${fmtDay(l.returned)}`)}</span></button>`).join('')}</div>`
     : '';
+  // The book itself, then where it stands, then taking it out of the library.
+  const row = (a, icon, label, cls = '') =>
+    `<button type="button" class="row ic${cls}" data-act="${a}">${icon}<span class="lbl">${label}</span></button>`;
+  const tools = b.stub
+    ? ''
+    : `<div class="tools"><div class="group">${row('edit', ICON.pencil, 'Modifica i dati')}${row('cover', ICON.photo, safeCover(b.cover) ? 'Cambia copertina' : 'Cerca la copertina')}</div>
+    <div class="group">${
+      notOurs(b)
+        ? row('copy', ICON.shelf, "L'abbiamo comprato: scegli lo scaffale") +
+          (gone(b)
+            ? row('notGone', ICON.book, "Ce l'abbiamo ancora")
+            : row('giveBack', ICON.back, "L'abbiamo restituito"))
+        : gone(b)
+          ? row('copy', ICON.shelf, 'È tornato: scegli lo scaffale')
+          : digitalOnly(b)
+            ? row('copy', ICON.copy, "Ce l'abbiamo anche di carta: scegli lo scaffale")
+            : row('move', ICON.shelf, 'Cambia scaffale') + row('copy', ICON.copy, 'Nuova copia altrove')
+    }</div>
+    <div class="group">${away(b) || S.loanOf.has(b.id) ? '' : row('gone', ICON.box, 'Non è più nostro…')}${row('del', ICON.trash, 'Rimuovi', ' red')}</div></div>`;
   const info = b.stub
     ? ''
     : `<div class="group">
@@ -542,23 +567,7 @@ function infoHTML(b) {
             .join('')}</div>`,
       )
       .join('')}
-    <div class="group">
-      ${
-        notOurs(b)
-          ? `<button type="button" class="row" data-act="copy">L'abbiamo comprato: scegli lo scaffale</button>
-      ${gone(b) ? '<button type="button" class="row" data-act="notGone">Ce l\'abbiamo ancora</button>' : '<button type="button" class="row" data-act="giveBack">L\'abbiamo restituito</button>'}`
-          : gone(b)
-            ? '<button type="button" class="row" data-act="copy">È tornato: scegli lo scaffale</button>'
-            : digitalOnly(b)
-              ? '<button type="button" class="row" data-act="copy">Ce l\'abbiamo anche di carta: scegli lo scaffale</button>'
-              : `<button type="button" class="row" data-act="move">Cambia scaffale</button>
-      <button type="button" class="row" data-act="copy">Aggiungi una copia in un altro scaffale</button>`
-      }
-      <button type="button" class="row" data-act="cover">${safeCover(b.cover) ? 'Cambia copertina' : 'Cerca la copertina'}</button>
-      <button type="button" class="row" data-act="edit">Modifica i dati</button>
-      ${away(b) || S.loanOf.has(b.id) ? '' : '<button type="button" class="row" data-act="gone">Non è più nostro…</button>'}
-      <button type="button" class="row red" data-act="del">Rimuovi: aggiunto per sbaglio</button>
-    </div>`;
+    ${tools}`;
   // Your reading of it: on your list, open on your nightstand, finished. Tap again to undo.
   const mineNow = !!rEd,
     mineNext = !!tEd;
@@ -572,15 +581,24 @@ function infoHTML(b) {
         : mineNext
           ? `Nella tua lista Da leggere${other(tEd)}${tEd.toRead[S.me] ? ' dal ' + fmtDay(tEd.toRead[S.me]) : ''}.`
           : '';
-  const rstate = b.stub
+  // One group of tiles: your reading (pressed when it's so), then what to do with the copy.
+  // On a six-column grid: reading three across; copy tiles two, one or three across.
+  const reading = b.stub
     ? ''
-    : `<div class="rstate" role="group" aria-label="La tua lettura">
-      <button type="button" data-act="toread" aria-pressed="${!!mineNext}">${ICON.plus}<span>Da leggere</span></button>
+    : `<button type="button" data-act="toread" aria-pressed="${!!mineNext}">${ICON.plus}<span>Da leggere</span></button>
       <button type="button" data-act="reading" aria-pressed="${!!mineNow}">${ICON.book}<span>Sto leggendo</span></button>
-      <button type="button" data-act="read" aria-pressed="${!!mineRead}">${ICON.check}<span>Letto</span></button>
-    </div>${rnote ? `<p class="foot rnote">${esc(rnote)}${mineNow ? ' <button type="button" class="linkbtn" data-act="startDate">Cambia data</button>' : ''}</p>` : ''}`;
+      <button type="button" data-act="read" aria-pressed="${!!mineRead}">${ICON.check}<span>Letto</span></button>`;
+  const span = acts.length === 1 ? ' w6' : acts.length === 2 ? ' w3' : '';
+  const tiles =
+    reading || acts.length
+      ? `<div class="rstate${span}" role="group" aria-label="Il libro e te">${reading}${acts.join('')}</div>${
+          rnote && !b.stub
+            ? `<p class="foot rnote">${esc(rnote)}${mineNow ? ' <button type="button" class="linkbtn" data-act="startDate">Cambia data</button>' : ''}</p>`
+            : ''
+        }`
+      : '';
   const writeBox = api.canWrite()
-    ? `${rstate}<div class="group">${acts.join('')}</div>`
+    ? tiles
     : S.offline
       ? '<p class="warn">Sei offline: le modifiche tornano disponibili quando il foglio risponde.</p>'
       : '<div class="group"><button type="button" class="row" data-act="connect">Collega questo dispositivo per modificare</button></div>';
@@ -967,7 +985,7 @@ dInfo.addEventListener('click', async (e) => {
       const who = [...new Set([...b.readBy, ...Object.keys(b.reading), ...Object.keys(b.toRead)])];
       const list = who.length > 1 ? who.slice(0, -1).join(', ') + ' e ' + who[who.length - 1] : who[0];
       t.dataset.armed = '1';
-      t.textContent = who.length
+      t.querySelector('.lbl').textContent = who.length
         ? `Tocca di nuovo: si perdono anche le letture e i Da leggere di ${list}. Regalato, venduto o perso? Usa «Non è più nostro»`
         : 'Tocca di nuovo per rimuoverlo';
       t.classList.add('strong');

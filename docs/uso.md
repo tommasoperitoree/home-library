@@ -26,10 +26,10 @@ Tocca una copertina. La pagina dice dov'è il libro e chi ce l'ha, e da lì puoi
 - **Da leggere**, **Sto leggendo**, **Letto**: dove sei tu con questo libro. Toccali di nuovo per annullare. Quando lo finisci, scegli il giorno.
 
 Dopo quasi ogni modifica il messaggio in alto ha **Annulla** per qualche secondo: toccalo e la modifica torna indietro. Non c'è per prestiti, restituzioni e libri aggiunti o rimossi.
-- **Cambia scaffale**, **Copie** per contarle, **Aggiungi una copia in un altro scaffale**.
+- **Cambia scaffale**, **Copie** per contarle, **Nuova copia altrove** (in un altro scaffale).
 - **Argomenti**, **Cambia copertina**, **Modifica** per correggere titolo, autore e il resto.
 - **Non è più nostro…** se l'abbiamo regalato, venduto o perso: resta con chi l'ha letto, ma esce dalla libreria. Se torna: **È tornato**.
-- **Rimuovi: aggiunto per sbaglio** solo per un libro inserito per errore (cancella anche chi l'ha letto).
+- **Rimuovi** solo per un libro inserito per errore (cancella anche chi l'ha letto).
 
 Sotto ci sono gli altri libri della stessa serie e dello stesso autore. Tocca il nome dell'autore per vedere tutti i suoi libri.
 

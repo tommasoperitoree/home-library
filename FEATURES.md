@@ -57,6 +57,7 @@ Nothing left from the December 2026 review.
 - **14 Dec** (#38–#41): authors spelled one way, author pages, subjects by title, Controlla uno scaffale, AA.VV. for authorless books; changes shown at once while the sheet catches up, a faster Libreria, the new toolbar.
 - **16 Dec** (#81): editions of one book linked into a work: one tile in Libreria, the editions on the book's page, reading counted per work, the scanner and the add form asking.
 - **15 Dec** (#42–#50): the Filtri button and the A–Z gutter; cover photos from the phone, cropped by four corners and straightened; the review and its fixes: Drive trash, text kept as text in the sheet, the key out of URLs, waiting changes kept on a new key, enrichment every 15 minutes, ZXing checked by hash, writes done exactly once, copies that add up, and the family's names and faces out of the public code.
+- **17 Dec** (#84): a book's buttons as one group of tiles with icons, and its other actions as icon rows in three groups, two side by side on a wide sheet.
 
 ## At a glance
 
@@ -117,6 +118,7 @@ Nothing left from the December 2026 review.
 - Status card (loan > held > on the shelf); take / put back (asks the shelf) / lend (borrower, return date, notes) / return (asks the shelf) / read. [#2] [#3] [#6] [#9]
 - Copies stepper (it sends +1/−1, so two people pressing at once add up [#49]); move shelf; copy on another shelf; change cover; edit; remove (refused while on loan; the second tap says whose reads and Da leggere go with it [#49]). [#6] [#9] [#15]
 - Da leggere / Sto leggendo / Letto toggles with a line saying since when. [#19] [#23]
+- One group of tiles with icons: Da leggere / Sto leggendo / Letto (pressed when so), then the copy's Lo prendo io or Rimetti a posto ("di Mamma" for someone else's), Presta, Segna restituito, two or one to a row. Below the details, icon rows in three groups: Modifica i dati and the cover; Cambia scaffale and Nuova copia altrove; Non è più nostro… and Rimuovi. Each group two side by side when the sheet is wide enough (480 px, a container query). [#84]
 - Strips with the rest of the series and other books by the author ("Altri di …" per person, with Vedi tutti). [#9] [#39]
 - **Editions of one book (F8)**: each edition keeps its own row and BookID (ISBN, cover, publisher, year, shelves, copies, loans, holders); editions in the same language a person linked are one work (Books column **Edition Of**, `eo`: the main edition's BookID). Libreria shows a work once ("2 edizioni", " · 1 in prestito"; the main's cover; a filter or a search matches if any edition does; Titoli counts works, Copie every copy), and so do search, series, author pages and the Nuovo prestito picker. The book's page lists **Edizioni in casa** (cover, publisher, year, ISBN, shelves with copies, who has it or its loan, "Questa"); tapping one switches to it, and every action acts on that edition. Reading is per work: Letto, Sto leggendo and Da leggere show for the whole work, starting or finishing one takes the work off your Da leggere, undoing Letto takes away the reads of every edition, and Io, Famiglia and author pages count a work once. Linked by a person only: Libreria's "N libri forse in più edizioni" (Stessa opera: collegale / Sono libri diversi, kept in `EDITIONS_APART`), a scan ("Un'altra edizione di «…»?", `scanIsbn` status `otherEdition`), the add form, or Modifica → Altra edizione di… (Scollega da questa opera undoes it). A wish for a book we own says "Ce l'abbiamo già". Actions `linkEditions`, `unlinkEdition`, `keepApart`; the script keeps a work flat, refuses translations and books lent to us, and Rimuovi on the main makes the lowest BookID left the new one. [#81]
 
@@ -361,3 +363,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#79]: https://github.com/tommasoperitoree/home-library/pull/79
 [#80]: https://github.com/tommasoperitoree/home-library/pull/80
 [#81]: https://github.com/tommasoperitoree/home-library/pull/81
+[#84]: https://github.com/tommasoperitoree/home-library/pull/84
