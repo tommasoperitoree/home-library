@@ -5,7 +5,7 @@ import * as api from './api.js';
 import { shelfShort } from './family.js';
 import { coverHTML, safeCover, findCover } from './covers.js';
 import * as scanner from './scanner.js';
-import { $, $$, esc, fold, todayISO, popMenu } from './ui.js';
+import { $, $$, esc, fold, todayISO, popMenu, ICON } from './ui.js';
 import { S, mergeBook, ref, shelvesLabel, notOurs, away, shelfName, minCopies, shelvesAll } from './state.js';
 import { refresh, act, queuedNow, humanError, withId, paintCover } from './sync.js';
 import { renderAll } from './chrome.js';
@@ -307,7 +307,7 @@ function showEdition(r) {
     f = r.found || {};
   const where = S.addShelf ? ` in ${shelfShort(S.addShelf)}` : '';
   c.innerHTML = `<div class="duph"><span class="cbox">${coverHTML(w)}</span><div><h3>Un'altra edizione di «${esc(w.title)}»?</h3><p>${esc([f.publisher, f.year && String(f.year).match(/\d{4}/)?.[0], 'ISBN ' + r.isbn].filter(Boolean).join(' · '))}</p><p>In libreria: ${esc([w.publisher, w.year, shelvesLabel(w)].filter(Boolean).join(' · ') || 'senza scaffale')}</p></div></div>
-    <div class="btns"><button type="button" class="bt gray" id="edNo">No, è un altro libro</button><button type="button" class="bt fill" id="edYes">Sì, aggiungila come edizione</button></div>`;
+    <div class="btns"><button type="button" class="bt gray" id="edNo">No, è un altro libro</button><button type="button" class="bt fill" id="edYes">${ICON.link}Sì, aggiungila come edizione</button></div>`;
   const close = () => {
     c.hidden = true;
     scanner.resume();

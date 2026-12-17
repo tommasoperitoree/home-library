@@ -19,6 +19,7 @@ import {
 } from './state.js';
 import { act, undoRemoveWish } from './sync.js';
 import { bindModalBooks } from './io.js';
+import { rowHTML } from './chrome.js';
 import { placeOf, readForm, openReview, coverPickerInto } from './add.js';
 import { openConnect } from './check.js';
 
@@ -99,15 +100,15 @@ export function openWish(w, back) {
       <div class="hello wish"><b>${esc(w.title)}</b><p>${esc(w.author || 'Autore non indicato')}</p>
         ${w.by ? `<p class="who">${face(w.by, 20)}<span>${w.by === S.me ? 'Lo vorresti tu' : 'Lo vorrebbe ' + esc(w.by)}${w.added ? ` · dal ${fmtDay(w.added, true)}` : ''}</span></p>` : w.added ? `<p>Nella lista dal ${fmtDay(w.added, true)}</p>` : ''}
         ${w.notes ? `<p class="note">${esc(w.notes)}</p>` : ''}</div>
-      ${have.length ? `<p class="warn">Ce l'abbiamo già: ${have.map((b) => esc(shelvesLabel(b) || ownFormats(b).join(', ') || 'senza scaffale')).join('; ')}.</p>` : ''}
+      ${haveHTML(have, "Ce l'abbiamo già")}
       <div class="btns"><a class="bt fill" href="${esc(wishLink(w))}" target="_blank" rel="noopener noreferrer">${ICON.link}${w.link ? 'Apri su Amazon' : 'Cerca su Amazon'}</a></div>
       ${
         api.canWrite()
           ? `<div class="group">
-        <button type="button" class="row strong" id="wBought">L'abbiamo comprato: mettilo in libreria</button>
-        <button type="button" class="row" id="wEdit">Modifica</button>
-        <button type="button" class="row red" id="wDel">Non lo vogliamo più: togli dalla lista</button>
-      </div>`
+        <button type="button" class="row ic strong" id="wBought">${ICON.shelf}<span class="lbl">L'abbiamo comprato: mettilo in libreria</span></button>
+        <button type="button" class="row ic" id="wEdit">${ICON.pencil}<span class="lbl">Modifica</span></button>
+      </div>
+      <div class="group"><button type="button" class="row ic red" id="wDel">${ICON.trash}<span class="lbl">Non lo vogliamo più: togli dalla lista</span></button></div>`
           : ''
       }`,
   });
@@ -115,6 +116,7 @@ export function openWish(w, back) {
     const now = S.wish.find((x) => x.id === w.id);
     return now ? openWish(now, back) : (back || closeModal)();
   };
+  bindModalBooks(again); // the copies we already have open their book
   $('#wBought')?.addEventListener('click', () =>
     openReview(
       {
@@ -140,6 +142,13 @@ export function openWish(w, back) {
   });
 }
 
+// Books of ours a wish matches, each opening its page: no need to buy it.
+function haveHTML(have, title) {
+  return have.length
+    ? `<p class="gh">${title}</p><div class="group">${have.map((b) => rowHTML(b, shelvesLabel(b) || ownFormats(b).join(', ') || 'Senza scaffale')).join('')}</div>`
+    : '';
+}
+
 // Adding a wish: an Amazon link, an ISBN, or words to search the catalogues for.
 export function openWishAdd(text = '', back, run = !!text) {
   if (!api.canWrite()) return openConnect(true);
@@ -152,7 +161,7 @@ export function openWishAdd(text = '', back, run = !!text) {
       ${paste ? `<div class="btns left"><button type="button" class="bt tinted sm" id="wishPaste">${ICON.copy}Incolla il link</button></div>` : ''}
       <p class="ferr" id="wishErr" hidden></p>
       <div id="wishRes"></div>
-      <div class="group"><button type="button" class="row" id="wishManual">Inserisci a mano</button></div>`,
+      <div class="group"><button type="button" class="row ic" id="wishManual">${ICON.pencil}<span class="lbl">Inserisci a mano</span></button></div>`,
   });
   const err = (m) => {
     const e = $('#wishErr');
@@ -229,9 +238,10 @@ export function openWishAdd(text = '', back, run = !!text) {
     found = await searchBooks(q).catch(() => []);
     res.innerHTML = found.length
       ? `<p class="gh">Scegli il libro</p><div class="group">${found.map((b, i) => `<button type="button" class="row brow" data-k="${i}"><span class="cbox">${coverHTML(b)}</span><span class="rt"><b>${esc(b.title)}</b><span>${esc([b.author, b.publisher, b.year].filter(Boolean).join(' · ') || 'Autore non indicato')}</span></span>${ICON.chev}</button>`).join('')}</div>`
-      : '<p class="foot">Non trovo niente: prova con meno parole, o inseriscilo a mano.</p>';
+      : `<div class="empty"><b>Non trovo niente</b>Prova con meno parole, o scrivilo tu.<div class="btns c"><button type="button" class="bt gray" data-manual>${ICON.pencil}Inseriscilo a mano</button></div></div>`;
   }
   res.onclick = async (e) => {
+    if (e.target.closest('[data-manual]')) return $('#wishManual').click();
     const r = e.target.closest('[data-k]');
     const b = r && found[Number(r.dataset.k)];
     if (!b) return;
@@ -281,7 +291,7 @@ function openWishForm(base, how, opts = {}) {
     title: editing ? 'Modifica' : 'Nuovo desiderio',
     left: { label: 'Indietro', fn: opts.back || closeModal },
     right: { label: editing ? 'Salva' : 'Aggiungi', strong: true, fn: () => $('#wishForm').requestSubmit() },
-    body: `${note ? `<p class="lead">${note}</p>` : ''}${have.length && base.isbn ? `<p class="warn">Questo ISBN ce l'abbiamo già in libreria (${esc(have.map((b) => shelvesLabel(b) || ownFormats(b).join(', ') || 'senza scaffale').join('; '))}).</p>` : ''}
+    body: `${note ? `<p class="lead">${note}</p>` : ''}${base.isbn ? haveHTML(have, "Questo ISBN ce l'abbiamo già") : ''}
       <form id="wishForm"><div class="rvcov"><button type="button" class="cbox" id="fCov" aria-label="Scegli la copertina">${coverHTML(base)}</button><button type="button" class="tb" id="fCovBtn">Scegli la copertina</button><input type="hidden" name="cover" value="${val('cover')}"></div>
       <div id="covPick"></div>
       <div class="group form">${WISH_FIELDS.map(([k, l, ph]) => (k === 'author' ? authorFieldHTML(base.author) : `<label class="row"><span>${l}</span><input name="${k}" value="${val(k)}" placeholder="${esc(ph)}" autocomplete="off"${k === 'isbn' ? ' inputmode="numeric"' : k === 'link' ? ' inputmode="url"' : ''}></label>`)).join('')}</div>${authorHintHTML()}
@@ -290,6 +300,8 @@ function openWishForm(base, how, opts = {}) {
       <p class="ferr" id="wishFErr" hidden></p><button class="bt fill wide">${editing ? 'Salva' : 'Aggiungi alla lista'}</button></form>`,
   });
   const f = $('#wishForm');
+  // A book we already have opens its page; coming back keeps what was typed.
+  bindModalBooks(() => openWishForm({ ...base, ...readForm(f) }, how, opts));
   const preview = () => {
     $('#fCov', f).innerHTML = coverHTML({ ...base, ...readForm(f) });
   };

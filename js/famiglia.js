@@ -105,7 +105,7 @@ export function openMember(m, back) {
           .filter((w) => w.by === m)
           .map((w) => wishRowHTML(w)),
       )}
-      ${m !== S.me ? `<div class="group"><button type="button" class="row" id="beMe">Sono ${esc(m)}</button></div>` : ''}`,
+      ${m !== S.me ? `<div class="group"><button type="button" class="row ic" id="beMe">${ICON.person}<span class="lbl">Sono ${esc(m)}</span></button></div>` : ''}`,
   });
   bindModalBooks(() => openMember(m, back));
   $('#beMe')?.addEventListener('click', () => {

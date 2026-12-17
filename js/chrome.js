@@ -73,14 +73,16 @@ const newerHTML = () =>
   S.newer
     ? '<p class="warn">C\'è una versione nuova dell\'app: si aggiorna quando la riapri. <button type="button" class="tb strong" data-reload>Aggiorna ora</button></p>'
     : '';
+// Offline: try the sheet now rather than wait for the next attempt (js/app.js answers it).
+const RETRY = '<button type="button" class="tb strong" data-retry>Riprova ora</button>';
 export const notice = () =>
   newerHTML() +
   (api.demo
     ? '<p class="warn">Modalità prova: stai guardando una copia della libreria e le modifiche non vengono salvate.</p>'
     : api.pending() && S.offline
-      ? `<p class="warn">${S.offline ? 'Sei offline o il foglio non risponde. ' : ''}${plural(api.pending(), 'modifica salvata', 'modifiche salvate')} sul telefono: ${api.pending() === 1 ? 'la invio' : 'le invio'} al foglio appena torna la connessione.</p>`
+      ? `<p class="warn">${S.offline ? 'Sei offline o il foglio non risponde. ' : ''}${plural(api.pending(), 'modifica salvata', 'modifiche salvate')} sul telefono: ${api.pending() === 1 ? 'la invio' : 'le invio'} al foglio appena torna la connessione. ${RETRY}</p>`
       : S.offline
-        ? '<p class="warn">Sei offline o il foglio non risponde: vedi l\'ultima copia salvata.</p>'
+        ? `<p class="warn">Sei offline o il foglio non risponde: vedi l'ultima copia salvata. ${RETRY}</p>`
         : '');
 
 /* =====================================================================

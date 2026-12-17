@@ -385,8 +385,8 @@ export function openConnect(needed) {
       <div class="group"><div class="row plain"><span>Foglio</span><span class="rv ${S.offline ? '' : 'ok'}">${!can ? 'Non collegato' : S.offline ? 'Non raggiungibile' : 'Collegato'}</span></div><div class="row plain"><span>Persona</span><span class="rv">${esc(S.me || '—')}</span></div></div>
       ${
         can
-          ? `<div class="group"><button type="button" class="row" id="cCopy">Copia il link per un altro dispositivo</button></div><p class="foot">Il link apre la libreria e permette di modificarla: mandalo solo a chi vive in casa.</p>
-        <div class="group"><button type="button" class="row red" id="cDisc">Scollega questo dispositivo</button></div>`
+          ? `<div class="group"><button type="button" class="row ic" id="cCopy">${ICON.link}<span class="lbl">Copia il link per un altro dispositivo</span></button></div><p class="foot">Il link apre la libreria e permette di modificarla: mandalo solo a chi vive in casa.</p>
+        <div class="group"><button type="button" class="row ic red" id="cDisc">${ICON.close}<span class="lbl">Scollega questo dispositivo</span></button></div>`
           : `<p class="gh">Il link di collegamento</p><p class="lead">Lo trovi nel foglio, menu 📚 Libreria → Link per collegare l'app, oppure fattelo mandare da qualcuno di casa (⋯ → Collegamento su un dispositivo già collegato). Aprilo su questo dispositivo, o incollalo qui:</p>
         <form class="group isbn" id="cForm"><input id="cIn" autocomplete="off" placeholder="https://…#connect=…" aria-label="Link di collegamento"><button class="tb strong">Collega</button></form><p class="ferr" id="cErr" hidden></p>`
       }`,

@@ -64,6 +64,18 @@ document.addEventListener('visibilitychange', () => {
     refresh(true);
 });
 addEventListener('online', () => refresh(true));
+// "Riprova ora" on the offline notice.
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-retry]');
+  if (!b || b.disabled) return;
+  b.disabled = true;
+  b.textContent = 'Riprovo…';
+  // Still offline, the notice is the same and stays on screen: give it its button back.
+  refresh().finally(() => {
+    b.disabled = false;
+    b.textContent = 'Riprova ora';
+  });
+});
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !api.demo)
   navigator.serviceWorker.register('sw.js').catch(() => {});
 // The script is newer than this copy of the app (a cached one on the home

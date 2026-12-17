@@ -57,7 +57,7 @@ Nothing left from the December 2026 review.
 - **14 Dec** (#38–#41): authors spelled one way, author pages, subjects by title, Controlla uno scaffale, AA.VV. for authorless books; changes shown at once while the sheet catches up, a faster Libreria, the new toolbar.
 - **16 Dec** (#81): editions of one book linked into a work: one tile in Libreria, the editions on the book's page, reading counted per work, the scanner and the add form asking.
 - **15 Dec** (#42–#50): the Filtri button and the A–Z gutter; cover photos from the phone, cropped by four corners and straightened; the review and its fixes: Drive trash, text kept as text in the sheet, the key out of URLs, waiting changes kept on a new key, enrichment every 15 minutes, ZXing checked by hash, writes done exactly once, copies that add up, and the family's names and faces out of the public code.
-- **17 Dec** (#84): a book's buttons as one group of tiles with icons, and its other actions as icon rows in three groups, two side by side on a wide sheet.
+- **17 Dec** (#84–#86): a book's buttons as one group of tiles with icons, and its other actions as icon rows in three groups, two side by side on a wide sheet; buttons where words pointed somewhere, icons on the app's other actions.
 
 ## At a glance
 
@@ -212,6 +212,7 @@ Nothing left from the December 2026 review.
 
 - Accessibility (WCAG AA, checked with axe on every tab, light and dark: no violations): grey and coloured text at 4.5:1 or more; text in rem from a root that follows the iPhone's text size (`-apple-system-body`), except the tab bar, the A–Z index and the drawn covers; a cover's screen-reader name is the text it shows, the drawn cover's own text silent. [#56]
 - Four tabs (Io, Libreria, Prestiti, Famiglia) in a floating Liquid Glass tab bar, plus a search button; ⋯ and + as glass toolbar buttons; your face beside them on every tab; light and dark; respects Reduce Motion, Reduce Transparency and Increase Contrast. [#9] [#26] [#41]
+- Words that point somewhere are buttons, actions have icons. Empty states with a way out: Io → **Apri la Libreria**, an empty Libreria → **Aggiungi un libro**, no results → **Azzera i filtri** / **Cerca ovunque**, nothing found in Da comprare → **Inseriscilo a mano**; the offline notice has **Riprova ora**. On a book's page each shelf opens Libreria on it, a reader's or holder's face opens their page, a loan's status card its borrower, Prestato da the books lent to us; an author's readers open theirs; a wish we already have lists our copies, each opening its book (the wish form comes back with what was typed). Icons (the book page's rows, #84) on the wish page, the + sheet, Non è più nostro's reasons (gift, coin, question mark), Collegamento, Sono …, recent searches (a clock), and on the buttons that confirm a tile's action (Presta, Segna letto, Inizio a leggerlo, Sì, lì, Finito, Aggiungi alla libreria, the edition links). [#86]
 - Fraunces (Google Fonts, kept offline by the service worker) for titles, authors, section headings and big numbers; buttons, menus and descriptions stay in the system font. [#27]
 - Home-screen icon in the iOS 26 Liquid Glass style, "Elle + ramo": a glass book on a lit glass shelf with the branch from the stairs leaning over it, on the wall's terracotta. The other designs considered were in `icons/proposals/`, removed in #55 (still in the git history). Android shortcuts Aggiungi / Cerca. [#16]
 
@@ -364,3 +365,4 @@ Things weighed and settled, so they aren't reopened by accident.
 [#80]: https://github.com/tommasoperitoree/home-library/pull/80
 [#81]: https://github.com/tommasoperitoree/home-library/pull/81
 [#84]: https://github.com/tommasoperitoree/home-library/pull/84
+[#86]: https://github.com/tommasoperitoree/home-library/pull/86
