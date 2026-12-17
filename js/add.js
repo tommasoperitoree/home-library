@@ -497,7 +497,7 @@ export function openEdit(b, opts = {}) {
       ${
         // Editions of one work (F8): never a book lent to us; only once it has its BookID.
         b.bookId && !notOurs(b)
-          ? `<p class="gh">Edizioni</p><div class="group"><button type="button" class="row" id="edLink">Altra edizione di…</button>${editionsOf(b).length > 1 ? '<button type="button" class="row red" id="edUnlink">Scollega da questa opera</button>' : ''}</div>
+          ? `<div class="group after"><button type="button" class="row ic" id="edLink">${ICON.link}<span class="lbl">Altra edizione di…</span></button>${editionsOf(b).length > 1 ? `<button type="button" class="row ic red" id="edUnlink">${ICON.close}<span class="lbl">Scollega da questa opera</span></button>` : ''}</div>
       <p class="foot">Un'altra edizione dello stesso libro, nella stessa lingua: in Libreria diventano un libro solo, ognuna con i suoi scaffali, le copie e i prestiti. Le traduzioni restano libri a sé.</p>`
           : ''
       }`,
