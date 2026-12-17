@@ -87,9 +87,9 @@ export function openAdd() {
       <p class="gh">Oppure scrivi${SR ? ' o detta' : ''} l'ISBN</p>
       <form class="group isbn" id="isbnF"><input id="isbnIn" inputmode="numeric" autocomplete="off" placeholder="978 88 …" aria-label="ISBN"><button type="button" class="mic" id="micBtn" aria-label="Detta l'ISBN" aria-pressed="false"${SR ? '' : ' hidden'}>${ICON.mic}</button><button class="tb strong">Cerca</button></form>
       <p class="heard" id="heard" hidden></p><p class="ferr" id="isbnErr" hidden></p>
-      <div class="group"><button type="button" class="row" id="goManual">Senza ISBN: inserisci a mano</button></div>
+      <div class="group"><button type="button" class="row ic" id="goManual">${ICON.pencil}<span class="lbl">Senza ISBN: inserisci a mano</span></button></div>
       <p class="gh">Da comprare</p>
-      <div class="group"><button type="button" class="row" id="goWish">Un libro che vorremmo: link Amazon o titolo</button></div>`,
+      <div class="group"><button type="button" class="row ic" id="goWish">${ICON.gift}<span class="lbl">Un libro che vorremmo: link Amazon o titolo</span></button></div>`,
   });
   // On a shelf the scanner adds paper copies one after the other; for a digital
   // book or one lent to us it reads one code and opens the form to check.
@@ -325,8 +325,8 @@ export function openReview(base, how, dup = [], opts = {}) {
     title: how === 'review' ? 'Da completare' : how ? 'Nuovo libro' : 'Inserisci a mano',
     left: { label: 'Indietro', fn: back },
     right: { label: 'Aggiungi', strong: true, fn: () => $('#revF').requestSubmit() },
-    body: `${dupHtml}<div id="edAsk"></div>${note ? `<p class="lead">${note}</p>` : ''}<form id="revF">${formHTML(base, { reading: true })}<p class="ferr" id="revErr" hidden></p><button class="bt fill wide">Aggiungi alla libreria</button></form>
-      ${how === 'review' ? '<div class="group"><button type="button" class="row red" id="revDrop">Non è un libro da tenere: togli dalla lista</button></div>' : ''}`,
+    body: `${dupHtml}<div id="edAsk"></div>${note ? `<p class="lead">${note}</p>` : ''}<form id="revF">${formHTML(base, { reading: true })}<p class="ferr" id="revErr" hidden></p><button class="bt fill wide">${ICON.plus}Aggiungi alla libreria</button></form>
+      ${how === 'review' ? `<div class="group"><button type="button" class="row ic red" id="revDrop">${ICON.trash}<span class="lbl">Non è un libro da tenere: togli dalla lista</span></button></div>` : ''}`,
   });
   const forget = (isbn) => {
     const k = scanner.normIsbn(isbn) || isbn;
@@ -368,7 +368,7 @@ export function openReview(base, how, dup = [], opts = {}) {
     box.innerHTML =
       edition === null
         ? `<div class="group pad edask"><b>Un'altra edizione di «${esc(w.title)}»?</b><p class="foot">${esc([w.publisher, w.year, shelvesLabel(w)].filter(Boolean).join(' · '))}. Stesso titolo e autore, ISBN diverso: se è la stessa opera, in Libreria resta un libro solo e chi ne ha letto uno l'ha letto.</p></div>
-      <div class="btns long"><button type="button" class="bt gray" data-ed="no">No, è un altro libro</button><button type="button" class="bt fill" data-ed="${esc(w.bookId)}">Sì, aggiungila come edizione</button></div>`
+      <div class="btns long"><button type="button" class="bt gray" data-ed="no">No, è un altro libro</button><button type="button" class="bt fill" data-ed="${esc(w.bookId)}">${ICON.link}Sì, aggiungila come edizione</button></div>`
         : `<p class="foot">${picked ? `La aggiungo come un'altra edizione di «${esc(picked.title)}».` : 'La aggiungo come un libro a sé.'} <button type="button" class="linkbtn" data-ed="ask">Cambia</button></p>`;
     box.onclick = (e) => {
       const x = e.target.closest('[data-ed]');

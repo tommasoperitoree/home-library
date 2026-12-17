@@ -54,10 +54,11 @@ import {
   workReadBy,
 } from './state.js';
 import { act, queuedNow, humanError, withId, undoRead, undoStop } from './sync.js';
-import { cellHTML, rowHTML, stripHTML, notice, renderAll } from './chrome.js';
+import { cellHTML, rowHTML, stripHTML, notice, renderAll, setTab } from './chrome.js';
 import { setHTML, NO_AUTHOR } from './libreria.js';
 import { wishesSorted, wishFor, wishCellHTML, wishRowHTML, bindWishes, openWishList, openWish } from './wishlist.js';
 import { openDetail, refreshDetail, searchFor, startReading, asksWhichCopy } from './book.js';
+import { openMember } from './famiglia.js';
 
 /* =====================================================================
    Io
@@ -113,7 +114,7 @@ function nowCardHTML(b) {
       <p class="now-k">Stai leggendo</p>
       <button type="button" class="now-t" data-open="${esc(b.id)}"><b>${esc(b.title)}</b><span>${esc(b.author || '')}</span></button>
       ${meta ? `<p class="now-w">${esc(meta)}</p>` : ''}
-      <div class="now-a"><button type="button" class="bt fill sm" data-done="${esc(b.id)}">Finito</button><button type="button" class="bt gray sm" data-stop="${esc(b.id)}">Smetto</button></div>
+      <div class="now-a"><button type="button" class="bt fill sm" data-done="${esc(b.id)}">${ICON.check}Finito</button><button type="button" class="bt gray sm" data-stop="${esc(b.id)}">Smetto</button></div>
     </div>
   </article>`;
 }
@@ -126,7 +127,7 @@ function nextUpHTML(b) {
       <p class="now-k">Il prossimo della tua lista</p>
       <button type="button" class="now-t" data-open="${esc(b.id)}"><b>${esc(b.title)}</b><span>${esc(b.author || '')}</span></button>
       ${whereIs(b) ? `<p class="now-w">${esc(whereIs(b))}</p>` : ''}
-      <div class="now-a"><button type="button" class="bt fill sm" data-start="${esc(b.id)}">Inizio a leggerlo</button></div>
+      <div class="now-a"><button type="button" class="bt fill sm" data-start="${esc(b.id)}">${ICON.book}Inizio a leggerlo</button></div>
     </div>
   </article>`;
 }
@@ -240,7 +241,7 @@ export function renderIo() {
     ${wishes.length ? `<section class="shelf-s" id="s-wish"><div class="shelf-h"><h2>Da comprare</h2><span class="shelf-r"><span class="cnt">${wishes.length}</span><button type="button" class="tb" data-wishall>Vedi tutti</button></span></div><div class="strip">${wishes.map((w) => wishCellHTML(w, wishFor(w))).join('')}</div></section>` : ''}
     ${lent.length ? `<section class="shelf-s" id="s-lent"><div class="shelf-h"><h2>Hai prestato</h2><span class="cnt">${lent.length}</span></div><div class="strip">${lentSorted.map((l) => cellHTML(bookOfLoan(l), `a ${l.borrowedBy}${lateBy(l) > 0 ? ' · in ritardo' : l.date ? ' · ' + sinceLabel(l.date) : ''}`)).join('')}</div></section>` : ''}
     ${read.length ? readHTML(read.slice().sort(byFinish)) : ''}
-    ${nothing ? '<p class="hint">Qui compariranno il libro che stai leggendo, quelli che vuoi leggere, quelli che hai in mano o hai prestato e quelli che hai letto: apri un libro dalla Libreria e scegli Da leggere, Sto leggendo o Letto.</p>' : ''}
+    ${nothing ? `<div class="empty"><b>Ancora niente qui</b>Il libro che stai leggendo, quelli che vuoi leggere, che hai in mano o hai prestato, e quelli che hai letto: apri un libro e scegli Da leggere, Sto leggendo o Letto.<div class="btns c"><button type="button" class="bt fill" data-tolib>${ICON.books}Apri la Libreria</button></div></div>` : ''}
     ${stripHTML('s-recent', 'Aggiunti di recente', recent, (b) => (b.added ? fmtDay(b.added) : ''))}`;
   if (!setHTML(v, html)) return; // the same as on screen: its covers stay as they are
   const go = (id) => $('#' + id)?.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' });
@@ -254,6 +255,7 @@ export function renderIo() {
         go(s.dataset.go);
       }),
   );
+  $$('[data-tolib]', v).forEach((s) => (s.onclick = () => setTab('libreria')));
   $$('[data-readall]', v).forEach(
     (s) =>
       (s.onclick = () => {
@@ -549,7 +551,7 @@ export function openAuthor(name, back) {
     title: '',
     left: back ? { label: 'Indietro', fn: back } : { label: 'Chiudi', fn: closeModal },
     body: `<div class="hello wish"><b>${esc(shown)}</b><p>${[plural(mine.length, 'libro', 'libri') + ' in casa', S.me ? plural(list.filter((b) => workReadBy(b)).length, 'letto', 'letti') + ' da te' : ''].filter(Boolean).join(' · ')}</p></div>
-      ${readers.length ? `<p class="gh">Chi l'ha letto</p><div class="group pad"><span class="faces-inl">${readers.map(([m, n]) => `${face(m, 22)}<span>${esc(m)} · ${n}</span>`).join('')}</span></div>` : ''}
+      ${readers.length ? `<p class="gh">Chi l'ha letto</p><div class="group">${readers.map(([m, n]) => `<button type="button" class="row plain go" data-member="${esc(m)}">${face(m, 28)}<span class="lbl">${esc(m)}</span><span class="rv">${plural(n, 'libro', 'libri')}</span>${ICON.chev}</button>`).join('')}</div>` : ''}
       ${sec(
         'In casa',
         mine.map((b) => rowHTML(b, sub(b), meOpts(b))),
@@ -574,7 +576,7 @@ export function openAuthor(name, back) {
               .join('')}</div>`
           : ''
       }
-      <div class="group"><button type="button" class="row" data-asearch>Cerca "${esc(surname(shown))}" in Libreria</button></div>`,
+      <div class="group"><button type="button" class="row ic" data-asearch>${ICON.search}<span class="lbl">Cerca "${esc(surname(shown))}" in Libreria</span></button></div>`,
   });
   bindModalBooks(() => openAuthor(name, back));
   const books = modalBody().onclick;
@@ -708,6 +710,8 @@ export function openSeriesList() {
 }
 export function bindModalBooks(back) {
   modalBody().onclick = (e) => {
+    const mr = e.target.closest('[data-member]');
+    if (mr) return openMember(mr.dataset.member, back);
     const wr = e.target.closest('[data-wish]');
     const w = wr && S.wish.find((x) => x.id === wr.dataset.wish);
     if (w) return openWish(w, back);

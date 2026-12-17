@@ -159,6 +159,12 @@ export const ICON = {
   ),
   take: svg('<path d="M12 3.5v10M8 9.5l4 4 4-4M4.5 14.5v3.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5"/>'),
   back: svg('<path d="M9 14.5 4.5 10 9 5.5"/><path d="M4.5 10H15a4.5 4.5 0 0 1 0 9h-3"/>'),
+  coin: svg('<circle cx="12" cy="12" r="8.5"/><path d="M14.8 8.6a4 4 0 1 0 0 6.8M7.5 11h6M7.5 13.5h6"/>'),
+  ask: svg(
+    '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><circle cx="12" cy="16.8" r=".6" fill="currentColor"/>',
+  ),
+  clock: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+  person: svg('<circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c1.2-3.6 3.8-5.2 7-5.2s5.8 1.6 7 5.2"/>'),
   box: svg('<path d="M4 8 12 3.8 20 8v8L12 20.2 4 16z"/><path d="M4 8l8 4.2L20 8M12 12.2v8"/>'),
   image: svg(
     '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8 7.5h8M8 11h5"/><path d="m7 17.5 3.5-3 2.5 2 2-1.5 2 1.5"/>',

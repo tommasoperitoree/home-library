@@ -54,6 +54,7 @@ import {
   editionWith,
   workReadBy,
   workReadOn,
+  OTHERS,
 } from './state.js';
 import {
   refresh,
@@ -74,6 +75,7 @@ import {
   undoNotGone,
 } from './sync.js';
 import { cellHTML, setTab, renderAll } from './chrome.js';
+import { openMember } from './famiglia.js';
 import { renderLib, NO_AUTHOR } from './libreria.js';
 import { chooserHTML, bindChooser, startedOn, sinceLabel, openSeries, openAuthor } from './io.js';
 import { openBorrower } from './prestiti.js';
@@ -316,6 +318,17 @@ function endDrag() {
 $('#dHead').addEventListener('pointerup', endDrag);
 $('#dHead').addEventListener('pointercancel', endDrag);
 
+// A family member's face and words, opening their page; each shelf, opening Libreria on it.
+const personLink = (n, label) =>
+  `<button type="button" class="lk fl" data-member="${esc(n)}">${face(n, 22)}<span>${label}</span></button>`;
+const shelfLinks = (b) =>
+  b.shelves
+    .map(
+      (s, i) =>
+        `<button type="button" class="lk" data-shelfgo="${esc(s)}">${esc(shelfShort(s) + ((b.perShelf?.[i] || 1) > 1 ? ` (${b.perShelf[i]})` : ''))}</button>`,
+    )
+    .join(', ');
+const GONE_ICON = { Regalato: ICON.gift, Venduto: ICON.coin, Perso: ICON.ask };
 const inforow = (k, v, raw) =>
   v ? `<div class="row plain"><span>${k}</span><span class="rv">${raw ? v : esc(v)}</span></div>` : '';
 
@@ -366,15 +379,25 @@ function infoHTML(b) {
         : '<p class="dau none">Autore non indicato</p>'
     }
     <div class="dbadges">${b.series ? `<button type="button" class="badge series" data-act="series">${esc(b.series)}${b.seriesNo ? ' · ' + esc(b.seriesNo) : ''}</button>` : ''}${b.lang !== 'Italian' ? `<span class="badge">${esc(langLabel(b.lang))}</span>` : ''}${b.year ? `<span class="badge">${esc(b.year)}</span>` : ''}</div>`;
-  const status = `<div class="status ${st.k}${st.late > 0 ? ' late' : ''}"><span class="dotc"></span><span><b>${esc(st.text)}</b>${
+  // Who has it, as buttons: the borrower's loans, a family member's page, the books lent to us.
+  const to =
+    st.k === 'loan'
+      ? ` data-borrower="${esc(l.borrowedBy)}"`
+      : st.k === 'other'
+        ? ` data-shelfgo="${esc(OTHERS)}"`
+        : '';
+  const status = `<${to ? 'button type="button"' : 'div'} class="status ${st.k}${st.late > 0 ? ' late' : ''}"${to}><span class="dotc"></span><span><b>${esc(st.text)}</b>${
     l
       ? `<small>${esc(l.lentBy ? `da ${l.lentBy} · ` : '')}dal ${fmtDay(l.date, true)}${l.due ? ` · rientro ${fmtDay(l.due, true)}` : ''}${st.late > 0 ? ` · in ritardo di ${plural(st.late, 'giorno', 'giorni')}` : ''}${l.notes ? ` · ${esc(l.notes)}` : ''}</small>`
       : st.k === 'held' && b.shelves.length
         ? `<small>Il suo posto è ${b.shelves.map((s) => esc(shelfShort(s))).join(' o ')}</small>`
         : ''
   }</span>${holders(b)
-    .map((n) => face(n, 30))
-    .join('')}</div>`;
+    .map(
+      (n) =>
+        `<span class="fbtn" role="button" tabindex="0" data-member="${esc(n)}" aria-label="${esc(n)}">${face(n, 30)}</span>`,
+    )
+    .join('')}${to ? ICON.chev + '</button>' : '</div>'}`;
 
   if (D.mode === 'who')
     return (
@@ -392,7 +415,7 @@ function infoHTML(b) {
       <label class="row"><span>Rientro</span><input name="due" type="date" min="${todayISO()}"></label>
       <label class="row"><span>Note</span><input name="notes" autocomplete="off" placeholder="Facoltative"></label></div>
       <datalist id="borrowers">${known.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
-      <p class="foot">Lo presta ${esc(S.me)}.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">Presta</button></div></form>`
+      <p class="foot">Lo presta ${esc(S.me)}.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">${ICON.loans}Presta</button></div></form>`
     );
   }
   if (D.mode === 'confirm') {
@@ -400,7 +423,7 @@ function infoHTML(b) {
     return (
       head +
       status +
-      `<div class="group pad"><b>Rimetterlo in ${esc(home)}?</b></div><div class="btns"><button type="button" class="bt gray" data-act="otherShelf">Altro scaffale</button><button type="button" class="bt fill" data-act="confirmShelf">Sì, lì</button></div><div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`
+      `<div class="group pad"><b>Rimetterlo in ${esc(home)}?</b></div><div class="btns"><button type="button" class="bt gray" data-act="otherShelf">Altro scaffale</button><button type="button" class="bt fill" data-act="confirmShelf">${ICON.shelf}Sì, lì</button></div><div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`
     );
   }
   if (D.mode === 'shelf') return head + status + shelfPickerHTML(b, D.pending?.kind);
@@ -420,7 +443,7 @@ function infoHTML(b) {
     return (
       head +
       `<p class="gh">Quando l'hai finito?</p><form id="readF"><div class="group form"><label class="row"><span>Finito il</span><input name="date" type="date" value="${todayISO()}"${started ? ` min="${started}"` : ''} max="${todayISO()}" required></label></div>${started ? `<p class="foot up">Iniziato il ${esc(fmtDay(started, true))}.</p>` : ''}
-      <p class="foot">Lo segno come letto da ${esc(S.me)}.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">Segna letto</button></div></form>`
+      <p class="foot">Lo segno come letto da ${esc(S.me)}.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">${ICON.check}Segna letto</button></div></form>`
     );
   }
   if (D.mode === 'start') {
@@ -438,13 +461,13 @@ function infoHTML(b) {
               .join('')}</div>`
           : ''
       }
-      <p class="foot">Lo segno tra i libri che ${esc(S.me)} sta leggendo.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">${was ? 'Salva' : 'Inizio a leggerlo'}</button></div></form>`
+      <p class="foot">Lo segno tra i libri che ${esc(S.me)} sta leggendo.</p><div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button><button class="bt fill">${was ? 'Salva' : ICON.book + 'Inizio a leggerlo'}</button></div></form>`
     );
   }
   if (D.mode === 'gone') {
     return (
       head +
-      `<p class="gh">Perché non è più in casa?</p><div class="group">${api.GONE_REASONS.map((r) => `<button type="button" class="row" data-act="goneAs" data-reason="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+      `<p class="gh">Perché non è più in casa?</p><div class="group">${api.GONE_REASONS.map((r) => `<button type="button" class="row ic" data-act="goneAs" data-reason="${esc(r)}">${GONE_ICON[r] || ICON.box}<span class="lbl">${esc(r)}</span></button>`).join('')}</div>
       <p class="foot">Resta tra le letture di chi l'ha letto e nei Da leggere; esce dalla libreria e dai conti. Se torna, «È tornato» lo rimette su uno scaffale.</p>
       <div class="btns"><button type="button" class="bt gray" data-act="back">Annulla</button></div>`
     );
@@ -509,7 +532,7 @@ function infoHTML(b) {
       )
     : [];
   const readers = b.readBy.length
-    ? `<span class="faces-inl">${b.readBy.map((n) => `${face(n, 22)}<span>${esc(n)}${readOn(b, n) ? ' · ' + esc(fmtDay(readOn(b, n))) : ''}</span>`).join('')}</span>`
+    ? `<span class="faces-inl">${b.readBy.map((n) => personLink(n, `${esc(n)}${readOn(b, n) ? ' · ' + esc(fmtDay(readOn(b, n))) : ''}`)).join('')}</span>`
     : '';
   const subs = subjectsOf(b);
   const subjects = b.stub
@@ -542,14 +565,14 @@ function infoHTML(b) {
   const info = b.stub
     ? ''
     : `<div class="group">
-      ${paperless(b) ? '' : inforow(b.shelves.length > 1 ? 'Scaffali' : 'Scaffale', shelvesLabel(b) || 'Nessuno')}
+      ${paperless(b) ? '' : inforow(b.shelves.length > 1 ? 'Scaffali' : 'Scaffale', shelfLinks(b) || 'Nessuno', !!b.shelves.length)}
       ${paperless(b) ? '' : `<div class="row plain"><span>Copie</span><span class="stepper"><button type="button" data-act="minus" aria-label="Una copia in meno"${b.copies <= minCopies(b) ? ' disabled' : ''}>−</button><output>${b.copies}</output><button type="button" data-act="plus" aria-label="Una copia in più">+</button></span></div>`}
-      ${inforow('Digitale', ownFormats(b).join(', '))}${notOurs(b) ? inforow('Prestato da', b.borrowedFrom || 'Non si sa') : ''}
+      ${inforow('Digitale', ownFormats(b).join(', '))}${notOurs(b) ? inforow('Prestato da', `<button type="button" class="lk" data-shelfgo="${esc(OTHERS)}">${esc(b.borrowedFrom || 'Non si sa')}</button>`, true) : ''}
       ${inforow(
         'Sta leggendo',
         Object.keys(b.reading || {}).length
           ? `<span class="faces-inl">${Object.keys(b.reading)
-              .map((n) => `${face(n, 22)}<span>${esc(n)}</span>`)
+              .map((n) => personLink(n, esc(n)))
               .join('')}</span>`
           : '',
         true,
@@ -601,7 +624,7 @@ function infoHTML(b) {
     ? tiles
     : S.offline
       ? '<p class="warn">Sei offline: le modifiche tornano disponibili quando il foglio risponde.</p>'
-      : '<div class="group"><button type="button" class="row" data-act="connect">Collega questo dispositivo per modificare</button></div>';
+      : `<div class="group"><button type="button" class="row ic" data-act="connect">${ICON.link}<span class="lbl">Collega questo dispositivo per modificare</span></button></div>`;
   return head + status + editionsHTML(b) + writeBox + info;
 }
 
@@ -801,6 +824,14 @@ async function chooseShelf(shelf) {
   refreshDetail();
 }
 
+// A face inside the status card is a span (no button in a button): keys press it too.
+dInfo.addEventListener('keydown', (e) => {
+  const f = (e.key === 'Enter' || e.key === ' ') && e.target.closest('.fbtn');
+  if (f) {
+    e.preventDefault();
+    f.click();
+  }
+});
 dInfo.addEventListener('click', async (e) => {
   const ed = e.target.closest('[data-edition]');
   if (ed) {
@@ -813,6 +844,22 @@ dInfo.addEventListener('click', async (e) => {
     const nb = S.byId.get(strip.dataset.id);
     if (nb) openDetail(nb);
     return;
+  }
+  const mem = e.target.closest('[data-member]');
+  if (mem) {
+    await closeDetail(true);
+    return openMember(mem.dataset.member);
+  }
+  const sg = e.target.closest('[data-shelfgo]');
+  if (sg) {
+    await closeDetail(true);
+    S.q = '';
+    S.langF = '';
+    S.avail = 'all';
+    S.subjF = '';
+    S.shelfF = sg.dataset.shelfgo;
+    if ($('#q')) $('#q').value = '';
+    return setTab('libreria');
   }
   const subj = e.target.closest('[data-subj]');
   if (subj) {

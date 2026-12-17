@@ -30,7 +30,8 @@ import {
 } from './state.js';
 import { act, withId, undoLink, undoPatch } from './sync.js';
 import { cellHTML, rowHTML, notice } from './chrome.js';
-import { openReview, openEdit } from './add.js';
+import { openReview, openEdit, openAdd } from './add.js';
+import { openSearch } from './search.js';
 import { openConnect } from './check.js';
 
 /* =====================================================================
@@ -386,11 +387,15 @@ export function renderLib() {
     return noIndex();
   }
   if (!n) {
-    body.innerHTML = '<div class="empty"><b>La libreria è vuota</b>Tocca + per aggiungere il primo libro.</div>';
+    body.innerHTML = `<div class="empty"><b>La libreria è vuota</b>Comincia dal primo libro: scansionalo o scrivilo.${api.canWrite() ? `<div class="btns c"><button type="button" class="bt fill" id="libAdd">${ICON.plus}Aggiungi un libro</button></div>` : ''}</div>`;
+    if ($('#libAdd')) $('#libAdd').onclick = () => openAdd();
     return noIndex();
   }
   if (!list.length) {
-    body.innerHTML = `<div class="empty"><b>Nessun risultato</b>${S.q ? `Nessun libro corrisponde a «${esc(S.q)}».` : 'Nessun libro con questi filtri.'}</div>`;
+    // Ways out: drop the filters, or look for the words beyond the books (authors, series, Da comprare…).
+    body.innerHTML = `<div class="empty"><b>Nessun risultato</b>${S.q ? `Nessun libro corrisponde a «${esc(S.q)}»${filtered ? ' con questi filtri' : ''}.` : 'Nessun libro con questi filtri.'}<div class="btns c">${filtered ? `<button type="button" class="bt gray" id="libClear">${ICON.close}Azzera i filtri</button>` : ''}${S.q ? `<button type="button" class="bt gray" id="libEvery">${ICON.search}Cerca ovunque</button>` : ''}</div></div>`;
+    if ($('#libClear')) $('#libClear').onclick = () => $('#clearF').click();
+    if ($('#libEvery')) $('#libEvery').onclick = () => openSearch(S.q);
     return noIndex();
   }
 
@@ -475,7 +480,7 @@ export function openEditionPairs() {
         .map(
           ([a, b], i) =>
             `<div class="group edpair">${[a, b].map((x) => rowHTML(x, editionLine(x), { noBadges: true, noShelf: true })).join('')}</div>
-        <div class="btns long"><button type="button" class="bt gray" data-apart="${i}">Sono libri diversi</button><button type="button" class="bt fill" data-link="${i}">Stessa opera: collegale</button></div>`,
+        <div class="btns long"><button type="button" class="bt gray" data-apart="${i}">Sono libri diversi</button><button type="button" class="bt fill" data-link="${i}">${ICON.link}Stessa opera: collegale</button></div>`,
         )
         .join('')}`,
   });

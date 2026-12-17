@@ -250,6 +250,7 @@ button.row.strong { font-weight: 600; }
 .row.ic { justify-content: flex-start; gap: 12px; }
 .row.ic .lbl { flex: 1; min-width: 0; padding: 12px 0; }
 .row.ic + .row.ic::before { left: 50px; }
+.row.plain.ic > svg.i { color: var(--label2); } /* a plain row's icon is a hint, not an action */
 /* the book's actions: each group two side by side when there's room, a hairline between */
 .tools { container: tools / inline-size; }
 @container tools (min-width: 480px) {
@@ -384,6 +385,14 @@ button.badge { cursor: pointer; }
 .cs.gone { color: var(--label2); font-style: italic; }
 .status.held .dotc { background: var(--blue); box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 18%, transparent); }
 .status small { display: block; color: var(--label2); font-size: 0.7647rem; margin-top: 1px; }
+/* a status that leads somewhere (the borrower, the books lent to us) is a button */
+button.status { width: 100%; border: 0; font: inherit; font-size: 0.8824rem; color: var(--label); text-align: left; cursor: pointer; }
+button.status:active { background: var(--fill); }
+.status .fbtn { display: inline-flex; border-radius: 50%; cursor: pointer; }
+/* words in a row that open something: a shelf, a person */
+.lk { padding: 0; border: 0; background: none; font: inherit; color: var(--tint); cursor: pointer; text-align: right; }
+.lk.fl { display: inline-flex; align-items: center; gap: 6px; }
+.faces-inl .lk.fl + .lk.fl { margin-left: 6px; }
 .stepper { display: inline-flex; align-items: center; border-radius: 10px; background: var(--fill); overflow: hidden; }
 .stepper button { width: 44px; height: 32px; border: 0; background: none; font-size: 1.1765rem; cursor: pointer; color: var(--label); }
 .stepper button:disabled { color: var(--label3); cursor: default; }
@@ -413,6 +422,7 @@ button.badge { cursor: pointer; }
 .bt.fill { background: var(--tint); color: var(--on-tint); }
 .bt.gray { background: var(--fill); color: var(--tint); }
 .bt.tinted { background: var(--tint-soft); color: var(--tint); }
+.bt:not(.sm) svg.i { width: 20px; height: 20px; margin-left: -4px; }
 .bt.sm { height: 40px; font-size: 0.8824rem; padding: 0 16px 0 12px; border-radius: 20px; }
 .bt.sm svg.i { width: 18px; height: 18px; stroke-width: 2.2; }
 .bt.wide { width: 100%; }
@@ -548,6 +558,9 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 }
 /* ---------- not connected: no library, only how to connect ---------- */
 .empty.locked .btns { justify-content: center; margin-top: 22px; }
+/* an empty state's way forward, centred under its words */
+.empty .btns.c { justify-content: center; margin: 22px 0 0; }
+.empty .btns.c .bt { flex: none; }
 .empty.locked a.bt { text-decoration: none; color: var(--label); background: var(--fill); }
 
 /* ---------- Io: reading now, the year, Letti ---------- */

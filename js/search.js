@@ -198,7 +198,7 @@ function resultsHTML(text, shown) {
   if (!text.trim()) {
     const rs = recent();
     return rs.length
-      ? `<p class="gh gh-act">Cercati di recente<button type="button" class="tb" data-r="forget">Cancella</button></p><div class="group">${rs.map((x) => `<button type="button" class="row plain go" data-r="recent" data-v="${esc(x)}"><span>${esc(x)}</span>${ICON.chev}</button>`).join('')}</div>`
+      ? `<p class="gh gh-act">Cercati di recente<button type="button" class="tb" data-r="forget">Cancella</button></p><div class="group">${rs.map((x) => `<button type="button" class="row plain go ic" data-r="recent" data-v="${esc(x)}">${ICON.clock}<span class="lbl">${esc(x)}</span>${ICON.chev}</button>`).join('')}</div>`
       : '<p class="foot">Cerca tra i libri, gli autori, le serie, la famiglia, chi ha avuto i nostri libri, Da comprare e gli argomenti. Un ISBN porta dritto al libro.</p>';
   }
   const r = searchAll(text);
