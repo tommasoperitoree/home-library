@@ -372,13 +372,46 @@ export async function closeModal() {
 mscrim.onclick = () => closeModal();
 
 /* ---------- toast ---------- */
-let tt;
+let tt,
+  tgen = 0;
 // `undo`: a function an Annulla button in the toast runs (U7), kept up longer
 // so there's time to tap it. The next toast takes its place, and the button with it.
-export function toast(msg, ms = 2600, undo) {
+// `more.open`: tapping the message runs it (a book just added opens);
+// `more.action`: { icon, label, fn }, an icon button beside it.
+export function toast(msg, ms = 2600, undo, more = {}) {
   const t = $('#toast');
-  t.textContent = msg;
-  t.classList.toggle('undo', !!undo);
+  const done = () => {
+    clearTimeout(tt);
+    t.hidden = true;
+  };
+  t.textContent = '';
+  if (more.open) {
+    const o = document.createElement('button');
+    o.type = 'button';
+    o.className = 'tmsg';
+    o.textContent = msg;
+    o.onclick = () => {
+      done();
+      more.open();
+    };
+    t.append(o);
+  } else t.textContent = msg;
+  if (more.action) {
+    const a = document.createElement('button');
+    a.type = 'button';
+    a.className = 'tic';
+    a.innerHTML = more.action.icon;
+    a.setAttribute('aria-label', more.action.label);
+    a.title = more.action.label;
+    a.onclick = () => {
+      done();
+      more.action.fn();
+    };
+    t.append(a);
+  }
+  t.classList.toggle('undo', !!(undo || more.action));
+  t.classList.toggle('tap', !!more.open);
+  if (more.open || more.action) ms = Math.max(ms, 6000);
   if (undo) {
     const u = document.createElement('button');
     u.type = 'button';
@@ -386,14 +419,14 @@ export function toast(msg, ms = 2600, undo) {
     u.onclick = () => {
       if (u.disabled) return;
       u.disabled = true;
-      clearTimeout(tt);
-      t.hidden = true;
+      done();
       undo();
     };
     t.append(' ', u);
     ms = Math.max(ms, 6000);
   }
   clearTimeout(tt);
+  t.getAnimations().forEach((a) => a.cancel()); // a fade still running
   if (t.hidden) {
     t.hidden = false;
     if (!RM.matches)
@@ -405,6 +438,8 @@ export function toast(msg, ms = 2600, undo) {
         { duration: SPRING.duration, easing: SPRING.easing },
       );
   }
+  // A toast fading out when the next one comes doesn't hide it at the end of its fade.
+  const gen = ++tgen;
   tt = setTimeout(async () => {
     if (!RM.matches)
       await t
@@ -416,7 +451,7 @@ export function toast(msg, ms = 2600, undo) {
           { duration: 260, easing: EXIT },
         )
         .finished.catch(() => {});
-    t.hidden = true;
+    if (gen === tgen) t.hidden = true;
   }, ms);
 }
 

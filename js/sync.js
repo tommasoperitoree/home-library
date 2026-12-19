@@ -65,7 +65,8 @@ export async function refresh(quiet) {
 // person, only when the change can't be made at all (the guess refuses it).
 // `undo`: the writes that take the change back (the builders below), offered
 // as Annulla in the toast.
-export async function act(action, payload, okMsg, undo) {
+// `more`: the toast's extras (ui.js toast), or a function of the answer that gives them.
+export async function act(action, payload, okMsg, undo, more) {
   if (!api.canWrite()) {
     openConnect(true);
     throw new Error('NO_TOKEN');
@@ -89,9 +90,10 @@ export async function act(action, payload, okMsg, undo) {
     refreshDetail();
     const msg = okMsg ? (typeof okMsg === 'function' ? okMsg(r) : okMsg) : '';
     const back = undo?.length ? () => runUndo(undo) : undefined;
+    const extra = (typeof more === 'function' ? more(r) : more) || {};
     if (r.queued && S.offline)
-      toast(`${msg ? msg + ' · ' : ''}salvato sul telefono, lo invio quando torna la connessione`, 3600, back);
-    else if (msg) toast(msg, undefined, back);
+      toast(`${msg ? msg + ' · ' : ''}salvato sul telefono, lo invio quando torna la connessione`, 3600, back, extra);
+    else if (msg) toast(msg, undefined, back, extra);
     tick(true);
     return r;
   } catch (e) {
@@ -184,8 +186,17 @@ function syncInBackground() {
 // The sheet did a change the app has already shown. What it made gets its real
 // id; the sheet's version of the book replaces the guess, unless another change
 // to it is still on its way (the guess already has that one too).
+// Waiting for a book made a moment ago (its 'tmp:…' id) to be on the sheet: fn(the book).
+// Kept while the app is open: a cover photo is too big to wait on the phone.
+const onSheet = new Map();
+export const whenOnSheet = (tmp, fn) => onSheet.set(tmp, fn);
 api.onAnswer((item, r) => {
   let redraw = false;
+  const waiting = item.tmp && onSheet.get(item.tmp);
+  if (waiting) {
+    onSheet.delete(item.tmp);
+    setTimeout(() => r.book && waiting(S.byId.get(r.book.id) || r.book), 0);
+  }
   if (item.tmp) {
     const b = S.byId.get(item.tmp);
     if (b && r.book) {

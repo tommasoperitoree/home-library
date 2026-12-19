@@ -9,7 +9,7 @@ import { $, $$, esc, fold, todayISO, popMenu, ICON } from './ui.js';
 import { S, mergeBook, ref, shelvesLabel, notOurs, away, shelfName, minCopies, shelvesAll } from './state.js';
 import { refresh, act, queuedNow, humanError, withId, paintCover } from './sync.js';
 import { renderAll } from './chrome.js';
-import { rememberShelf, SR, openAdd, isbnErr, findIsbn } from './add.js';
+import { rememberShelf, SR, openAdd, isbnErr, findIsbn, openCoverPicker } from './add.js';
 
 /* ---------- dictation of ISBNs ---------- */
 const IT = [
@@ -172,7 +172,33 @@ export function toggleDictation() {
 }
 
 /* ---------- the scanner ---------- */
-const shelfLabelOf = () => (S.addShelf ? shelfShort(S.addShelf) : 'Nessuno scaffale');
+// On each book the scanner added: a photo for its cover, without leaving the
+// scanner (the picker opens above it, and scanning waits).
+const coverBtn = (b) => ({
+  btn: 'Copertina',
+  fn: () => {
+    const now = S.byId.get(b.id) || S.books.find((x) => x.bookId && x.bookId === b.bookId) || b;
+    scanner.pause();
+    openCoverPicker(now, { over: true, onClose: () => scanner.resume() });
+  },
+});
+// One code, for 🔍: the scanner closes on the first ISBN it reads and gives it to `then`.
+export function scanToSearch(then) {
+  let got = false;
+  scanner.openScanner({
+    shelfLabel: 'Cerca per ISBN',
+    onCode: (isbn) => {
+      if (got) return;
+      got = true;
+      scanner.beep(true);
+      scanner.closeScanner();
+      then(isbn);
+    },
+    onShelf: (anchor) => popMenu(anchor, [{ head: 'Inquadra il codice a barre: ti porto al libro' }]),
+  });
+}
+// Never empty: Aggiungi libri asks for a shelf before the scanner opens.
+const shelfLabelOf = () => (S.addShelf ? shelfShort(S.addShelf) : 'Scegli lo scaffale');
 export function openScan() {
   scanner.openScanner({
     shelfLabel: shelfLabelOf(),
@@ -188,14 +214,6 @@ export function openScan() {
             scanner.setShelfLabel(shelfLabelOf());
           },
         })),
-        {
-          label: 'Nessuno scaffale',
-          on: !S.addShelf,
-          fn: () => {
-            rememberShelf('');
-            scanner.setShelfLabel(shelfLabelOf());
-          },
-        },
       ]),
   });
 }
@@ -242,7 +260,9 @@ async function onScan(isbn) {
     } else if (r.status === 'added' && r.book) {
       const b = mergeBook(r.book);
       api.saveCache(S);
-      row.replaceWith(scanner.log({ k: 'ok', cover: coverHTML(b), title: b.title, sub: `Aggiunto${where}` }));
+      row.replaceWith(
+        scanner.log({ k: 'ok', cover: coverHTML(b), title: b.title, sub: `Aggiunto${where}`, ...coverBtn(b) }),
+      );
       if (!safeCover(b.cover))
         findCover(b)
           .then(
@@ -338,6 +358,7 @@ function showEdition(r) {
           cover: coverHTML(b),
           title: b.title,
           sub: editionOf ? `Un'altra edizione${where}` : `Aggiunto${where}`,
+          ...coverBtn(b),
         });
     } catch {
       /* reported */
