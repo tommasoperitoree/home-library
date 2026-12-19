@@ -12,7 +12,7 @@ Vuoi solo provare? https://tommasoperitoree.github.io/home-library/?demo apre un
 
 ## Le quattro schede
 
-- **Libreria**: tutti i libri, come copertine o come elenco. Cerca per titolo, autore, serie, ISBN o scaffale; filtra per scaffale, lingua, argomento; ordina per titolo, autore, data o scaffale.
+- **Libreria**: tutti i libri, come copertine o come elenco. Cerca per titolo, autore, serie, ISBN o scaffale (in 🔍 il pulsante col codice a barre scansiona l'ISBN e apre il libro); filtra per scaffale, lingua, argomento; ordina per titolo, autore, data o scaffale.
 - **Io**: i tuoi libri. In alto quello che stai leggendo, poi il tuo anno di letture, la tua lista **Da leggere**, i libri che hai prestato o che hai in mano, quelli che hai letto.
 - **Prestiti**: tutti i libri fuori casa, prima quelli in ritardo.
 - **Famiglia**: cosa ha, ha prestato e ha letto ognuno di noi, i libri di ogni scaffale. Tocca **Autori** o **Serie** per l'elenco completo.
@@ -22,7 +22,7 @@ Vuoi solo provare? https://tommasoperitoree.github.io/home-library/?demo apre un
 Tocca una copertina. La pagina dice dov'è il libro e chi ce l'ha, e da lì puoi:
 
 - **Lo prendo io** quando lo togli dallo scaffale, e **Rimetti a posto** quando lo rimetti (l'app ti propone il suo scaffale).
-- **Presta**: scrivi a chi, e se vuoi entro quando. Quando torna: **Segna restituito** (da Prestiti, tocca il libro per aprirlo).
+- **Presta**: scrivi a chi, e se vuoi entro quando. Quando torna: **Segna restituito** (da Prestiti, tocca il libro per aprirlo) e scegli lo scaffale, oppure **ce l'ha qualcuno di casa** se lo tiene qualcuno di noi.
 - **Da leggere**, **Sto leggendo**, **Letto**: dove sei tu con questo libro. Toccali di nuovo per annullare. Quando lo finisci, scegli il giorno.
 
 Dopo quasi ogni modifica il messaggio in alto ha **Annulla** per qualche secondo: toccalo e la modifica torna indietro. Non c'è per prestiti, restituzioni e libri aggiunti o rimossi.
@@ -42,6 +42,10 @@ Tocca **+**, scegli lo scaffale, poi:
 - **Scansiona il codice a barre**: tieni i libri davanti alla fotocamera uno dopo l'altro. Titolo, autore, editore e copertina arrivano da soli.
 - Oppure fotografa il retro, scrivi l'ISBN o dettalo.
 - Un libro senza ISBN: **Inserisci a mano**. La copertina la cerca l'app.
+
+La copertina puoi anche fotografarla: nella scheda del libro, **Fotografala** sotto la copertina (poi ne segni gli angoli e viene raddrizzata); con la scansione continua, **Copertina** accanto a ogni libro aggiunto.
+
+Ogni libro ha un posto: uno scaffale, oppure **Ce l'ha qualcuno di casa?** (tocca chi lo tiene), o un formato digitale. Per scansionare serve lo scaffale. Dopo **Aggiungi**, tocca il messaggio in alto per aprire il libro; se è in mano a qualcuno e non ha ancora uno scaffale, il pulsante con lo scaffale accanto ti fa scegliere dove va.
 
 Se il libro c'è già, l'app te lo dice e ti fa aggiungere una copia. Se è un'altra edizione di un libro che abbiamo (stesso titolo e autore, ISBN diverso), ti chiede **Un'altra edizione di «…»?**: **Sì, aggiungila come edizione** la collega, **No, è un altro libro** la aggiunge da sola. Un codice che nessun catalogo conosce resta in cima a Libreria, tra i "libri da completare": toccalo e scrivi titolo e autore.
 

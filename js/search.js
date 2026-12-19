@@ -15,6 +15,7 @@ import { borrowersAll, openBorrower } from './prestiti.js';
 import { openMember } from './famiglia.js';
 import { wishRowHTML, openWish, openWishAdd } from './wishlist.js';
 import { openAdd, findIsbn } from './add.js';
+import { scanToSearch } from './add-scan.js';
 
 /* =====================================================================
    What matches
@@ -118,7 +119,7 @@ export function openSearch(text = '') {
   openModal({
     title: 'Cerca',
     left: { label: 'Chiudi', fn: closeModal },
-    body: `<label class="sf gsf">${ICON.search}<input id="gq" type="search" enterkeyhint="search" placeholder="Libri, autori, persone, argomenti…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Cerca libri, autori, serie, persone, Da comprare e argomenti" value="${esc(text)}"></label><div id="gRes" aria-live="polite"></div>`,
+    body: `<label class="sf gsf">${ICON.search}<input id="gq" type="search" enterkeyhint="search" placeholder="Libri, autori, persone, argomenti…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Cerca libri, autori, serie, persone, Da comprare e argomenti" value="${esc(text)}"><button type="button" class="sclear" id="gScan" aria-label="Scansiona l'ISBN">${ICON.barcode}</button></label><div id="gRes" aria-live="polite"></div>`,
   });
   const input = $('#gq');
   // In the same tap as 🔍, or iOS won't bring up the keyboard.
@@ -141,6 +142,19 @@ export function openSearch(text = '') {
   draw();
   // Back here, with the same text, from whatever a result opens.
   const back = () => openSearch(input.value);
+  // The quickest way to a book in hand: its barcode. One of ours opens; one we
+  // don't have shows Aggiungilo / Mettilo in Da comprare.
+  $('#gScan').onclick = (e) => {
+    e.preventDefault();
+    scanToSearch((isbn) => {
+      input.value = isbn;
+      shown.more.clear();
+      draw();
+      remember(isbn);
+      const found = searchAll(isbn).books;
+      if (found.length === 1) closeModal().then(() => openDetail(found[0], null, undefined, back));
+    });
+  };
   modalBody().onclick = (e) => {
     // Books and wishes are drawn as everywhere else (data-id, data-wish).
     const bk = e.target.closest('[data-id]'),

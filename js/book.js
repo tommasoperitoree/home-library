@@ -2,7 +2,7 @@
 // Part of the app split by screen: app.js starts it, state.js holds what they share.
 
 import * as api from './api.js';
-import { SUBJECTS, subjectsOf, shelfShort, langLabel } from './family.js';
+import { MEMBERS, SUBJECTS, subjectsOf, shelfShort, langLabel } from './family.js';
 import { coverHTML, coverInner, clothOf, safeCover } from './covers.js';
 import {
   $,
@@ -341,6 +341,7 @@ function shelfPickerHTML(b, kind) {
     {
       copy: paperless(b) ? 'In quale scaffale lo mettiamo?' : 'In quale scaffale va la nuova copia?',
       plus: 'In quale scaffale va la nuova copia?',
+      place: 'In quale scaffale lo mettiamo?',
       from: 'Quale copia sposti?',
       remove: 'Da quale scaffale la togli?',
       move: b.shelves.length > 1 && p.from ? `Sposta la copia di ${esc(shelfShort(p.from))} in` : 'Sposta in',
@@ -348,7 +349,7 @@ function shelfPickerHTML(b, kind) {
   const own = kind === 'from' || kind === 'remove';
   const list = own
     ? b.shelves
-    : kind === 'copy'
+    : kind === 'copy' || kind === 'place'
       ? shelvesAll().filter((s) => !b.shelves.includes(s))
       : [...b.shelves, ...shelvesAll().filter((s) => !b.shelves.includes(s))];
   // The book's own shelves say how many copies they have.
@@ -359,7 +360,19 @@ function shelfPickerHTML(b, kind) {
   return `<p class="gh">${title}</p><div class="group">${list.map((s) => `<button type="button" class="row plain go" data-shelf="${esc(s)}"><span class="lbl">${esc(s)}</span>${mark(s)}</button>`).join('')}
     ${own ? '' : '<form class="row" data-newshelf><input name="n" placeholder="Un altro scaffale…" autocomplete="off" class="inl"><button class="tb strong">Usa</button></form>'}</div>
     ${kind === 'remove' ? '<p class="foot">Ne conto una in meno lì; uno scaffale senza più copie esce dalla lista.</p>' : ''}
+    ${kind === 'return' ? returnToHTML(b) : ''}
     <div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`;
+}
+// A book back from a loan goes on a shelf, or to someone in the family who keeps it.
+const returnToHTML = (b) =>
+  b.stub
+    ? ''
+    : `<div class="group"><button type="button" class="row ic" data-act="returnWho">${ICON.person}<span class="lbl">Non sullo scaffale: ce l'ha qualcuno di casa</span>${ICON.chev}</button></div>`;
+// After adding a book with no shelf (the toast's button): its page, asking where it goes.
+export function openPlace(b) {
+  openDetail(b, null, 'shelf');
+  D.pending = { kind: 'place' };
+  renderInfo();
 }
 
 function infoHTML(b) {
@@ -423,7 +436,17 @@ function infoHTML(b) {
     return (
       head +
       status +
-      `<div class="group pad"><b>Rimetterlo in ${esc(home)}?</b></div><div class="btns"><button type="button" class="bt gray" data-act="otherShelf">Altro scaffale</button><button type="button" class="bt fill" data-act="confirmShelf">${ICON.shelf}Sì, lì</button></div><div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`
+      `<div class="group pad"><b>Rimetterlo in ${esc(home)}?</b></div><div class="btns"><button type="button" class="bt gray" data-act="otherShelf">Altro scaffale</button><button type="button" class="bt fill" data-act="confirmShelf">${ICON.shelf}Sì, lì</button></div>${D.pending?.kind === 'return' ? returnToHTML(b) : ''}<div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`
+    );
+  }
+  if (D.mode === 'returnWho') {
+    const home = homeOf(b, l);
+    return (
+      head +
+      status +
+      `<p class="gh">Chi lo tiene?</p><div class="faces">${MEMBERS.map((m) => `<button type="button" class="facebtn" data-act="returnTo" data-who="${esc(m.name)}">${face(m.name, 72)}<span>${esc(m.name)}</span></button>`).join('')}</div>
+      <p class="foot">${home ? `Il suo posto resta ${esc(shelfShort(home))}: quando lo rimette a posto, torna lì.` : 'Quando lo rimette a posto sceglie lo scaffale.'}</p>
+      <div class="group"><button type="button" class="row" data-act="back">Annulla</button></div>`
     );
   }
   if (D.mode === 'shelf') return head + status + shelfPickerHTML(b, D.pending?.kind);
@@ -752,6 +775,36 @@ function bindInfo() {
   $$('[data-shelf]', dInfo).forEach((x) => (x.onclick = () => chooseShelf(x.dataset.shelf)));
 }
 
+// Back from a loan, straight into a family member's hands: the loan closes, the copy is
+// counted home (on its shelf, if it has one) and that person has it, as "Lo prendo io".
+async function returnTo(b, l, who) {
+  if (!l || !who) return refreshDetail();
+  const home = homeOf(b, l);
+  D.mode = 'view';
+  D.pending = null;
+  try {
+    await act('returnBook', {
+      loanId: l.id,
+      id: b.bookId || undefined,
+      title: b.title,
+      ...(home ? { library: home, from: l.shelf || undefined } : {}),
+    });
+    S.loans = S.loans.filter((x) => x.id !== l.id);
+    S.past = [{ ...l, returned: todayISO() }, ...(S.past || [])];
+    derive();
+    api.saveCache(S);
+    const nb = S.byId.get(b.id) || b;
+    await act(
+      'setHeldBy',
+      withId(nb, { member: who, on: true, from: home }),
+      who === S.me ? "Restituito · ce l'hai tu" : `Restituito · ce l'ha ${who}`,
+    );
+  } catch {
+    /* already reported */
+  }
+  refreshDetail();
+}
+
 async function chooseShelf(shelf) {
   const b = D.open.b,
     p = D.pending || {},
@@ -811,6 +864,8 @@ async function chooseShelf(shelf) {
           : `Una copia in meno: non più in ${shelfShort(shelf)}`,
         undoRemoveCopy(b, shelf),
       );
+    else if (p.kind === 'place')
+      await act('setLibrary', withId(b, { library: shelf }), `Messo in ${shelfShort(shelf)}`);
     else
       await act(
         'setLibrary',
@@ -932,6 +987,8 @@ dInfo.addEventListener('click', async (e) => {
     return setMode(homeOf(b, l) ? 'confirm' : 'shelf');
   }
   if (a === 'confirmShelf') return chooseShelf(homeOf(b, backFrom(l)));
+  if (a === 'returnWho') return setMode('returnWho');
+  if (a === 'returnTo') return returnTo(b, l, t.dataset.who);
   if (a === 'otherShelf') return setMode('shelf');
   if (a === 'move') {
     D.pending = b.shelves.length > 1 ? { kind: 'from' } : { kind: 'move', from: b.shelf };

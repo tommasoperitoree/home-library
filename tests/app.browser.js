@@ -1700,6 +1700,7 @@ test(
     await page.fill('#revF [name="title"]', 'Il fu Mattia Pascal');
     await page.fill('#revF [name="author"]', 'Luigi Pirandello');
     await page.fill('#revF [name="isbn"]', '9788806222000');
+    await page.locator('#revF [data-fsh]').first().click(); // every book has a place
     await page.locator('#revF button.fill').click();
     const ask = page.locator('#edAsk', { hasText: "Un'altra edizione di «Il fu Mattia Pascal»?" });
     await ask.waitFor();
@@ -1725,3 +1726,105 @@ test(
     await ctx.close();
   },
 );
+
+test(
+  'every added or returned book has a place: a shelf, or someone who has it; the toast opens the book',
+  { timeout: 90000 },
+  async () => {
+    const books = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/books.json'), 'utf8'));
+    const loans = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo/loans.json'), 'utf8'));
+    const ctx = await phoneCtx();
+    const { page, errors } = await phone(ctx);
+    await page.goto(base + '/?demo');
+    await page.locator('#libBody .cell').first().waitFor();
+    // The scanner needs a shelf first.
+    await page.locator('#addBtn').click();
+    await page.locator('#goScan').click();
+    await toast(page, 'Scegli prima lo scaffale');
+    // By hand, with no shelf and nobody: not added until a place is picked.
+    await page.locator('#goManual').click();
+    await page.fill('#revF [name="title"]', 'Un libro senza posto');
+    await page.fill('#revF [name="author"]', 'Nessuno Qui');
+    await page.locator('#revF button.fill').click();
+    await page.locator('#revErr', { hasText: 'Scegli uno scaffale' }).waitFor();
+    // In Giulia's hands, no shelf: the toast offers one.
+    await page.locator('#revF [data-fho="Giulia"]').click();
+    await page.locator('#revF button.fill').click();
+    await toast(page, "ce l'ha Giulia");
+    await page.locator('#toast .tic').click();
+    await page.locator('#dInfo', { hasText: 'In quale scaffale lo mettiamo?' }).waitFor();
+    await page.locator('#dInfo [data-shelf]').first().click();
+    await toast(page, 'Messo in');
+    await page.locator('#dTitle', { hasText: 'Un libro senza posto' }).waitFor();
+    await closeBook(page);
+    // On a shelf: the toast opens the book, with no shelf button.
+    await page.locator('#addBtn').click();
+    await page.locator('#goManual').click();
+    await page.fill('#revF [name="title"]', 'Un libro con il suo posto');
+    await page.fill('#revF [name="author"]', 'Qualcuno Altro');
+    await page.locator('#revF [data-fsh]').first().click();
+    await page.locator('#revF button.fill').click();
+    await toast(page, 'aggiunto');
+    assert.equal(await page.locator('#toast .tic').count(), 0);
+    await page.locator('#toast .tmsg').click();
+    await page.locator('#dTitle', { hasText: 'Un libro con il suo posto' }).waitFor();
+    await closeBook(page);
+    // Back from a loan, into Elena's hands.
+    const b = books.find(
+      (x) =>
+        x.l &&
+        !x.l.includes(',') &&
+        !x.h &&
+        !x.f &&
+        !loans.some((l) => l.book === x.t) &&
+        books.filter((y) => y.t.toLowerCase().includes(x.t.toLowerCase())).length === 1,
+    );
+    await openBook(page, b.t);
+    await page.locator('#dInfo [data-act="lend"]').click();
+    await page.fill('#lendWho', 'Sara');
+    await page.locator('#lendF .fill').click();
+    await toast(page, 'Prestato a Sara');
+    await page.locator('#dInfo [data-act="return"]').click();
+    await page.locator('#dInfo [data-act="returnWho"]').click();
+    await page.locator('#dInfo [data-act="returnTo"][data-who="Elena"]').click();
+    await toast(page, "ce l'ha Elena");
+    await page.locator('#dInfo [data-member="Elena"]').waitFor();
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  },
+);
+
+test('a cover photo can be taken while adding a book; 🔍 scans an ISBN', { timeout: 90000 }, async () => {
+  const ctx = await phoneCtx();
+  const { page, errors } = await phone(ctx);
+  await page.goto(base + '/?demo');
+  await page.locator('#libBody .cell').first().waitFor();
+  await page.locator('#addBtn').click();
+  await page.locator('#goManual').click();
+  await page.fill('#revF [name="title"]', 'Un libro con la foto');
+  await page.fill('#revF [name="author"]', 'Fotografo Bravo');
+  await page.locator('#revF [data-fsh]').first().click();
+  // The photo, then its corners: Fatto straightens it and the form comes back with it as the cover.
+  await page.setInputFiles('#fPhoto input', path.join(ROOT, 'icons/icon-180.png'));
+  await page.locator('#revCrop .crop').waitFor();
+  assert.equal(await page.locator('#revMain').isHidden(), true);
+  await page.locator('#mRight').click(); // Fatto
+  await page.locator('#revMain').waitFor();
+  await page.locator('#fCov .cv img').waitFor();
+  assert.equal(await page.locator('#mRight').innerText(), 'Aggiungi');
+  await page.locator('#revF button.fill').click();
+  await toast(page, 'aggiunto');
+  // The demo keeps no photos: it says so, after the book is added.
+  await toast(page, 'Nella prova le foto non si salvano');
+  await page.locator('#mLeft').click();
+  await page.locator('#modal').waitFor({ state: 'hidden' });
+  // 🔍 has a barcode button: it opens the scanner, Fine goes back to the search.
+  await page.locator('#searchTab').click();
+  await page.locator('#gScan').click();
+  await page.locator('#scan').waitFor();
+  await page.locator('#scanClose').click();
+  await page.locator('#scan').waitFor({ state: 'hidden' });
+  await page.locator('#gq').waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

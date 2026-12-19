@@ -127,6 +127,10 @@ Nothing left from the December 2026 review.
 - Shelf first, then continuous camera scanning (BarcodeDetector or ZXing) with feedback on every scan, a photo of the back cover, a typed or dictated ISBN (catalogue lookup → review form), or a manual form with live cover preview and cover picker. [#1] [#7] [#9]
 - Duplicates show every shelf with a copies stepper and "una copia anche qui". [#7] [#15]
 - A new book arrives with its cover and, when the catalogues know it, its subjects. [#10]
+- **A cover photo whatever the way in**: the add form has **Fotografala** beside Scegli la copertina (the same crop as Cambia copertina; the photo is sent once the book is on the sheet, and no web cover is searched for), and each book the continuous scanner adds has a **Copertina** button that opens the picker above the scanner. The crop step is one function for both (`cropInto`).
+- **🔍 scans an ISBN**: a barcode button in the search field; a book of ours opens straight away, one we don't have shows Aggiungilo / Mettilo in Da comprare.
+- A toast arriving while the last one fades out is no longer hidden by that fade.
+- **Every book has a place**: the add form isn't sent without a shelf, a digital format, Da altri or **Ce l'ha qualcuno di casa?** (one family member, who then has it as with Lo prendo io: from the first shelf picked, or with none). The continuous scanner needs a shelf first (no more "Nessuno scaffale"). The "aggiunto" toast opens the book when tapped; a book with no shelf gets a shelf button beside it that opens its page on "In quale scaffale lo mettiamo?".
 - Shelf check: ⋯ → Scaffali → Controlla uno scaffale. Pick a shelf and scan what's on it; then a report: Di un altro scaffale (Spostalo qui, or Mettilo qui for a digital-only book), Non in libreria (Aggiungilo qui opens the add form on that shelf), Mancano, Senza codice a barre (tick C'è by eye), Fuori casa o in mano a qualcuno. Kept on the device (`hl.check`) until Finito, so a long shelf can be done in several goes. [#39]
 
 ### Reading: Io, Sto leggendo, Da leggere, Letti
@@ -146,6 +150,7 @@ Nothing left from the December 2026 review.
 
 - Every open loan, overdue first with "in ritardo di N giorni", filter by lender, notes; Nuovo prestito picks a book and opens its lend form. [#2] [#8] [#9]
 - Loans store the BookID. [#10]
+- **Segna restituito** ends on a shelf or in a family member's hands ("Non sullo scaffale: ce l'ha qualcuno di casa"): the loan closes, the copy is counted home, and that person has it.
 - The lend form suggests everyone a book was ever lent to (`borrowers`, returned loans included, the latest first), not only people with a loan open now. [#55]
 
 ### Famiglia

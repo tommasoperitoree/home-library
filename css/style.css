@@ -267,6 +267,8 @@ button.row.strong { font-weight: 600; }
 .row.go .lbl { flex: 1; min-width: 0; } /* a label after a face takes the room */
 /* 🔍's sheet: the field, then the results below it */
 .sf.gsf { margin-bottom: 22px; }
+#gScan { color: var(--tint); }
+#gScan svg { width: 22px; height: 22px; }
 .gh.gh-act { display: flex; align-items: baseline; justify-content: space-between; }
 .gh.gh-act .tb { padding: 0; min-height: 0; font-size: 0.9375rem; text-transform: none; letter-spacing: 0; }
 .row.pad, .group.pad { padding: 16px; }
@@ -514,6 +516,14 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 /* ---------- toast ---------- */
 .toast { position: fixed; z-index: 95; top: calc(10px + var(--top)); left: 50%; translate: -50% 0; width: max-content; max-width: min(520px, calc(100vw - 32px)); padding: 12px 22px; border-radius: 999px; font-size: 0.8824rem; font-weight: 600; text-align: center; }
 .toast.undo { padding-right: 8px; }
+.modal.over { z-index: 90; }
+.covbtns { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; }
+#fPhoto { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+#fPhoto svg { width: 18px; height: 18px; }
+.toast.tap { padding-left: 8px; }
+.toast .tmsg { margin: 0; padding: 6px 14px; background: none; color: inherit; font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
+.toast .tic { display: inline-grid; place-items: center; width: 32px; padding: 0; vertical-align: middle; }
+.toast .tic svg { width: 18px; height: 18px; }
 .toast button { margin-left: 6px; padding: 6px 14px; min-height: 32px; border: 0; border-radius: 999px; background: var(--tint-soft); color: var(--tint); font: inherit; font-weight: 700; cursor: pointer; }
 
 /* ---------- phones ---------- */

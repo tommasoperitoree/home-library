@@ -2,7 +2,7 @@
 // Part of the app split by screen: app.js starts it, state.js holds what they share.
 
 import * as api from './api.js';
-import { LANGUAGES, SUBJECTS, subjectsOf, shelfShort } from './family.js';
+import { LANGUAGES, MEMBERS, SUBJECTS, subjectsOf, shelfShort } from './family.js';
 import { coverHTML, safeCover, loadPhoto, cropPhoto, freePhoto, findCover, coverChoices } from './covers.js';
 import * as scanner from './scanner.js';
 import {
@@ -42,11 +42,12 @@ import {
   works,
   away,
   sameWorkAs,
+  paperless,
 } from './state.js';
-import { act, humanError, withId, runUndo, undoPatch, undoCover, undoLink, undoUnlink } from './sync.js';
+import { act, humanError, withId, runUndo, undoPatch, undoCover, undoLink, undoUnlink, whenOnSheet } from './sync.js';
 import { renderAll } from './chrome.js';
 import { openWishAdd } from './wishlist.js';
-import { refreshDetail, openDetail } from './book.js';
+import { refreshDetail, openDetail, openPlace } from './book.js';
 import { spokenDigits, stopDictation, toggleDictation, openScan, openScanOnce } from './add-scan.js';
 import { openConnect } from './check.js';
 
@@ -59,7 +60,7 @@ const LANG_OPTIONS = (cur) =>
     .map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`)
     .join('');
 const shelfOptions = (cur) =>
-  `<option value="">Nessuno</option>${shelvesAll()
+  `<option value="">Scegli…</option>${shelvesAll()
     .map((s) => `<option value="${esc(s)}"${s === cur ? ' selected' : ''}>${esc(s)}</option>`)
     .join(
       '',
@@ -101,7 +102,9 @@ export function openAdd() {
     $('#addWhere').textContent =
       v === OTHERS
         ? 'Un libro che qualcuno ci ha prestato: lo segni tra le tue letture, ma non entra nella libreria. Se poi lo compriamo, mettilo su uno scaffale.'
-        : 'I libri che aggiungi adesso vanno in questo scaffale (o, per Kindle, Apple Books…, nella libreria digitale).';
+        : v
+          ? 'I libri che aggiungi adesso vanno in questo scaffale (o, per Kindle, Apple Books…, nella libreria digitale).'
+          : "Ogni libro va su uno scaffale o in mano a qualcuno di casa: per scansionare scegli lo scaffale; con l'ISBN lo scegli nella scheda.";
   };
   digitalPick();
   $('#addShelfSel').onchange = (e) => {
@@ -110,6 +113,12 @@ export function openAdd() {
   };
   $('#goScan').onclick = () => {
     const v = $('#addShelfSel').value;
+    // The scanner adds each book at once: it needs a shelf to put them on.
+    if (!v) {
+      $('#addShelfSel').focus();
+      tick(false);
+      return toast('Scegli prima lo scaffale dove vanno i libri', 3600);
+    }
     rememberShelf(v);
     closeModal().then(v.startsWith('fmt:') ? openScanOnce : openScan);
   };
@@ -197,10 +206,11 @@ function formHTML(b, opts = {}) {
   const lenders = [...new Set(S.books.map((x) => x.borrowedFrom).filter(Boolean))].sort();
   const row = ([k, l, ph]) =>
     `<label class="row"><span>${l}</span><input name="${k}" value="${val(k)}" placeholder="${esc(ph)}" autocomplete="off"${['year', 'isbn', 'seriesNo'].includes(k) ? ' inputmode="numeric"' : ''}></label>`;
-  return `<div class="rvcov"><button type="button" class="cbox" id="fCov" aria-label="Scegli la copertina">${coverHTML(b)}</button><button type="button" class="tb" id="fCovBtn">Scegli la copertina</button><input type="hidden" name="cover" value="${val('cover')}"></div>
+  return `<div class="rvcov"><button type="button" class="cbox" id="fCov" aria-label="Scegli la copertina">${coverHTML(b)}</button><span class="covbtns"><button type="button" class="tb" id="fCovBtn">Scegli la copertina</button>${opts.reading ? `<label class="tb" id="fPhoto">${ICON.cam}Fotografala<input type="file" accept="image/*" hidden></label>` : ''}</span><input type="hidden" name="cover" value="${val('cover')}"></div>
     <div id="covPick"></div>
     <div class="group form">${row(FIELDS[0])}${authorFieldHTML(b.author)}</div>${authorHintHTML()}
     ${shelfChipsHTML(b.shelves || api.splitShelves(b.shelf))}
+    ${opts.reading ? holderChipsHTML() : ''}
     ${formatChipsHTML(fmts)}
     <div data-others${fmts.includes(NOT_OURS) ? '' : ' hidden'}>
       <div class="group form"><label class="row"><span>Prestato da</span><input name="borrowedFrom" value="${val('borrowedFrom')}" placeholder="Chi ce l'ha prestato" autocomplete="off" list="lenders"></label></div>
@@ -233,6 +243,12 @@ function shelfChipsHTML(cur) {
   return `<p class="gh">Scaffali · uno per ogni copia</p><div class="chips wrap" data-shelves>${all.map((s) => `<button type="button" class="chip t" data-fsh="${esc(s)}" aria-pressed="${cur.includes(s)}">${esc(shelfShort(s))}</button>`).join('')}</div>
     <input type="hidden" name="shelf" value="${esc(cur.join(', '))}">`;
 }
+// Adding a book: someone in the family may have it in hand (as "Lo prendo io"), instead of
+// or as well as a shelf. One person, or nobody.
+function holderChipsHTML() {
+  return `<p class="gh">Ce l'ha qualcuno di casa?</p><div class="chips wrap" data-holders>${MEMBERS.map((m) => `<button type="button" class="chip t" data-fho="${esc(m.name)}" aria-pressed="false">${esc(m.name)}</button>`).join('')}</div>
+    <input type="hidden" name="holder" value="">`;
+}
 // Digital copies we own: none, or any of Kindle, Apple Books, eBook, Audiolibro;
 // or "Da altri": not ours, someone lent it to us.
 function formatChipsHTML(cur) {
@@ -242,10 +258,13 @@ function formatChipsHTML(cur) {
 }
 export const readForm = (root) =>
   Object.fromEntries($$('input[name],select[name]', root).map((i) => [i.name, i.value.trim()]));
-function bindForm(f, base) {
+// `cover`: { photo() the photo taken, or null; picked() a web cover was picked instead }.
+function bindForm(f, base, cover = {}) {
   const preview = () => {
     const v = readForm(f);
-    $('#fCov', f).innerHTML = coverHTML({ ...base, ...v });
+    const p = cover.photo?.();
+    if (p) showPhoto($('#fCov', f), { ...base, ...v }, p);
+    else $('#fCov', f).innerHTML = coverHTML({ ...base, ...v });
   };
   ['title', 'author'].forEach((k) => f.elements[k].addEventListener('input', preview));
   bindAuthorHint(f);
@@ -255,6 +274,7 @@ function bindForm(f, base) {
       () => ({ ...base, ...readForm(f) }),
       (url) => {
         f.elements.cover.value = url;
+        cover.picked?.();
         preview();
       },
     );
@@ -291,6 +311,16 @@ function bindForm(f, base) {
       $('[data-rdlabel]', f).textContent = x.dataset.v === 'reading' ? 'Iniziato il' : 'Finito il';
       tick();
     };
+  const ho = $('[data-holders]', f);
+  if (ho)
+    ho.onclick = (e) => {
+      const c = e.target.closest('[data-fho]');
+      if (!c) return;
+      const on = c.getAttribute('aria-pressed') !== 'true';
+      $$('[data-fho]', ho).forEach((x) => x.setAttribute('aria-pressed', String(x === c && on)));
+      f.elements.holder.value = on ? c.dataset.fho : '';
+      tick();
+    };
   $('[data-shelves]', f).onclick = (e) => {
     const c = e.target.closest('[data-fsh]');
     if (!c) return;
@@ -321,12 +351,21 @@ export function openReview(base, how, dup = [], opts = {}) {
   const back = opts.back || (() => openAdd());
   // Another edition of a book we have (F8)? Asked above the form; null until a person says.
   let edition = opts.editionOf !== undefined ? opts.editionOf : null;
-  openModal({
+  const header = {
     title: how === 'review' ? 'Da completare' : how ? 'Nuovo libro' : 'Inserisci a mano',
     left: { label: 'Indietro', fn: back },
     right: { label: 'Aggiungi', strong: true, fn: () => $('#revF').requestSubmit() },
-    body: `${dupHtml}<div id="edAsk"></div>${note ? `<p class="lead">${note}</p>` : ''}<form id="revF">${formHTML(base, { reading: true })}<p class="ferr" id="revErr" hidden></p><button class="bt fill wide">${ICON.plus}Aggiungi alla libreria</button></form>
-      ${how === 'review' ? `<div class="group"><button type="button" class="row ic red" id="revDrop">${ICON.trash}<span class="lbl">Non è un libro da tenere: togli dalla lista</span></button></div>` : ''}`,
+  };
+  // A photo of the cover (any book: one no catalogue has a cover for, a different edition…),
+  // sent once the book is on the sheet.
+  let photo = null,
+    shot = null,
+    cut = null;
+  openModal({
+    ...header,
+    onClose: () => freePhoto(shot),
+    body: `<div id="revMain">${dupHtml}<div id="edAsk"></div>${note ? `<p class="lead">${note}</p>` : ''}<form id="revF">${formHTML(base, { reading: true })}<p class="ferr" id="revErr" hidden></p><button class="bt fill wide">${ICON.plus}Aggiungi alla libreria</button></form>
+      ${how === 'review' ? `<div class="group"><button type="button" class="row ic red" id="revDrop">${ICON.trash}<span class="lbl">Non è un libro da tenere: togli dalla lista</span></button></div>` : ''}</div><div id="revCrop" hidden></div>`,
   });
   const forget = (isbn) => {
     const k = scanner.normIsbn(isbn) || isbn;
@@ -350,7 +389,33 @@ export function openReview(base, how, dup = [], opts = {}) {
     }
   });
   const f = $('#revF');
-  bindForm(f, base);
+  bindForm(f, base, {
+    photo: () => photo,
+    picked: () => (photo = null),
+  });
+  const crop = () =>
+    cropInto(
+      $('#revMain'),
+      $('#revCrop'),
+      shot,
+      cut,
+      () => setModal(header),
+      (q, url) => {
+        cut = q;
+        photo = url;
+        f.elements.cover.value = '';
+        $$('#covPick .pick', f).forEach((x) => x.classList.remove('on'));
+        showPhoto($('#fCov', f), { ...base, ...readForm(f) }, photo);
+      },
+    );
+  $('#fPhoto input', f).onchange = async (e) => {
+    const im = await readPhoto(e);
+    if (!im) return;
+    freePhoto(shot);
+    shot = im;
+    cut = null;
+    crop();
+  };
   if (!base.title) setTimeout(() => f.elements.title.focus(), 60);
   // The works this book may be another edition of: same title, author and language, another ISBN.
   const candidates = (v) => {
@@ -398,13 +463,24 @@ export function openReview(base, how, dup = [], opts = {}) {
     const editionOf =
       edition && maybe.some((x) => editionsOf(x).some((e) => e.bookId === edition)) ? edition : undefined;
     const shelves = api.splitShelves(v.shelf);
+    const fmts = api.splitShelves(v.format);
+    // Every book has a place: a shelf, someone of the family who has it, a digital copy, or it's lent to us.
+    if (!shelves.length && !fmts.length && !v.holder) {
+      const er = $('#revErr');
+      er.textContent = "Scegli uno scaffale, chi di casa ce l'ha, o un formato digitale.";
+      er.hidden = false;
+      $('[data-shelves]', f).scrollIntoView({ block: 'center', behavior: 'smooth' });
+      tick(false);
+      return;
+    }
+    $('#revErr').hidden = true;
     rememberShelf(shelves[0] || (api.splitShelves(v.format)[0] ? 'fmt:' + api.splitShelves(v.format)[0] : ''));
     $$('#mRight, #revF .bt').forEach((x) => (x.disabled = true));
     const isbn = scanner.normIsbn(v.isbn) || v.isbn;
     // Same ISBN = same book: one copy more on each shelf picked, on its own row.
     const twins = isbn ? S.books.filter((b) => scanner.normIsbn(b.isbn) === isbn) : [];
     const same = twins.find((b) => b.shelves.includes(shelves[0])) || twins[0];
-    const formats = api.splitShelves(v.format);
+    const formats = fmts;
     // Lent to us: no shelf and no format of ours. Then it's read (or being read) by you.
     const lentToUs = formats.includes(NOT_OURS) && !shelves.length && formats.length === 1;
     const own = formats.filter((x) => x !== NOT_OURS);
@@ -427,10 +503,12 @@ export function openReview(base, how, dup = [], opts = {}) {
             'addCopyToShelf',
             { ...ref(same), isbn: same.isbn, library: sh },
             `Una copia in più di «${same.title}»`,
+            undefined,
+            addedToast,
           );
       else if (!same) {
         let cover = v.cover;
-        if (!cover)
+        if (!cover && !photo)
           cover = await Promise.race([
             findCover({ ...v, isbn }).catch(() => ''),
             new Promise((r) => setTimeout(() => r(''), 6000)),
@@ -460,9 +538,26 @@ export function openReview(base, how, dup = [], opts = {}) {
             : editionOf
               ? `«${v.title}» aggiunto: un'altra edizione`
               : `«${v.title}» aggiunto`,
+          undefined,
+          lentToUs ? undefined : addedToast,
         );
         added = r.book && (S.byId.get(r.book.id) || r.book);
       }
+      // In someone's hands: taken from the first shelf picked, or with no shelf yet.
+      const held = added || same;
+      if (v.holder && held && !lentToUs && !(own.length && !shelves.length)) {
+        const hb = S.byId.get(held.id) || held;
+        await act(
+          'setHeldBy',
+          withId(hb, { member: v.holder, on: true, from: shelves[0] || '' }),
+          `«${hb.title}»: ${v.holder === S.me ? "ce l'hai tu" : `ce l'ha ${v.holder}`}`,
+          undefined,
+          addedToast({ book: hb }),
+        );
+      }
+      // The photo, on the book added (or the one it's a copy more of).
+      const covered = added || same;
+      if (photo && covered) coverOnceOnSheet(S.byId.get(covered.id) || covered, photo);
       if (added && lentToUs && S.me && v.rstate) await markReading(added, v.rstate, v.rdate, same);
       else if (same && lentToUs) toast(`Ce l'abbiamo già: «${same.title}»`);
       if (isbn) forget(isbn); // the script took it out of ToReview too
@@ -473,6 +568,33 @@ export function openReview(base, how, dup = [], opts = {}) {
     } catch {
       $$('#mRight, #revF .bt').forEach((x) => (x.disabled = false));
     }
+  };
+}
+
+// The toast after adding a book: tap it to open the book; one with no shelf (in someone's
+// hands) has a button to put it on one. Found again when tapped: the sheet's answer may
+// have replaced it since (a new id).
+export function addedToast(r) {
+  const b0 = r?.book;
+  if (!b0) return undefined;
+  const isbn = scanner.normIsbn(b0.isbn);
+  const now = () =>
+    S.byId.get(b0.id) ||
+    S.books.find(
+      (x) => (isbn && scanner.normIsbn(x.isbn) === isbn) || (x.row && x.row === b0.row && x.title === b0.title),
+    );
+  const go = async (place) => {
+    const b = now();
+    if (!b) return;
+    await closeModal();
+    if (place) openPlace(b);
+    else openDetail(b);
+  };
+  const b = now() || b0;
+  const loose = !(b.shelves || []).length && !paperless(b) && !notOurs(b);
+  return {
+    open: () => go(false),
+    action: loose ? { icon: ICON.shelf, label: 'Mettilo su uno scaffale', fn: () => go(true) } : undefined,
   };
 }
 
@@ -626,15 +748,20 @@ export async function coverPickerInto(box, getBook, onPick) {
 // Cambia copertina: one found on the web, a link, or a photo taken with the
 // phone (for the books no catalogue has), cut along the cover's corners and straightened. A photo is
 // sent at once, not queued: it's too big to wait on the phone, and the
-// sheet gives its link.
-export function openCoverPicker(b) {
+// sheet gives its link. `opts.over`: above the scanner; `opts.onClose`: run when it closes.
+export function openCoverPicker(b, opts = {}) {
+  $('#modal').classList.toggle('over', !!opts.over);
   openModal({
     title: 'Copertina',
     left: { label: 'Annulla', fn: close },
     right: { label: 'Usa', strong: true, disabled: true, fn: save },
-    onClose: () => freePhoto(shot),
+    onClose: () => {
+      freePhoto(shot);
+      $('#modal').classList.remove('over');
+      opts.onClose?.();
+    },
     body: `<div id="cpMain"><div class="rvcov"><span class="cbox" id="cpPrev">${coverHTML(b)}</span><p class="cap">${esc(b.title)}</p></div>
-    <div class="group"><label class="row" id="cpPhoto">Fotografa la copertina<input type="file" accept="image/*" hidden></label></div>
+    <div class="group"><label class="row ic" id="cpPhoto">${ICON.cam}<span class="lbl">Fotografa la copertina</span><input type="file" accept="image/*" hidden></label></div>
     <p class="foot">Inquadra la copertina senza riflessi: poi ne segni gli angoli e viene raddrizzata.</p><div id="cpBox"></div></div><div id="cpCrop" hidden></div>`,
   });
   let chosen = null,
@@ -663,151 +790,23 @@ export function openCoverPicker(b) {
     },
   );
   $('#cpPhoto input').onchange = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const im = await loadPhoto(file);
-      freePhoto(shot);
-      shot = im;
-    } catch {
-      toast('Non riesco a leggere la foto', 3600);
-      return;
-    }
+    const im = await readPhoto(e);
+    if (!im) return;
+    freePhoto(shot);
+    shot = im;
     cut = null;
     crop();
   };
-  // The photo with its four corners to drag onto the cover's own corners
-  // (the inside moves them all); Fatto straightens what's inside.
-  function crop() {
-    const main = $('#cpMain'),
-      box = $('#cpCrop');
-    main.hidden = true;
-    box.hidden = false;
-    modalBody().scrollTop = 0;
-    setModal({
-      title: 'Ritaglia',
-      left: { label: 'Indietro', fn: back },
-      right: { label: 'Fatto', strong: true, fn: done },
-    });
-    box.innerHTML = `<div class="cropw"><div class="crop"><svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"><path class="shade"/><polygon class="quad"/></svg>${[0, 1, 2, 3].map((i) => `<i class="knob" data-k="${i}"></i>`).join('')}<div class="loupe" hidden></div></div></div><p class="foot">Trascina i quattro angoli sugli angoli della copertina: la foto viene raddrizzata.</p>`;
-    const stage = $('.crop', box),
-      shade = $('.shade', box),
-      quad = $('.quad', box),
-      knobs = $$('.knob', box),
-      loupe = $('.loupe', box);
-    stage.prepend(shot);
-    shot.alt = '';
-    // Corners in 0–1 of the photo: top-left, top-right, bottom-right, bottom-left; a little inside its edges to start.
-    let q = cut
-      ? cut.map((p) => [...p])
-      : [
-          [0.08, 0.06],
-          [0.92, 0.06],
-          [0.92, 0.94],
-          [0.08, 0.94],
-        ];
-    const draw = () => {
-      const pts = q.map(([x, y]) => `${x} ${y}`);
-      quad.setAttribute('points', pts.join(' '));
-      shade.setAttribute('d', `M0 0H1V1H0Z M${pts.join(' L')}Z`);
-      knobs.forEach((k, i) => Object.assign(k.style, { left: q[i][0] * 100 + '%', top: q[i][1] * 100 + '%' }));
-    };
-    draw();
-    // A corner can't cross over: the outline stays convex, and not too small.
-    const convex = (p) => {
-      let sign = 0,
-        area = 0;
-      for (let i = 0; i < 4; i++) {
-        const [ax, ay] = p[i],
-          [bx, by] = p[(i + 1) % 4],
-          [cx, cy] = p[(i + 2) % 4];
-        const cr = (bx - ax) * (cy - by) - (by - ay) * (cx - bx);
-        if (Math.abs(cr) < 1e-4 || (sign && Math.sign(cr) !== sign)) return false;
-        sign = Math.sign(cr);
-        area += ax * by - bx * ay;
-      }
-      return Math.abs(area) / 2 > 0.01;
-    };
-    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-    // The magnifier, above the finger (below it near the top), shows what's under the corner.
-    const Z = 3,
-      LR = 48;
-    const lens = (i, size) => {
-      const [x, y] = q[i],
-        px = x * size.width,
-        py = y * size.height;
-      Object.assign(loupe.style, {
-        left: clamp(px, LR - 10, size.width - LR + 10) + 'px',
-        top: (py > LR * 2 + 30 ? py - LR - 40 : py + LR + 40) + 'px',
-        backgroundImage: `url("${shot.src}")`,
-        backgroundSize: `${size.width * Z}px ${size.height * Z}px`,
-        backgroundPosition: `${LR - px * Z}px ${LR - py * Z}px`,
-      });
-      loupe.hidden = false;
-    };
-    let drag = null;
-    stage.onpointerdown = (e) => {
-      const k = e.target.closest('.knob');
-      if (!k && !e.target.closest('.quad')) return;
-      e.preventDefault();
-      stage.setPointerCapture(e.pointerId);
-      drag = {
-        k: k ? +k.dataset.k : -1,
-        x: e.clientX,
-        y: e.clientY,
-        q: q.map((p) => [...p]),
-        size: stage.getBoundingClientRect(),
-      };
-      if (k) lens(drag.k, drag.size);
-    };
-    stage.onpointermove = (e) => {
-      if (!drag) return;
-      const dx = (e.clientX - drag.x) / drag.size.width,
-        dy = (e.clientY - drag.y) / drag.size.height,
-        o = drag.q;
-      if (drag.k < 0) {
-        const xs = o.map((p) => p[0]),
-          ys = o.map((p) => p[1]);
-        const mx = clamp(dx, -Math.min(...xs), 1 - Math.max(...xs)),
-          my = clamp(dy, -Math.min(...ys), 1 - Math.max(...ys));
-        q = o.map(([x, y]) => [x + mx, y + my]);
-        return draw();
-      }
-      const next = q.map((p) => [...p]);
-      next[drag.k] = [clamp(o[drag.k][0] + dx, 0, 1), clamp(o[drag.k][1] + dy, 0, 1)];
-      if (convex(next)) {
-        q = next;
-        draw();
-      }
-      lens(drag.k, drag.size);
-    };
-    stage.onpointerup = stage.onpointercancel = () => {
-      drag = null;
-      loupe.hidden = true;
-    };
-    function back() {
-      box.hidden = true;
-      main.hidden = false;
-      ready();
-    }
-    function done() {
+  const crop = () =>
+    cropInto($('#cpMain'), $('#cpCrop'), shot, cut, ready, (q, url) => {
       cut = q;
-      photo = cropPhoto(shot, q);
+      photo = url;
       chosen = null;
       $$('#cpBox .pick').forEach((x) => x.classList.remove('on'));
-      $('#cpPrev').innerHTML = coverHTML({ ...b, cover: '' });
-      const cv = $('#cpPrev .cv'),
-        im = new Image();
-      im.alt = '';
-      im.onload = () => cv.style.setProperty('--r', (im.naturalWidth / im.naturalHeight).toFixed(3));
-      im.src = photo;
-      cv.append(im);
+      showPhoto($('#cpPrev'), b, photo);
       // Tap the preview to crop again.
       $('#cpPrev').onclick = () => photo && crop();
-      back();
-    }
-  }
+    });
   async function save() {
     if (photo) return savePhoto();
     if (chosen === null) return;
@@ -824,18 +823,182 @@ export function openCoverPicker(b) {
       return toast('Il libro non è ancora sul foglio: riprova tra poco', 3600);
     setModal({ right: { label: 'Invio…', strong: true, disabled: true } });
     try {
-      const back = undoCover(b);
-      const r = await api.call('uploadCover', { ...ref(b), image: photo });
-      if (r.book) mergeBook(r.book, b.id);
-      api.saveCache(S);
-      renderAll();
-      refreshDetail();
-      toast('Copertina aggiornata', undefined, () => runUndo(back));
+      await uploadCover(b, photo);
       close();
-    } catch (e) {
-      console.error(e);
-      toast(e.offline ? 'Serve la connessione per inviare la foto' : humanError(e.message), 4200);
+    } catch {
       ready();
     }
   }
+}
+
+// A photo from a file input, or null (and the person told why).
+async function readPhoto(e) {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return null;
+  try {
+    return await loadPhoto(file);
+  } catch {
+    toast('Non riesco a leggere la foto', 3600);
+    return null;
+  }
+}
+
+// A photo as a book's cover, in `box` (its .cbox): the drawn cover with the picture on it.
+function showPhoto(box, b, url) {
+  box.innerHTML = coverHTML({ ...b, cover: '' });
+  const cv = $('.cv', box),
+    im = new Image();
+  im.alt = '';
+  im.onload = () => cv.style.setProperty('--r', (im.naturalWidth / im.naturalHeight).toFixed(3));
+  im.src = url;
+  cv.append(im);
+}
+
+// Sends a cropped photo as the book's cover (uploadCover) and says so.
+async function uploadCover(b, photo) {
+  try {
+    const back = undoCover(b);
+    const r = await api.call('uploadCover', { ...ref(b), image: photo });
+    if (r.book) mergeBook(r.book, b.id);
+    api.saveCache(S);
+    renderAll();
+    refreshDetail();
+    toast('Copertina aggiornata', undefined, () => runUndo(back));
+  } catch (e) {
+    console.error(e);
+    toast(e.offline ? 'Serve la connessione per inviare la foto' : humanError(e.message), 4200);
+    throw e;
+  }
+}
+// The photo taken in the add form, for the book just added: sent now if the sheet has the
+// book, or as soon as it does (it was added a moment ago and is on its way).
+function coverOnceOnSheet(b, photo) {
+  const send = (nb) => uploadCover(nb, photo).catch(() => {});
+  if (b.row && !String(b.id).startsWith('tmp:')) return send(b);
+  toast('La foto della copertina parte appena il libro è sul foglio', 3600);
+  whenOnSheet(b.id, send);
+}
+
+// The crop step, in the modal in place of `main`: the photo with its four corners
+// to drag onto the cover's own corners (the inside moves them all); Fatto
+// straightens what's inside: done(corners, the photo as a data URL). Indietro
+// (and Fatto after it) show `main` again and call back(), which puts its header back.
+function cropInto(main, box, shot, cut, back, done) {
+  main.hidden = true;
+  box.hidden = false;
+  modalBody().scrollTop = 0;
+  const leave = () => {
+    box.hidden = true;
+    main.hidden = false;
+    back();
+  };
+  setModal({
+    title: 'Ritaglia',
+    left: { label: 'Indietro', fn: leave },
+    right: {
+      label: 'Fatto',
+      strong: true,
+      fn: () => {
+        done(q, cropPhoto(shot, q));
+        leave();
+      },
+    },
+  });
+  box.innerHTML = `<div class="cropw"><div class="crop"><svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"><path class="shade"/><polygon class="quad"/></svg>${[0, 1, 2, 3].map((i) => `<i class="knob" data-k="${i}"></i>`).join('')}<div class="loupe" hidden></div></div></div><p class="foot">Trascina i quattro angoli sugli angoli della copertina: la foto viene raddrizzata.</p>`;
+  const stage = $('.crop', box),
+    shade = $('.shade', box),
+    quad = $('.quad', box),
+    knobs = $$('.knob', box),
+    loupe = $('.loupe', box);
+  stage.prepend(shot);
+  shot.alt = '';
+  // Corners in 0–1 of the photo: top-left, top-right, bottom-right, bottom-left; a little inside its edges to start.
+  let q = cut
+    ? cut.map((p) => [...p])
+    : [
+        [0.08, 0.06],
+        [0.92, 0.06],
+        [0.92, 0.94],
+        [0.08, 0.94],
+      ];
+  const draw = () => {
+    const pts = q.map(([x, y]) => `${x} ${y}`);
+    quad.setAttribute('points', pts.join(' '));
+    shade.setAttribute('d', `M0 0H1V1H0Z M${pts.join(' L')}Z`);
+    knobs.forEach((k, i) => Object.assign(k.style, { left: q[i][0] * 100 + '%', top: q[i][1] * 100 + '%' }));
+  };
+  draw();
+  // A corner can't cross over: the outline stays convex, and not too small.
+  const convex = (p) => {
+    let sign = 0,
+      area = 0;
+    for (let i = 0; i < 4; i++) {
+      const [ax, ay] = p[i],
+        [bx, by] = p[(i + 1) % 4],
+        [cx, cy] = p[(i + 2) % 4];
+      const cr = (bx - ax) * (cy - by) - (by - ay) * (cx - bx);
+      if (Math.abs(cr) < 1e-4 || (sign && Math.sign(cr) !== sign)) return false;
+      sign = Math.sign(cr);
+      area += ax * by - bx * ay;
+    }
+    return Math.abs(area) / 2 > 0.01;
+  };
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  // The magnifier, above the finger (below it near the top), shows what's under the corner.
+  const Z = 3,
+    LR = 48;
+  const lens = (i, size) => {
+    const [x, y] = q[i],
+      px = x * size.width,
+      py = y * size.height;
+    Object.assign(loupe.style, {
+      left: clamp(px, LR - 10, size.width - LR + 10) + 'px',
+      top: (py > LR * 2 + 30 ? py - LR - 40 : py + LR + 40) + 'px',
+      backgroundImage: `url("${shot.src}")`,
+      backgroundSize: `${size.width * Z}px ${size.height * Z}px`,
+      backgroundPosition: `${LR - px * Z}px ${LR - py * Z}px`,
+    });
+    loupe.hidden = false;
+  };
+  let drag = null;
+  stage.onpointerdown = (e) => {
+    const k = e.target.closest('.knob');
+    if (!k && !e.target.closest('.quad')) return;
+    e.preventDefault();
+    stage.setPointerCapture(e.pointerId);
+    drag = {
+      k: k ? +k.dataset.k : -1,
+      x: e.clientX,
+      y: e.clientY,
+      q: q.map((p) => [...p]),
+      size: stage.getBoundingClientRect(),
+    };
+    if (k) lens(drag.k, drag.size);
+  };
+  stage.onpointermove = (e) => {
+    if (!drag) return;
+    const dx = (e.clientX - drag.x) / drag.size.width,
+      dy = (e.clientY - drag.y) / drag.size.height,
+      o = drag.q;
+    if (drag.k < 0) {
+      const xs = o.map((p) => p[0]),
+        ys = o.map((p) => p[1]);
+      const mx = clamp(dx, -Math.min(...xs), 1 - Math.max(...xs)),
+        my = clamp(dy, -Math.min(...ys), 1 - Math.max(...ys));
+      q = o.map(([x, y]) => [x + mx, y + my]);
+      return draw();
+    }
+    const next = q.map((p) => [...p]);
+    next[drag.k] = [clamp(o[drag.k][0] + dx, 0, 1), clamp(o[drag.k][1] + dy, 0, 1)];
+    if (convex(next)) {
+      q = next;
+      draw();
+    }
+    lens(drag.k, drag.size);
+  };
+  stage.onpointerup = stage.onpointercancel = () => {
+    drag = null;
+    loupe.hidden = true;
+  };
 }
