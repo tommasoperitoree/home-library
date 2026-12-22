@@ -36,7 +36,8 @@ import { openShelves } from './menu.js';
 // [BookID…] (no barcode, ticked by hand), started }.
 export let CK = LS.get('hl.check', null);
 const saveCheck = () => LS.set('hl.check', CK);
-const isbnOf = (b) => scanner.normIsbn(b.isbn);
+// A book's barcode: its ISBN, or another code written in that field (scanner.codeKey).
+const isbnOf = (b) => scanner.codeKey(b.isbn);
 export function openCheckPicker() {
   if (!api.canWrite()) return openConnect(true);
   openModal({
@@ -64,6 +65,8 @@ async function startCheck(shelf, fresh) {
   scanner.openScanner({
     shelfLabel: 'Controllo · ' + shelfShort(shelf),
     onCode: onCheckScan,
+    // A book with a code that isn't an ISBN is found too, here or on another shelf.
+    accept: scanner.knownCode(S.books),
     onClose: () => {
       renderAll();
       openCheckReport();
@@ -76,6 +79,7 @@ async function startCheck(shelf, fresh) {
 // n (copies of it seen) } on its shelf; { k: 'away', book } one of ours from
 // elsewhere; { k: 'unknown' } not in the library.
 export function checkScan(ck, isbn, books = S.books) {
+  isbn = scanner.codeKey(isbn) || isbn;
   const list = books.filter((b) => isbnOf(b) === isbn);
   const here = list.find((b) => b.shelves.includes(ck.shelf));
   if (here) {

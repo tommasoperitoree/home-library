@@ -132,6 +132,7 @@ Nothing left from the December 2026 review.
 - A toast arriving while the last one fades out is no longer hidden by that fade.
 - **Every book has a place**: the add form isn't sent without a shelf, a digital format, Da altri or **Ce l'ha qualcuno di casa?** (one family member, who then has it as with Lo prendo io: from the first shelf picked, or with none). The continuous scanner needs a shelf first (no more "Nessuno scaffale"). The "aggiunto" toast opens the book when tapped; a book with no shelf gets a shelf button beside it that opens its page on "In quale scaffale lo mettiamo?".
 - Shelf check: ⋯ → Scaffali → Controlla uno scaffale. Pick a shelf and scan what's on it; then a report: Di un altro scaffale (Spostalo qui, or Mettilo qui for a digital-only book), Non in libreria (Aggiungilo qui opens the add form on that shelf), Mancano, Senza codice a barre (tick C'è by eye), Fuori casa o in mano a qualcuno. Kept on the device (`hl.check`) until Finito, so a long shelf can be done in several goes. [#39]
+- The shelf check (and 🔍's scan) also reads a code that isn't an ISBN when a book of ours carries it in its ISBN field (old books, magazines, a shop's code): it's matched by its digits, and the scanner then reads EAN-8, UPC, Code 128 and Code 39 too. A book with such a code counts as one with a barcode in the report.
 
 ### Reading: Io, Sto leggendo, Da leggere, Letti
 

@@ -28,6 +28,22 @@ export function normIsbn(s) {
   return null;
 }
 
+/** The code a book carries, to match a scan with it: its ISBN, or else the digits of
+ *  whatever code is written in its ISBN field (an old book, a magazine, a code a
+ *  shop printed). Null with no code. */
+export function codeKey(s) {
+  const n = normIsbn(s);
+  if (n) return n;
+  const d = String(s || '').replace(/\D/g, '');
+  return d.length >= 6 ? d : null;
+}
+/** For a scanner that also takes the codes our books carry that aren't ISBNs: the
+ *  key of `code` if a book in `books` has it, else null. */
+export const knownCode = (books) => (code) => {
+  const k = codeKey(code);
+  return k && books.some((b) => codeKey(b.isbn) === k) ? k : null;
+};
+
 /* ---------- decoders ---------- */
 
 let zx;
@@ -63,11 +79,15 @@ function drawTo(src, sx, sy, sw, sh, max, rot) {
   x.drawImage(src, sx, sy, sw, sh, 0, 0, W, H);
   return c;
 }
-async function makeDetector(hard) {
+// The barcodes read: books carry EAN-13 (the ISBN); `all` adds the others a
+// book may carry instead (EAN-8, UPC, Code 128, Code 39).
+const WIDE = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39'];
+async function makeDetector(hard, all) {
   if ('BarcodeDetector' in window) {
     try {
-      if ((await BarcodeDetector.getSupportedFormats()).includes('ean_13')) {
-        const bd = new BarcodeDetector({ formats: ['ean_13'] });
+      const can = await BarcodeDetector.getSupportedFormats();
+      if (can.includes('ean_13')) {
+        const bd = new BarcodeDetector({ formats: all ? WIDE.filter((f) => can.includes(f)) : ['ean_13'] });
         return async (c) => (await bd.detect(c)).map((r) => r.rawValue);
       }
     } catch {
@@ -76,7 +96,10 @@ async function makeDetector(hard) {
   }
   const Z = await loadZX();
   const rd = new Z.MultiFormatReader();
-  const hints = new Map([[Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13]]]);
+  const formats = all
+    ? ['EAN_13', 'EAN_8', 'UPC_A', 'UPC_E', 'CODE_128', 'CODE_39'].map((f) => Z.BarcodeFormat[f])
+    : [Z.BarcodeFormat.EAN_13];
+  const hints = new Map([[Z.DecodeHintType.POSSIBLE_FORMATS, formats]]);
   if (hard) hints.set(Z.DecodeHintType.TRY_HARDER, true);
   rd.setHints(hints);
   return async (c) => {
@@ -103,15 +126,16 @@ function blobImg(blob) {
   });
 }
 
-/** ISBN found in a photo (of the back cover), or null. */
-export async function isbnFromPhoto(file) {
+/** ISBN found in a photo (of the back cover), or null. `accept(code)`: another
+ *  code to take too (knownCode), giving its key or null. */
+export async function isbnFromPhoto(file, accept) {
   const im = await blobImg(file);
   try {
-    const det = await makeDetector(true);
+    const det = await makeDetector(true, !!accept);
     for (const max of [1200, 800, 1600]) {
       for (const rot of [0, 1]) {
         for (const code of await det(drawTo(im, 0, 0, im.naturalWidth, im.naturalHeight, max, rot))) {
-          const n = normIsbn(code);
+          const n = normIsbn(code) || accept?.(code);
           if (n) return n;
         }
         await sleep(0);
@@ -125,7 +149,17 @@ export async function isbnFromPhoto(file) {
 
 /* ---------- the live scanner ---------- */
 
-const SC = { on: false, stream: null, det: null, last: '', lastAt: 0, paused: false, audio: null, onCode: null };
+const SC = {
+  on: false,
+  stream: null,
+  det: null,
+  last: '',
+  lastAt: 0,
+  paused: false,
+  audio: null,
+  onCode: null,
+  accept: null,
+};
 const el = () => $('#scan');
 const video = () => $('#video');
 
@@ -168,9 +202,10 @@ function stopStream() {
 /**
  * Opens the full-screen scanner. `onCode(isbn)` is called once per new
  * valid ISBN; `onShelf(anchor)` when the shelf pill is tapped; `onClose()`
- * when the person taps Fine.
+ * when the person taps Fine. `accept(code)`: a code that isn't an ISBN but
+ * should be taken anyway (knownCode: one of our books carries it), its key or null.
  */
-export async function openScanner({ shelfLabel, onCode, onShelf, onClose, onPhoto }) {
+export async function openScanner({ shelfLabel, onCode, onShelf, onClose, onPhoto, accept }) {
   try {
     SC.audio ||= new (window.AudioContext || window.webkitAudioContext)();
     SC.audio.resume?.();
@@ -178,6 +213,7 @@ export async function openScanner({ shelfLabel, onCode, onShelf, onClose, onPhot
     /* no audio */
   }
   SC.onCode = onCode;
+  SC.accept = accept || null;
   el().hidden = false;
   lock();
   setShelfLabel(shelfLabel);
@@ -198,7 +234,7 @@ export async function openScanner({ shelfLabel, onCode, onShelf, onClose, onPhot
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
-    const n = await isbnFromPhoto(f).catch(() => null);
+    const n = await isbnFromPhoto(f, SC.accept).catch(() => null);
     if (n) handle(n);
     else log({ k: 'nf', title: 'Nessun codice in questa foto', sub: 'Prova più da vicino' });
     onPhoto?.(n);
@@ -223,7 +259,7 @@ export async function openScanner({ shelfLabel, onCode, onShelf, onClose, onPhot
     );
   }
   try {
-    SC.det = await makeDetector(false);
+    SC.det = await makeDetector(false, !!SC.accept);
   } catch {
     return showError('Non riesco a caricare il lettore di codici a barre: controlla la connessione.');
   }
@@ -278,7 +314,7 @@ async function loop() {
       try {
         const [x, y, w, h] = cropRect();
         for (const code of await SC.det(drawTo(v, x, y, w, h, 960, 0))) {
-          const n = normIsbn(code);
+          const n = normIsbn(code) || SC.accept?.(code);
           if (n) {
             handle(n);
             break;

@@ -57,7 +57,7 @@ La lista dei libri che vorremmo. Incolla un link di Amazon (nell'app Amazon: Con
 
 ## Controllare uno scaffale
 
-⋯ → Scaffali → **Controlla uno scaffale**: scansiona i libri dello scaffale uno dopo l'altro. L'app ti dice quali non ha visto, quali sono di un altro scaffale (un tocco e li sposti qui) e quali codici non sono in libreria (un tocco e li aggiungi). Puoi fermarti e continuare dopo.
+⋯ → Scaffali → **Controlla uno scaffale**: scansiona i libri dello scaffale uno dopo l'altro. L'app ti dice quali non ha visto, quali sono di un altro scaffale (un tocco e li sposti qui) e quali codici non sono in libreria (un tocco e li aggiungi). Puoi fermarti e continuare dopo. Un libro senza ISBN ma con un altro codice a barre (scritto nel campo ISBN del libro) viene riconosciuto lo stesso.
 
 ## Copertine
 
