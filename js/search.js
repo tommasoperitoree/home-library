@@ -151,7 +151,8 @@ export function openSearch(text = '') {
       shown.more.clear();
       draw();
       remember(isbn);
-      const found = searchAll(isbn).books;
+      const k = scanner.codeKey(isbn);
+      const found = S.books.filter((b) => scanner.codeKey(b.isbn) === k);
       if (found.length === 1) closeModal().then(() => openDetail(found[0], null, undefined, back));
     });
   };

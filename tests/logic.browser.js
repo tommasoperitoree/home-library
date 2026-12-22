@@ -81,6 +81,7 @@ async function inApp(fn, ...args) {
       lib: await import('/js/libreria.js'),
       check: await import('/js/check.js'),
       search: await import('/js/search.js'),
+      scanner: await import('/js/scanner.js'),
     };
     Object.assign(m.state.S, { q: '', shelfF: '', langF: '', subjF: '', avail: 'all', sort: 'title', me: 'Marco' });
     m.state.setData(m.api.normalize(JSON.parse(JSON.stringify(lib))));
@@ -292,4 +293,35 @@ test('search (🔍): each kind in its own section, best match first; an ISBN fin
   assert.deepEqual(r.unknown.books, []);
   assert.ok(r.empty, 'nothing typed, nothing found');
   assert.ok(r.nothing);
+});
+
+test('shelf check: a book whose code is not an ISBN is found by it, on its shelf or another', async () => {
+  const r = await inApp((m, sogg) => {
+    const sc = m.scanner;
+    const b = m.state.S.books.find((x) => x.shelves.includes(sogg));
+    const other = m.state.S.books.find((x) => x.shelves.length && !x.shelves.includes(sogg));
+    const was = [b.isbn, other.isbn];
+    b.isbn = '8 012345 678901'; // as typed in the sheet
+    other.isbn = '0123456';
+    try {
+      const accept = sc.knownCode(m.state.S.books);
+      const ck = { shelf: sogg, seen: {}, away: [], unknown: [], here: [] };
+      return {
+        keys: [sc.codeKey('978-88-04-66829-8'), sc.codeKey('8012345678901'), sc.codeKey('12-34'), sc.codeKey('')],
+        accepted: [accept('8012345678901'), accept('0123456'), accept('8000000000000')],
+        here: m.check.checkScan(ck, '8012345678901').k,
+        away: m.check.checkScan(ck, '0123456').k,
+        withCode: m.check.checkReport(ck).withCode.some((x) => x.id === b.id) || !!ck.seen[b.id],
+      };
+    } finally {
+      [b.isbn, other.isbn] = was;
+    }
+  }, SOGG);
+  assert.deepEqual(r, {
+    keys: ['9788804668298', '8012345678901', null, null],
+    accepted: ['8012345678901', '0123456', null],
+    here: 'ok',
+    away: 'away',
+    withCode: true,
+  });
 });

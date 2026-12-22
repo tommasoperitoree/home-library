@@ -187,6 +187,7 @@ export function scanToSearch(then) {
   let got = false;
   scanner.openScanner({
     shelfLabel: 'Cerca per ISBN',
+    accept: scanner.knownCode(S.books), // a book of ours with another code finds it too
     onCode: (isbn) => {
       if (got) return;
       got = true;
