@@ -57,7 +57,7 @@ La lista dei libri che vorremmo. Incolla un link di Amazon (nell'app Amazon: Con
 
 ## Controllare uno scaffale
 
-⋯ → Scaffali → **Controlla uno scaffale**: scansiona i libri dello scaffale uno dopo l'altro. L'app ti dice quali non ha visto, quali sono di un altro scaffale (un tocco e li sposti qui) e quali codici non sono in libreria (un tocco e li aggiungi). Puoi fermarti e continuare dopo. Un libro senza ISBN ma con un altro codice a barre (scritto nel campo ISBN del libro) viene riconosciuto lo stesso.
+⋯ → Scaffali → **Controlla uno scaffale**: scansiona i libri dello scaffale uno dopo l'altro. L'app ti dice quali non ha visto, quali sono di un altro scaffale (un tocco e li sposti qui) e quali codici non sono in libreria (un tocco e li aggiungi). Mentre scansioni, un libro di un altro scaffale ha **Spostalo qui** e un codice che non è in libreria **Aggiungilo qui**: un tocco e non devi uscire. Nel resoconto alla fine: **Sposta tutti qui**, **Aggiungi tutti qui**, e **C'è** per un libro che manca solo perché il codice non si legge. Un libro segnato in prestito (o in mano a qualcuno di casa) che scansioni sullo scaffale ha **Restituito** (o **Rimesso qui**): un tocco chiude il prestito. Il suono ti dice cosa succede senza guardare: un bip, al suo posto; due bip che salgono, da sistemare (di un altro scaffale, o tornato); un bip basso, non in libreria. Se tocchi **Finito** e restano libri di un altro scaffale o codici non in libreria, l'app te lo dice: tocca di nuovo per finire lo stesso. Puoi fermarti e continuare dopo. Un libro senza ISBN ma con un altro codice a barre (scritto nel campo ISBN del libro) viene riconosciuto lo stesso.
 
 ## Copertine
 

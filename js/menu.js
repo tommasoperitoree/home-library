@@ -6,7 +6,7 @@ import { $, esc, plural, ICON, popMenu, openModal, closeModal, modalBody, toast 
 import { S, onShelf, shelvesAll } from './state.js';
 import { refresh } from './sync.js';
 import { setTab } from './chrome.js';
-import { CK, openCheckPicker, openCheckReport, openCovers, copyCsv, openConnect } from './check.js';
+import { CK, checkReport, openCheckPicker, openCheckReport, openCovers, copyCsv, openConnect } from './check.js';
 
 /* =====================================================================
    ⋯ menu: refresh, shelves, covers, CSV, connection
@@ -35,7 +35,7 @@ export function openShelves() {
         return `<button type="button" class="row plain go" data-s="${esc(s)}"><span>${esc(s)}</span><span class="rv">${plural(n, 'libro', 'libri')}</span>${ICON.chev}</button>`;
       })
       .join('')}</div><p class="foot">Per rinominare uno scaffale cambialo nella scheda Settings del foglio.</p>
-    <p class="gh">Controllo</p><div class="group">${CK ? `<button type="button" class="row strong" data-ckgo>Controllo di ${esc(shelfShort(CK.shelf))}: ${plural(Object.keys(CK.seen).length, 'libro visto', 'libri visti')}</button>` : ''}<button type="button" class="row" data-ckpick>${CK ? 'Controlla un altro scaffale' : 'Controlla uno scaffale'}</button></div>
+    <p class="gh">Controllo</p><div class="group">${CK ? `<button type="button" class="row strong" data-ckgo>Controllo di ${esc(shelfShort(CK.shelf))}: ${plural(checkReport(CK).ok.length, 'libro visto', 'libri visti')}</button>` : ''}<button type="button" class="row" data-ckpick>${CK ? 'Controlla un altro scaffale' : 'Controlla uno scaffale'}</button></div>
     <p class="foot">Scansioni i libri di uno scaffale e ti dico cosa manca, cosa è di un altro scaffale e cosa non è in libreria.</p>`,
   });
   modalBody().onclick = (e) => {
