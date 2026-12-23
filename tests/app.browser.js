@@ -1019,7 +1019,7 @@ test(
 );
 
 test(
-  'shelf check: scan a shelf, then move a book found there and see what is missing',
+  'shelf check: scan a shelf, fix what is found there, see what is missing, and finish',
   { timeout: 120000 },
   async () => {
     const R = makeRuntime();
@@ -1040,12 +1040,25 @@ test(
       });
     });
     const isbn13 = (x) => /^97[89]\d{10}$/.test(String(x.isbn || '')) && x.isbn;
-    const all = R.get({ action: 'books' }).books.filter((x) => isbn13(x) && x.l && !x.l.includes(',') && !x.h);
+    const got = R.get({ action: 'books' });
+    const lentNow = new Set(got.loans.map((l) => l.bookId));
+    const all = got.books.filter((x) => isbn13(x) && x.l && !x.l.includes(',') && !x.h && !lentNow.has(x.id));
     const shelf = 'Libreria - ingresso';
     const mine = all.filter((x) => x.l === shelf && all.filter((y) => y.isbn === x.isbn).length === 1);
     const others = all.filter((x) => x.l !== shelf && all.filter((y) => y.isbn === x.isbn).length === 1);
-    const [other, other2] = others;
-    assert.ok(mine.length >= 3 && other2, 'books to scan');
+    const [other, other2, other3] = others;
+    assert.ok(mine.length >= 4 && other3, 'books to scan');
+    // One of this shelf's books is lent out: scanned here, it's back.
+    const lent = mine[3];
+    R.post({
+      action: 'lendBook',
+      token: 'tok',
+      id: lent.id,
+      title: lent.t,
+      library: shelf,
+      lentBy: 'Marco',
+      borrowedBy: 'Sara',
+    });
     const onShelf = R.get({ action: 'books' }).books.filter((x) => (x.l || '').split(', ').includes(shelf)).length;
 
     const { page, errors } = await phone(ctx);
@@ -1107,7 +1120,22 @@ test(
     await page.locator('#moreBtn').click();
     await page.locator('[role="menuitem"], .menu button', { hasText: 'Scaffali' }).first().click();
     await page.locator('#mBody [data-ckgo]', { hasText: '5 libri visti' }).click();
+    await page.locator('#mBody [data-ckscan]', { hasText: 'Continua' }).click();
+    await page.locator('#scanShelfName', { hasText: 'Controllo' }).waitFor();
+    // The lent book, back on the shelf: one tap closes the loan.
+    await page.evaluate(async (i) => (await import('/js/scanner.js')).rescan(i), lent.isbn);
+    await page.locator('.slog.dup', { hasText: 'Sara' }).locator('.tb', { hasText: 'Restituito' }).click();
+    await page.locator('.slog.ok', { hasText: 'Restituito · in' }).waitFor();
+    await page.waitForFunction(async () => (await import('/js/api.js')).pending() === 0);
+    assert.ok(!R.get({ action: 'books' }).loans.some((l) => l.bookId === lent.id), 'the loan is closed, in the sheet');
+    // One from another shelf, left where it is: Finito says so first.
+    await page.evaluate(async (i) => (await import('/js/scanner.js')).rescan(i), other3.isbn);
+    await page.locator('.slog.dup', { hasText: other3.t }).waitFor();
+    await page.locator('#scanClose').click();
+    await report.locator('.hello', { hasText: '6 di' }).waitFor();
     await page.locator('#mBody [data-ckend]').click();
+    await page.locator('#ckLeft', { hasText: '1 libro di un altro scaffale' }).waitFor();
+    await page.locator('#mBody [data-ckend]', { hasText: 'Tocca di nuovo' }).click();
     await toast(page, 'finito');
     assert.equal(await page.evaluate(() => localStorage.getItem('hl.check')), 'null');
     assert.deepEqual(errors, []);

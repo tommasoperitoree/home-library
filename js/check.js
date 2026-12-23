@@ -31,6 +31,7 @@ import {
   freeShelves,
   holders,
   mergeBook,
+  derive,
 } from './state.js';
 import { refresh, act, withId, backgroundCovers, undoMove, queuedNow, humanError } from './sync.js';
 import { coverLater } from './add-scan.js';
@@ -113,6 +114,76 @@ async function moveHere(b) {
   return nb;
 }
 const movable = (b) => !notOurs(b);
+// A copy the sheet says is out (lent, or in someone of the family's hands) scanned
+// here: the scanned one must be it when no copy is left on this shelf (or, from another
+// shelf, on any). 'loan', 'held' or ''.
+function outHere(b, k) {
+  const loan = S.loanOf.get(b.id);
+  if (!loan && !holders(b).length) return '';
+  const free = freeShelves(b);
+  if (k === 'ok' ? free.some((f) => f.shelf === CK.shelf) : free.length) return '';
+  return loan ? 'loan' : 'held';
+}
+const outSaid = (b) => {
+  const l = S.loanOf.get(b.id);
+  if (l) return `Segnato in prestito a ${l.borrowedBy}`;
+  const who = holders(b);
+  return who.length === 1
+    ? `Segnato in mano a ${who[0] === S.me ? 'te' : who[0]}`
+    : `Segnato in mano a ${who.join(', ')}`;
+};
+// That copy back, on the shelf being checked: the loan closed (as Segna restituito),
+// or the family member's copy put back (as Rimesso). Seen, then.
+async function backHere(b) {
+  const shelf = CK.shelf,
+    short = shelfShort(shelf),
+    l = S.loanOf.get(b.id);
+  if (l) {
+    await act(
+      'returnBook',
+      { loanId: l.id, id: b.bookId || undefined, title: b.title, library: shelf, from: l.shelf || undefined },
+      `Restituito · in ${short}`,
+    );
+    S.loans = S.loans.filter((x) => x.id !== l.id);
+    S.past = [{ ...l, returned: todayISO() }, ...(S.past || [])];
+    derive();
+    api.saveCache(S);
+    renderAll();
+  } else {
+    const who = holders(b),
+      w = who.includes(S.me) ? S.me : who[0],
+      mine = (b.held || []).find((x) => x.by === w);
+    await act(
+      'setHeldBy',
+      withId(b, { member: w, on: false, library: shelf, from: mine?.from || undefined }),
+      `Rimesso in ${short}`,
+    );
+  }
+  const nb = S.books.find((x) => x.bookId && x.bookId === b.bookId) || S.byId.get(b.id) || b;
+  CK.seen[nb.id] = Math.max(CK.seen[nb.id] || 0, 1);
+  saveCheck();
+  return nb;
+}
+// A scanner row whose button does fix(b), then shows the book as done (`done` its line).
+function fixRow(o, b, fix, done) {
+  if (!o.btn) return scanner.log(o);
+  const row = scanner.log({
+    ...o,
+    fn: async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const nb = await fix(b);
+        row.replaceWith(scanner.log({ k: 'ok', cover: coverHTML(nb), title: nb.title, sub: done }));
+        scanner.setShelfLabel(checkLabel());
+      } catch {
+        btn.disabled = false;
+      }
+    },
+  });
+  return row;
+}
+
 const moveLabel = (b) => (b.shelves.length ? 'Spostalo qui' : gone(b) ? 'È tornato: qui' : 'Mettilo qui');
 
 // A code not in the library, added on the shelf being checked at once, from the catalogues
@@ -220,8 +291,27 @@ function onCheckScan(isbn) {
   if (!CK) return;
   const r = checkScan(CK, isbn);
   saveCheck();
-  scanner.beep(r.k === 'ok');
+  const out = r.book ? outHere(r.book, r.k) : '';
+  // Its place: one tone. Needs a tap (another shelf, or out and back): two. Not ours: low.
+  scanner.beep(r.k === 'ok' && !out ? true : r.k === 'unknown' ? false : 'look');
   scanner.setShelfLabel(checkLabel());
+  const short = shelfShort(CK.shelf);
+  if (out) {
+    // Lent, or in someone's hands, and here: one tap closes it, without stopping.
+    const b = r.book;
+    return fixRow(
+      {
+        k: 'dup',
+        cover: coverHTML(b),
+        title: b.title,
+        sub: `${outSaid(b)}: è tornato?`,
+        btn: out === 'loan' ? 'Restituito' : 'Rimesso qui',
+      },
+      b,
+      backHere,
+      out === 'loan' ? `Restituito · in ${short}` : `Rimesso in ${short}`,
+    );
+  }
   if (r.k === 'ok') {
     const here = r.book,
       n = r.n;
@@ -235,42 +325,24 @@ function onCheckScan(isbn) {
   if (r.k === 'away') {
     const b = r.book;
     // One tap puts it here, without stopping.
-    const row = scanner.log({
-      ...(movable(b)
-        ? {
-            btn: moveLabel(b),
-            fn: async (e) => {
-              const btn = e.currentTarget;
-              btn.disabled = true;
-              try {
-                const nb = await moveHere(b);
-                row.replaceWith(
-                  scanner.log({
-                    k: 'ok',
-                    cover: coverHTML(nb),
-                    title: nb.title,
-                    sub: `Ora è in ${shelfShort(CK.shelf)}`,
-                  }),
-                );
-                scanner.setShelfLabel(checkLabel());
-              } catch {
-                btn.disabled = false;
-              }
-            },
-          }
-        : {}),
-      k: 'dup',
-      cover: coverHTML(b),
-      title: b.title,
-      sub: b.shelves.length
-        ? `Non è di qui: il suo posto è ${shelvesLabel(b)}`
-        : notOurs(b)
-          ? `Non è nostro${b.borrowedFrom ? ': prestato da ' + b.borrowedFrom : ''}`
-          : gone(b)
-            ? `Segnato come non più in casa (${b.gone.toLowerCase()})`
-            : 'In libreria senza scaffale di carta',
-    });
-    return row;
+    return fixRow(
+      {
+        ...(movable(b) ? { btn: moveLabel(b) } : {}),
+        k: 'dup',
+        cover: coverHTML(b),
+        title: b.title,
+        sub: b.shelves.length
+          ? `Non è di qui: il suo posto è ${shelvesLabel(b)}`
+          : notOurs(b)
+            ? `Non è nostro${b.borrowedFrom ? ': prestato da ' + b.borrowedFrom : ''}`
+            : gone(b)
+              ? `Segnato come non più in casa (${b.gone.toLowerCase()})`
+              : 'In libreria senza scaffale di carta',
+      },
+      b,
+      moveHere,
+      `Ora è in ${short}`,
+    );
   }
   const row = scanner.log({
     k: 'nf',
@@ -324,7 +396,7 @@ export function openCheckReport() {
     title: 'Controllo',
     left: { label: 'Chiudi', fn: closeModal },
     body: `<div class="hello wish"><b>${esc(short)}</b><p>${ok.length} di ${books.length} visti${CK.started ? ' · dal ' + esc(fmtDay(CK.started)) : ''}</p></div>
-      <div class="btns"><button type="button" class="bt fill" data-ckscan>${ICON.cam}${Object.keys(CK.seen).length || CK.unknown.length || CK.away.length ? 'Continua' : 'Scansiona'}</button><button type="button" class="bt gray" data-ckend>Finito</button></div>
+      <div class="btns"><button type="button" class="bt fill" data-ckscan>${ICON.cam}${Object.keys(CK.seen).length || CK.unknown.length || CK.away.length ? 'Continua' : 'Scansiona'}</button><button type="button" class="bt gray" data-ckend>Finito</button></div><p class="ferr" id="ckLeft" hidden></p>
       ${sec(
         'Di un altro scaffale',
         misplaced.length === 1
@@ -399,7 +471,21 @@ export function openCheckReport() {
   const books_ = modalBody().onclick;
   modalBody().onclick = async (e) => {
     if (e.target.closest('[data-ckscan]')) return startCheck(shelf, false);
-    if (e.target.closest('[data-ckend]')) {
+    const end = e.target.closest('[data-ckend]');
+    if (end) {
+      // Some still to sort out: say what, and finish on a second tap.
+      const left = [
+        misplaced.length && plural(misplaced.length, 'libro di un altro scaffale', 'libri di altri scaffali'),
+        unknown.length && plural(unknown.length, 'codice non in libreria', 'codici non in libreria'),
+      ].filter(Boolean);
+      if (left.length && !end.dataset.armed) {
+        end.dataset.armed = '1';
+        end.textContent = 'Tocca di nuovo per finire';
+        const w = $('#ckLeft');
+        w.textContent = `Restano da sistemare: ${left.join(' e ')}. Se finisci ora, il controllo li dimentica.`;
+        w.hidden = false;
+        return;
+      }
       CK = null;
       saveCheck();
       toast(`Controllo di ${short} finito`);

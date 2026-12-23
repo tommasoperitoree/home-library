@@ -163,25 +163,31 @@ const SC = {
 const el = () => $('#scan');
 const video = () => $('#video');
 
+// ok: true (high tone, one buzz), false (low tone, two buzzes: not taken, not ours),
+// or 'look' (two rising tones, three short buzzes: one of ours that needs a tap,
+// from another shelf, or lent out and back).
 export function beep(ok) {
+  const tones = ok === 'look' ? [784, 1047] : [ok ? 1175 : 330];
   try {
     const a = SC.audio;
-    if (a) {
-      const o = a.createOscillator(),
-        g = a.createGain();
-      o.frequency.value = ok ? 1175 : 330;
-      g.gain.setValueAtTime(0.0001, a.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.25, a.currentTime + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.14);
-      o.connect(g).connect(a.destination);
-      o.start();
-      o.stop(a.currentTime + 0.15);
-    }
+    if (a)
+      tones.forEach((f, i) => {
+        const o = a.createOscillator(),
+          g = a.createGain(),
+          t = a.currentTime + i * 0.12;
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + (tones.length > 1 ? 0.1 : 0.14));
+        o.connect(g).connect(a.destination);
+        o.start(t);
+        o.stop(t + 0.15);
+      });
   } catch {
     /* no audio */
   }
   try {
-    navigator.vibrate?.(ok ? 40 : [30, 60, 30]);
+    navigator.vibrate?.(ok === 'look' ? [20, 40, 20, 40, 20] : ok ? 40 : [30, 60, 30]);
   } catch {
     /* no vibration */
   }
