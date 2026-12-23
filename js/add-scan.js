@@ -172,6 +172,20 @@ export function toggleDictation() {
 }
 
 /* ---------- the scanner ---------- */
+// A book a scan just added, with no cover from the catalogues: one looked for on the web, in the background.
+export function coverLater(b) {
+  if (safeCover(b.cover)) return;
+  findCover(b)
+    .then(
+      (url) =>
+        url &&
+        api.call('setCover', { ...ref(b), cover: url }).then((x) => {
+          if (x.book) mergeBook(x.book);
+          paintCover(S.byId.get(b.id) || b);
+        }),
+    )
+    .catch(() => {});
+}
 // On each book the scanner added: a photo for its cover, without leaving the
 // scanner (the picker opens above it, and scanning waits).
 const coverBtn = (b) => ({
@@ -264,17 +278,7 @@ async function onScan(isbn) {
       row.replaceWith(
         scanner.log({ k: 'ok', cover: coverHTML(b), title: b.title, sub: `Aggiunto${where}`, ...coverBtn(b) }),
       );
-      if (!safeCover(b.cover))
-        findCover(b)
-          .then(
-            (url) =>
-              url &&
-              api.call('setCover', { ...ref(b), cover: url }).then((x) => {
-                if (x.book) mergeBook(x.book);
-                paintCover(S.byId.get(b.id) || b);
-              }),
-          )
-          .catch(() => {});
+      coverLater(b);
     } else if (r.status === 'queued')
       row.replaceWith(
         scanner.log({

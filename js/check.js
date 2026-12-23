@@ -20,8 +20,20 @@ import {
   modalBody,
   toast,
 } from './ui.js';
-import { S, setData, shelvesLabel, digitalOnly, notOurs, gone, shelvesAll, freeShelves, holders } from './state.js';
-import { refresh, act, withId, backgroundCovers, undoMove } from './sync.js';
+import {
+  S,
+  setData,
+  shelvesLabel,
+  digitalOnly,
+  notOurs,
+  gone,
+  shelvesAll,
+  freeShelves,
+  holders,
+  mergeBook,
+} from './state.js';
+import { refresh, act, withId, backgroundCovers, undoMove, queuedNow, humanError } from './sync.js';
+import { coverLater } from './add-scan.js';
 import { rowHTML, renderAll } from './chrome.js';
 import { libList } from './libreria.js';
 import { whereIs, bindModalBooks } from './io.js';
@@ -63,7 +75,7 @@ async function startCheck(shelf, fresh) {
   }
   await closeModal();
   scanner.openScanner({
-    shelfLabel: 'Controllo · ' + shelfShort(shelf),
+    shelfLabel: checkLabel(),
     onCode: onCheckScan,
     // A book with a code that isn't an ISBN is found too, here or on another shelf.
     accept: scanner.knownCode(S.books),
@@ -75,6 +87,90 @@ async function startCheck(shelf, fresh) {
       popMenu(anchor, [{ head: 'Per controllare un altro scaffale: chiudi, poi Controlla un altro scaffale' }]),
   });
 }
+// The scanner's pill during a check: the shelf, and how many of its books were seen.
+function checkLabel() {
+  const r = checkReport(CK);
+  return `Controllo · ${shelfShort(CK.shelf)} · ${r.ok.length}/${r.books.length}`;
+}
+
+// One copy of b onto the shelf being checked, without leaving the scanner or the report:
+// moved from its shelf, or (none of paper: given away, digital) a copy here. Seen, then.
+async function moveHere(b) {
+  const shelf = CK.shelf,
+    short = shelfShort(shelf);
+  if (b.shelves.length)
+    await act(
+      'setLibrary',
+      withId(b, { library: shelf, from: b.shelf }),
+      `Spostato in ${short}`,
+      undoMove(b, b.shelf, shelf),
+    );
+  else
+    await act('addCopyToShelf', { ...withId(b), isbn: b.isbn, library: shelf, __id: undefined }, `Ora è in ${short}`);
+  const nb = S.books.find((x) => x.bookId && x.bookId === b.bookId) || S.byId.get(b.id) || b;
+  CK.seen[nb.id] = (CK.seen[nb.id] || 0) + 1;
+  saveCheck();
+  return nb;
+}
+const movable = (b) => !notOurs(b);
+const moveLabel = (b) => (b.shelves.length ? 'Spostalo qui' : gone(b) ? 'È tornato: qui' : 'Mettilo qui');
+
+// A code not in the library, added on the shelf being checked at once, from the catalogues
+// (as the add scanner does). { k: 'added', book } | 'queued' (offline, or the catalogues
+// don't answer: it comes later) | 'review' (no catalogue knows it: in Libri da completare,
+// with this shelf) | 'edition' (maybe another edition of ours: Aggiungilo qui asks) | 'error'.
+async function addHere(isbn) {
+  const shelf = CK.shelf;
+  const drop = () => {
+    CK.unknown = CK.unknown.filter((x) => x !== isbn);
+    saveCheck();
+  };
+  let r;
+  try {
+    r = await api.write('scanIsbn', { isbn, library: shelf, editions: true }, S, { simulate: false });
+  } catch (e) {
+    return { k: 'error', msg: humanError(e.message) };
+  }
+  if (r.queued) {
+    queuedNow();
+    drop();
+    return { k: 'queued' };
+  }
+  if (r.status === 'added' && r.book) {
+    const b = mergeBook(r.book);
+    api.saveCache(S);
+    renderAll();
+    coverLater(b);
+    CK.seen[b.id] = (CK.seen[b.id] || 0) + 1;
+    drop();
+    return { k: 'added', book: b };
+  }
+  if (r.status === 'queued') {
+    drop();
+    return { k: 'queued' };
+  }
+  if (r.status === 'otherEdition') return { k: 'edition' };
+  if (r.status === 'duplicate') {
+    await refresh(true);
+    const b = S.books.find((x) => scanner.normIsbn(x.isbn) === isbn);
+    drop();
+    return b ? { k: 'dup', book: b } : { k: 'error', msg: 'Già in libreria' };
+  }
+  if (!S.review.some((x) => x.isbn === isbn))
+    S.review.push({ isbn, shelf, title: '', author: '', status: 'Manca Titolo', added: todayISO() });
+  api.saveCache(S);
+  drop();
+  return { k: 'review' };
+}
+const addSaid = (r) =>
+  ({
+    queued: 'Lo aggiungo appena possibile: titolo e autore arrivano dopo',
+    review: 'Nessun catalogo lo conosce: è tra i libri da completare, con questo scaffale',
+    edition: "Forse è un'altra edizione di un nostro libro: aggiungilo dal resoconto",
+  })[r.k] ||
+  r.msg ||
+  '';
+
 // One scanned code during a check of ck.shelf, recorded in ck: { k: 'ok', book,
 // n (copies of it seen) } on its shelf; { k: 'away', book } one of ours from
 // elsewhere; { k: 'unknown' } not in the library.
@@ -125,6 +221,7 @@ function onCheckScan(isbn) {
   const r = checkScan(CK, isbn);
   saveCheck();
   scanner.beep(r.k === 'ok');
+  scanner.setShelfLabel(checkLabel());
   if (r.k === 'ok') {
     const here = r.book,
       n = r.n;
@@ -137,7 +234,31 @@ function onCheckScan(isbn) {
   }
   if (r.k === 'away') {
     const b = r.book;
-    return scanner.log({
+    // One tap puts it here, without stopping.
+    const row = scanner.log({
+      ...(movable(b)
+        ? {
+            btn: moveLabel(b),
+            fn: async (e) => {
+              const btn = e.currentTarget;
+              btn.disabled = true;
+              try {
+                const nb = await moveHere(b);
+                row.replaceWith(
+                  scanner.log({
+                    k: 'ok',
+                    cover: coverHTML(nb),
+                    title: nb.title,
+                    sub: `Ora è in ${shelfShort(CK.shelf)}`,
+                  }),
+                );
+                scanner.setShelfLabel(checkLabel());
+              } catch {
+                btn.disabled = false;
+              }
+            },
+          }
+        : {}),
       k: 'dup',
       cover: coverHTML(b),
       title: b.title,
@@ -149,8 +270,34 @@ function onCheckScan(isbn) {
             ? `Segnato come non più in casa (${b.gone.toLowerCase()})`
             : 'In libreria senza scaffale di carta',
     });
+    return row;
   }
-  scanner.log({ k: 'nf', title: `ISBN ${isbn}`, sub: 'Non è in libreria: alla fine puoi aggiungerlo qui' });
+  const row = scanner.log({
+    k: 'nf',
+    title: `ISBN ${isbn}`,
+    sub: 'Non è in libreria',
+    btn: 'Aggiungilo qui',
+    fn: async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      const a = await addHere(isbn);
+      if (a.k === 'error' || a.k === 'edition') {
+        btn.disabled = a.k === 'edition';
+        return toast(addSaid(a), 4200);
+      }
+      row.replaceWith(
+        a.book
+          ? scanner.log({
+              k: 'ok',
+              cover: coverHTML(a.book),
+              title: a.book.title,
+              sub: `Aggiunto in ${shelfShort(CK.shelf)}`,
+            })
+          : scanner.log({ k: 'ok', title: `ISBN ${isbn}`, sub: addSaid(a) }),
+      );
+      scanner.setShelfLabel(checkLabel());
+    },
+  });
 }
 export function openCheckReport() {
   if (!CK) return openShelves();
@@ -167,10 +314,12 @@ export function openCheckReport() {
       : '';
   const mark = (attr, id, label) =>
     `<span class="linkbtn sysf" role="button" tabindex="0" ${attr}="${esc(id)}">${label}</span>`;
-  const sec = (t, note, rows) =>
+  // `all`: a button in the heading that does the whole section at once.
+  const sec = (t, note, rows, all = '') =>
     rows.length
-      ? `<p class="gh">${t} · ${rows.length}</p><div class="group">${rows.join('')}</div>${note ? `<p class="foot">${note}</p>` : ''}`
+      ? `<p class="gh${all ? ' gh-act' : ''}">${t} · ${rows.length}${all}</p><div class="group">${rows.join('')}</div>${note ? `<p class="foot">${note}</p>` : ''}`
       : '';
+  const toMove = misplaced.filter(movable);
   openModal({
     title: 'Controllo',
     left: { label: 'Chiudi', fn: closeModal },
@@ -208,14 +357,16 @@ export function openCheckReport() {
             },
           ),
         ),
+        toMove.length > 1 ? '<button type="button" class="tb" data-ckmoveall>Sposta tutti qui</button>' : '',
       )}
       ${sec(
         'Non in libreria',
-        'Codici scansionati qui che il foglio non ha.',
+        'Codici scansionati qui che il foglio non ha. «Aggiungi tutti qui» li prende dai cataloghi senza chiedere; «Controlla» apre la scheda per guardare i dati.',
         unknown.map(
           (i) =>
-            `<div class="row plain"><span>ISBN ${esc(i)}</span><button type="button" class="tb" data-ckadd="${esc(i)}">Aggiungilo qui</button></div>`,
+            `<div class="row plain"><span>ISBN ${esc(i)}</span><button type="button" class="tb" data-ckadd="${esc(i)}">Controlla</button><button type="button" class="tb strong" data-ckquick="${esc(i)}">Aggiungi</button></div>`,
         ),
+        unknown.length > 1 ? '<button type="button" class="tb" data-ckaddall>Aggiungi tutti qui</button>' : '',
       )}
       ${sec(
         'Mancano',
@@ -223,7 +374,11 @@ export function openCheckReport() {
           ? "Non l'ho visto: forse è in un altro scaffale, o qualcuno l'ha preso senza segnarlo."
           : 'Non li ho visti: forse sono in un altro scaffale, o qualcuno li ha presi senza segnarlo.',
         withCode.map((b) =>
-          rowHTML(b, [b.author, elsewhere(b)].filter(Boolean).join(' · '), { noBadges: true, noShelf: true }),
+          rowHTML(b, [b.author, elsewhere(b)].filter(Boolean).join(' · '), {
+            noBadges: true,
+            noShelf: true,
+            extra: mark('data-ckhere', b.id, "C'è"), // the barcode won't read: seen by eye
+          }),
         ),
       )}
       ${sec(
@@ -250,6 +405,43 @@ export function openCheckReport() {
       toast(`Controllo di ${short} finito`);
       return closeModal();
     }
+    // A whole section at once, in order, then the report again.
+    const all = e.target.closest('[data-ckmoveall], [data-ckaddall]');
+    if (all) {
+      all.disabled = true;
+      let n = 0;
+      if (all.matches('[data-ckmoveall]'))
+        for (const b of toMove) {
+          all.textContent = `Sposto… ${++n}/${toMove.length}`;
+          await moveHere(S.byId.get(b.id) || b).catch(() => {});
+        }
+      else {
+        const said = [];
+        for (const i of unknown) {
+          all.textContent = `Aggiungo… ${++n}/${unknown.length}`;
+          const a = await addHere(i);
+          if (!a.book) said.push(a.k);
+        }
+        const left = said.filter((k) => k === 'edition' || k === 'error').length;
+        toast(
+          left
+            ? `${plural(unknown.length - left, 'aggiunto', 'aggiunti')}; ${plural(left, 'resta da guardare', 'restano da guardare')}`
+            : said.includes('review')
+              ? 'Aggiunti; alcuni sono tra i libri da completare'
+              : `${plural(unknown.length, 'libro aggiunto', 'libri aggiunti')} in ${short}`,
+          4200,
+        );
+      }
+      return openCheckReport();
+    }
+    const quick = e.target.closest('[data-ckquick]');
+    if (quick) {
+      quick.disabled = true;
+      const a = await addHere(quick.dataset.ckquick);
+      if (a.book) toast(`«${a.book.title}» aggiunto in ${short}`);
+      else if (addSaid(a)) toast(addSaid(a), 4200);
+      return openCheckReport();
+    }
     const add = e.target.closest('[data-ckadd]');
     if (add) {
       rememberShelf(shelf);
@@ -268,25 +460,10 @@ export function openCheckReport() {
     if (b) {
       e.stopPropagation();
       try {
-        if (b.shelves.length)
-          await act(
-            'setLibrary',
-            withId(b, { library: shelf, from: b.shelf }),
-            `Spostato in ${short}`,
-            undoMove(b, b.shelf, shelf),
-          );
-        else
-          await act(
-            'addCopyToShelf',
-            { ...withId(b), isbn: b.isbn, library: shelf, __id: undefined },
-            `Ora è in ${short}`,
-          );
+        await moveHere(b);
       } catch {
         return;
       }
-      const nb = S.books.find((x) => x.bookId === b.bookId && x.bookId) || b;
-      CK.seen[nb.id] = (CK.seen[nb.id] || 0) + 1;
-      saveCheck();
       return openCheckReport();
     }
     return books_(e);
