@@ -39,7 +39,7 @@ Sotto ci sono gli altri libri della stessa serie e dello stesso autore. Tocca il
 
 Tocca **+**, scegli lo scaffale, poi:
 
-- **Scansiona il codice a barre**: tieni i libri davanti alla fotocamera uno dopo l'altro. Titolo, autore, editore e copertina arrivano da soli.
+- **Scansiona il codice a barre**: tieni i libri davanti alla fotocamera uno dopo l'altro. Titolo, autore, editore e copertina arrivano da soli. Se qualcosa è sbagliato, tocca la riga del libro in basso: si apre la sua scheda, la correggi, e quando la chiudi la scansione riprende. Vale anche per il controllo di uno scaffale.
 - Oppure fotografa il retro, scrivi l'ISBN o dettalo.
 - Un libro senza ISBN: **Inserisci a mano**. La copertina la cerca l'app.
 

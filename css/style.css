@@ -503,6 +503,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .slog .tx b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .slog .tx span { font-size: 0.7647rem; color: rgba(255, 255, 255, .65); }
 .slog .tb { color: #ffb340; font-size: 0.8824rem; min-height: 34px; }
+.slog.go { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .15s, opacity .15s; } .slog.go:active { transform: scale(.98); opacity: .8; }
 .slog.ok .tx span { color: #30d158; } .slog.dup .tx span { color: #ffd60a; } .slog.nf .tx span { color: #ff9f0a; }
 .scan .err { position: absolute; z-index: 2; left: 24px; right: 24px; top: calc(38% + min(15vw, 75px) + 18px); text-align: center; font-size: 1rem; margin: 0; }
 .dupc { position: absolute; z-index: 3; left: 12px; right: 12px; bottom: calc(12px + var(--bot)); max-width: 520px; margin: 0 auto; border-radius: 26px; background: var(--bg2); color: var(--label); padding: 18px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
