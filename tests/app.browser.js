@@ -1087,6 +1087,20 @@ test(
     await page.locator('.slog.dup', { hasText: other2.t }).locator('.tb', { hasText: 'Spostalo qui' }).click();
     await page.locator('.slog.ok', { hasText: 'Ora è in' }).waitFor();
     await page.locator('#scanShelfName', { hasText: `3/${onShelf + 1}` }).waitFor();
+    // A tap on a line opens the book's page above the scanner, to fix it; closed, scanning goes on.
+    await page.locator('.slog.ok', { hasText: mine[0].t }).click();
+    await page.locator('#detail:not([hidden])').waitFor();
+    assert.ok(await page.locator('#scan').isHidden(), 'the scanner waits behind the page');
+    await page.locator('#dInfo [data-act="edit"]').click();
+    await page.locator('#edF').waitFor();
+    await page.fill('#edF [name="title"]', 'Un titolo corretto');
+    await page.locator('#edF button.wide').click();
+    await page.locator('#scan:not([hidden])').waitFor();
+    await page.locator('.slog.ok', { hasText: 'Un titolo corretto' }).waitFor(); // the line says the new title
+    await page.waitForFunction(async () => (await import('/js/api.js')).pending() === 0);
+    assert.equal(R.get({ action: 'books' }).books.find((x) => x.id === mine[0].id).t, 'Un titolo corretto');
+    await page.evaluate(async (i) => (await import('/js/scanner.js')).rescan(i), mine[1].isbn);
+    await page.locator('.slog.ok', { hasText: '2 copie' }).waitFor(); // still scanning
     await page.locator('#scanClose').click();
 
     const report = page.locator('#mBody');

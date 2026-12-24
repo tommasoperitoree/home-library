@@ -159,6 +159,7 @@ const SC = {
   audio: null,
   onCode: null,
   accept: null,
+  peek: false,
 };
 const el = () => $('#scan');
 const video = () => $('#video');
@@ -228,6 +229,7 @@ export async function openScanner({ shelfLabel, onCode, onShelf, onClose, onPhot
   $('#scanHint').hidden = false;
   $('#dupCard').hidden = true;
   SC.paused = false;
+  SC.peek = false;
   SC.on = true;
   SC.last = '';
   $('#scanClose').onclick = () => {
@@ -353,12 +355,76 @@ export function rescan(isbn) {
   handle(isbn);
 }
 
-/** Adds a line to the scan log; returns its element so it can be replaced. */
+/* ---------- a book's page, from the log ---------- */
+// A line about one of our books opens its page, above the scanner: to fix a
+// title, a shelf, the copies. Scanning waits, and goes on when the page and any
+// form it opened are closed. The app says how (setBookPage): open(book) opens
+// its page, fresh(book) gives the book as it is now (after an edit), or null.
+let BP = null;
+export const setBookPage = (o) => (BP = o);
+const shut = () => $('#detail').hidden && $('#modal').hidden;
+function peek(book) {
+  if (!SC.on || SC.peek || !BP) return;
+  const was = SC.paused;
+  SC.paused = true;
+  SC.peek = true;
+  el().hidden = true;
+  let t;
+  // Closing the page to open a form (Modifica i dati) leaves a moment with
+  // neither open: wait a little before deciding it's all closed.
+  const check = () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      if (!shut()) return;
+      mo.disconnect();
+      SC.peek = false;
+      if (!SC.on) return;
+      el().hidden = false;
+      freshen();
+      if (!was) resume();
+    }, 250);
+  };
+  const mo = new MutationObserver(check);
+  for (const x of ['#detail', '#modal']) mo.observe($(x), { attributes: true, attributeFilter: ['hidden'] });
+  BP.open(book);
+  check();
+}
+// The log's lines after an edit: their books' titles and covers as they are now.
+function freshen() {
+  for (const row of $('#scanLog').children) {
+    if (!row._book) continue;
+    const b = BP.fresh(row._book);
+    if (!b) continue;
+    row._book = b;
+    row.querySelector('.tx b').textContent = b.title;
+    const c = row.querySelector('.cbox');
+    if (c && BP.cover) c.innerHTML = BP.cover(b);
+  }
+}
+
+/** Adds a line to the scan log; returns its element so it can be replaced.
+ *  `book`: the line is about this book of ours, and a tap opens its page. */
 export function log(o) {
   const row = document.createElement('div');
   row.className = 'slog ' + (o.k || '');
   row.innerHTML = `${o.cover ? `<span class="cbox">${o.cover}</span>` : ''}<span class="tx"><b>${esc(o.title)}</b><span>${esc(o.sub || '')}</span></span>${o.btn ? `<button type="button" class="tb">${esc(o.btn)}</button>` : ''}`;
   if (o.fn) row.querySelector('.tb').onclick = o.fn;
+  if (o.book && BP) {
+    row._book = o.book;
+    row.classList.add('go');
+    row.setAttribute('role', 'button');
+    row.tabIndex = 0;
+    row.setAttribute('aria-label', `Apri «${o.title}»`);
+    row.onclick = (e) => {
+      if (!e.target.closest('.tb')) peek(row._book);
+    };
+    row.onkeydown = (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target === row) {
+        e.preventDefault();
+        peek(row._book);
+      }
+    };
+  }
   $('#scanLog').prepend(row);
   return row;
 }

@@ -10,6 +10,7 @@ import { S, mergeBook, ref, shelvesLabel, notOurs, away, shelfName, minCopies, s
 import { refresh, act, queuedNow, humanError, withId, paintCover } from './sync.js';
 import { renderAll } from './chrome.js';
 import { rememberShelf, SR, openAdd, isbnErr, findIsbn, openCoverPicker } from './add.js';
+import { openDetail } from './book.js';
 
 /* ---------- dictation of ISBNs ---------- */
 const IT = [
@@ -172,6 +173,14 @@ export function toggleDictation() {
 }
 
 /* ---------- the scanner ---------- */
+// A tap on a line about one of our books, while adding or checking a shelf: its page,
+// above the scanner, to fix what came out wrong; scanning goes on once it's closed.
+const current = (b) => S.books.find((x) => x.bookId && x.bookId === b.bookId) || S.byId.get(b.id) || null;
+scanner.setBookPage({
+  open: (b) => openDetail(current(b) || b),
+  fresh: current,
+  cover: (b) => coverHTML(b),
+});
 // A book a scan just added, with no cover from the catalogues: one looked for on the web, in the background.
 export function coverLater(b) {
   if (safeCover(b.cover)) return;
@@ -276,7 +285,7 @@ async function onScan(isbn) {
       const b = mergeBook(r.book);
       api.saveCache(S);
       row.replaceWith(
-        scanner.log({ k: 'ok', cover: coverHTML(b), title: b.title, sub: `Aggiunto${where}`, ...coverBtn(b) }),
+        scanner.log({ k: 'ok', book: b, cover: coverHTML(b), title: b.title, sub: `Aggiunto${where}`, ...coverBtn(b) }),
       );
       coverLater(b);
     } else if (r.status === 'queued')
@@ -360,6 +369,7 @@ function showEdition(r) {
       if (b)
         scanner.log({
           k: 'ok',
+          book: b,
           cover: coverHTML(b),
           title: b.title,
           sub: editionOf ? `Un'altra edizione${where}` : `Aggiunto${where}`,
@@ -440,5 +450,5 @@ function showDup(isbn) {
   };
   const b0 = draw();
   c.hidden = false;
-  if (b0) scanner.log({ k: 'dup', cover: coverHTML(b0), title: b0.title, sub: 'Già in libreria' });
+  if (b0) scanner.log({ k: 'dup', book: b0, cover: coverHTML(b0), title: b0.title, sub: 'Già in libreria' });
 }

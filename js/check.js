@@ -174,7 +174,7 @@ function fixRow(o, b, fix, done) {
       btn.disabled = true;
       try {
         const nb = await fix(b);
-        row.replaceWith(scanner.log({ k: 'ok', cover: coverHTML(nb), title: nb.title, sub: done }));
+        row.replaceWith(scanner.log({ k: 'ok', book: nb, cover: coverHTML(nb), title: nb.title, sub: done }));
         scanner.setShelfLabel(checkLabel());
       } catch {
         btn.disabled = false;
@@ -302,6 +302,7 @@ function onCheckScan(isbn) {
     return fixRow(
       {
         k: 'dup',
+        book: b,
         cover: coverHTML(b),
         title: b.title,
         sub: `${outSaid(b)}: è tornato?`,
@@ -317,6 +318,7 @@ function onCheckScan(isbn) {
       n = r.n;
     return scanner.log({
       k: 'ok',
+      book: here,
       cover: coverHTML(here),
       title: here.title,
       sub: n > 1 ? `Al suo posto · ${n} copie` : 'Al suo posto',
@@ -329,6 +331,7 @@ function onCheckScan(isbn) {
       {
         ...(movable(b) ? { btn: moveLabel(b) } : {}),
         k: 'dup',
+        book: b,
         cover: coverHTML(b),
         title: b.title,
         sub: b.shelves.length
@@ -361,6 +364,7 @@ function onCheckScan(isbn) {
         a.book
           ? scanner.log({
               k: 'ok',
+              book: a.book,
               cover: coverHTML(a.book),
               title: a.book.title,
               sub: `Aggiunto in ${shelfShort(CK.shelf)}`,
